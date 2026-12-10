@@ -1,0 +1,128 @@
+import { useState } from "react";
+
+import TitleBar from "./components/TitleBar";
+import Header from "./components/Header";
+import Sidebar from "./components/Sidebar";
+import Tabs from "./components/Tabs";
+import CompanyMaster from "./pages/CompanyMaster";
+import ItemGroup from "./pages/ItemGroup";
+
+import Dashboard from "./pages/Dashboard";
+
+import "./App.css";
+
+function App() {
+
+    const [tabs, setTabs] = useState([
+        "Dashboard"
+    ]);
+
+    const [activeTab, setActiveTab] = useState(
+        "Dashboard"
+    );
+
+    // Open Module
+    const openPage = (page) => {
+
+        if (!tabs.includes(page)) {
+
+            setTabs([...tabs, page]);
+
+        }
+
+        setActiveTab(page);
+
+    };
+
+    // Select Tab
+    const selectTab = (page) => {
+
+        setActiveTab(page);
+
+    };
+
+    // Close Tab
+    const closeTab = (page) => {
+
+        const updatedTabs = tabs.filter(
+            (tab) => tab !== page
+        );
+
+        setTabs(updatedTabs);
+
+        if (activeTab === page) {
+
+            setActiveTab(
+                updatedTabs[updatedTabs.length - 1] || "Dashboard"
+            );
+
+        }
+
+    };
+
+    // Add New Tab
+    const addTab = () => {
+
+        openPage("New Module");
+
+    };
+
+    return (
+
+        <div className="app-container">
+
+            {/* Application Title Bar */}
+            <TitleBar />
+
+            {/* Header */}
+            <Header />
+
+            <div className="main-layout">
+
+                {/* Sidebar */}
+                <Sidebar
+                    onOpenPage={openPage}
+                    activePage={activeTab}
+                />
+
+                <main className="content-area">
+
+                    {/* Tabs */}
+                    <Tabs
+                        tabs={tabs}
+                        activeTab={activeTab}
+                        onSelectTab={selectTab}
+                        onCloseTab={closeTab}
+                        onAddTab={addTab}
+                    />
+
+
+                    {/* Main Workspace */}
+                    <div className="workspace">
+
+                        {activeTab === "Dashboard" ? (
+                            <Dashboard activePage={activeTab} />
+                        ) : activeTab === "Company Master" ? (
+                            <CompanyMaster />
+                        ) : activeTab === "Item Groups" ? (
+                            <ItemGroup />
+                        ) : (
+                            <div className="module-content">
+                                <h2>{activeTab}</h2>
+                                <p>This module is under development.</p>
+                            </div>
+                        )}
+
+                    </div>
+
+                </main>
+
+            </div>
+
+        </div>
+
+    );
+
+}
+
+export default App;
