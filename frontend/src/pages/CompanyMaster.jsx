@@ -378,7 +378,6 @@ function CompanyMaster() {
     };
 
     // File upload component
-        // File upload component
     const UploadBox = ({ label, field }) => (
 
         <label className="upload-box">

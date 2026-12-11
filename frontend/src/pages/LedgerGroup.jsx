@@ -1,15 +1,24 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import "../css/LedgerGroup.css";
 
-const initialGroups = [
-    { id: 1, name: "Cash", parent: "Primary", status: "Active" },
-    { id: 2, name: "Current Assets", parent: "Primary", status: "Active" },
-    { id: 3, name: "Current Liabilities", parent: "Primary", status: "Active" },
-    { id: 4, name: "Direct Expenses", parent: "Primary", status: "Active" },
-    { id: 5, name: "Fixed Assets", parent: "Primary", status: "Active" },
-    { id: 6, name: "Purchase", parent: "Primary", status: "Active" },
-    { id: 7, name: "Sales", parent: "Primary", status: "Active" },
-];
+const API = "http://127.0.0.1:8000/api/ledger-groups/";
+
+// Django data -> format used in this component
+const fromApi = (g) => ({
+    id: g.id,
+    name: g.name,
+    parent: g.parent_name || "Primary",
+    status: g.status,
+    deleted: g.is_deleted
+});
+
+// helper to send JSON to Django
+const sendJson = (url, body = {}) =>
+    fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    });
 
 /* ---------- SVG ICONS (no extra library needed) ---------- */
 
@@ -82,7 +91,7 @@ const sortableColumns = {
 
 export default function LedgerGroups() {
 
-    const [groups, setGroups] = useState(initialGroups);
+    const [groups, setGroups] = useState([]);
     const [deletedGroups, setDeletedGroups] = useState([]);
 
     const [panelOpen, setPanelOpen] = useState(false);
@@ -105,6 +114,24 @@ export default function LedgerGroups() {
     const [sort, setSort] = useState({ key: null, dir: "asc" });
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
+
+
+    /* ---------- LOAD DATA FROM DJANGO ---------- */
+
+    const loadGroups = async () => {
+        try {
+            const res = await fetch(API);
+            const data = (await res.json()).map(fromApi);
+            setGroups(data.filter((g) => !g.deleted));
+            setDeletedGroups(data.filter((g) => g.deleted));
+        } catch {
+            setError("Cannot connect to server.");
+        }
+    };
+
+    useEffect(() => {
+        loadGroups();
+    }, []);
 
 
     // Search + filter + sort Groups
@@ -190,7 +217,7 @@ export default function LedgerGroups() {
 
 
     // Save or Update Group
-    const saveGroup = (event) => {
+    const saveGroup = async (event) => {
 
         event.preventDefault();
 
@@ -212,88 +239,99 @@ export default function LedgerGroups() {
             return;
         }
 
-        const updatedGroup = {
-            id: editingId ?? Date.now(),
-            name: name,
-            parent: form.parent || "Primary",
+        // Django needs the parent ID, the dropdown holds the parent name
+        const parent = groups.find((g) => g.name === form.parent);
+
+        const payload = {
+            name,
+            parent: parent ? parent.id : null,
             status: form.status
         };
 
-        if (editingId) {
+        try {
+            const url = editingId
+                ? `${API}update/${editingId}/`
+                : `${API}add/`;
 
-            setGroups((current) =>
-                current.map((group) =>
-                    group.id === editingId ? updatedGroup : group
-                )
-            );
+            const res = await sendJson(url, payload);
 
-        } else {
+            if (!res.ok) {
+                const data = await res.json();
+                setError(data.error || "Something went wrong.");
+                return;
+            }
 
-            setGroups((current) => [
-                ...current,
-                updatedGroup
-            ]);
+            await loadGroups();
 
+            setPanelOpen(false);
+            setEditingId(null);
+
+            setForm({
+                name: "",
+                parent: "",
+                status: "Active"
+            });
+
+            setError("");
+        } catch {
+            setError("Cannot connect to server.");
         }
-
-        setPanelOpen(false);
-        setEditingId(null);
-
-        setForm({
-            name: "",
-            parent: "",
-            status: "Active"
-        });
-
-        setError("");
 
     };
 
 
-    // Delete Group
-    const deleteGroup = (group) => {
+    // Delete Group (move to Deleted Groups)
+    const deleteGroup = async (group) => {
 
         if (!window.confirm(`Move "${group.name}" to Deleted Groups?`)) {
             return;
         }
 
-        setGroups((current) =>
-            current.filter((item) => item.id !== group.id)
-        );
+        const res = await sendJson(`${API}trash/${group.id}/`);
 
-        setDeletedGroups((current) => [
-            ...current,
-            group
-        ]);
+        if (!res.ok) {
+            const data = await res.json();
+            alert(data.error || "Cannot delete this group.");
+            return;
+        }
+
+        await loadGroups();
 
     };
 
 
     // Restore Group
-    const restoreGroup = (group) => {
+    const restoreGroup = async (group) => {
 
-        setDeletedGroups((current) =>
-            current.filter((item) => item.id !== group.id)
-        );
+        const res = await sendJson(`${API}restore/${group.id}/`);
 
-        setGroups((current) => [
-            ...current,
-            group
-        ]);
+        if (!res.ok) {
+            const data = await res.json();
+            alert(data.error || "Cannot restore this group.");
+            return;
+        }
+
+        await loadGroups();
 
     };
 
 
     // Permanently Delete Group
-    const permanentlyDelete = (group) => {
+    const permanentlyDelete = async (group) => {
 
         if (!window.confirm(`Permanently delete "${group.name}"?`)) {
             return;
         }
 
-        setDeletedGroups((current) =>
-            current.filter((item) => item.id !== group.id)
-        );
+        const res = await sendJson(`${API}delete/${group.id}/`);
+
+        if (!res.ok) {
+            const data = await res.json();
+            alert(data.error || "Cannot delete this group.");
+            return;
+        }
+
+        await loadGroups();
 
     };
 

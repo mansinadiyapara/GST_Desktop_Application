@@ -1,39 +1,27 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import "../css/LedgerMaster.css";
 
-// Demo ledger groups.
-// Later these can be loaded from your Ledger Groups API.
-const ledgerGroups = [
-    "Cash",
-    "Bank Accounts",
-    "Current Assets",
-    "Current Liabilities",
-    "Capital Account",
-    "Sundry Debtors",
-    "Sundry Creditors",
-    "Fixed Assets",
-    "Direct Expenses",
-    "Indirect Expenses",
-    "Direct Incomes",
-    "Indirect Incomes",
-    "Purchase",
-    "Sales",
-    "Duties & Taxes",
-    "Loans"
-];
+const API = "http://127.0.0.1:8000/api/";
 
-// Initial demo ledger
-const initialLedgers = [
-    {
-        id: 1,
-        group: "Cash",
-        shortCode: "AS001",
-        name: "AS Infotech",
-        openingBalance: 500000,
-        balanceType: "Cr",
-        status: "Active"
-    }
-];
+// Django data -> format used in this component
+const fromApi = (l) => ({
+    id: l.id,
+    group: l.group_name,
+    shortCode: l.short_code,
+    name: l.name,
+    openingBalance: l.opening_balance,
+    balanceType: l.balance_type,
+    status: l.status,
+    deleted: l.is_deleted
+});
+
+// helper to send JSON to Django
+const sendJson = (url, body = {}) =>
+    fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    });
 
 const emptyForm = {
     group: "",
@@ -116,8 +104,9 @@ const sortableColumns = {
 
 export default function LedgerMaster() {
 
-    const [ledgers, setLedgers] = useState(initialLedgers);
+    const [ledgers, setLedgers] = useState([]);
     const [deletedLedgers, setDeletedLedgers] = useState([]);
+    const [groupList, setGroupList] = useState([]);   // ledger groups from Django
 
     const [panelOpen, setPanelOpen] = useState(false);
     const [showDeleted, setShowDeleted] = useState(false);
@@ -134,6 +123,42 @@ export default function LedgerMaster() {
     const [sort, setSort] = useState({ key: null, dir: "asc" });
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
+
+    // Dropdown options for Under Group
+    const ledgerGroups = groupList.map((g) => g.name);
+
+
+    /* ---------- LOAD DATA FROM DJANGO ---------- */
+
+    const loadLedgers = async () => {
+        try {
+            const res = await fetch(`${API}ledgers/`);
+            const data = (await res.json()).map(fromApi);
+            setLedgers(data.filter((l) => !l.deleted));
+            setDeletedLedgers(data.filter((l) => l.deleted));
+        } catch {
+            setError("Cannot connect to server.");
+        }
+    };
+
+    const loadGroups = async () => {
+        try {
+            const res = await fetch(`${API}ledger-groups/`);
+            const data = await res.json();
+            setGroupList(
+                data
+                    .filter((g) => !g.is_deleted)
+                    .map((g) => ({ id: g.id, name: g.name }))
+            );
+        } catch {
+            setError("Cannot load ledger groups.");
+        }
+    };
+
+    useEffect(() => {
+        loadLedgers();
+        loadGroups();
+    }, []);
 
 
     // Filter + sort ledgers
@@ -234,8 +259,8 @@ export default function LedgerMaster() {
     };
 
 
-    // Save Ledger
-    const saveLedger = (event) => {
+    // Save Ledger (add / update)
+    const saveLedger = async (event) => {
 
         event.preventDefault();
 
@@ -276,7 +301,7 @@ export default function LedgerMaster() {
         // Duplicate short code check
         const duplicateCode = shortCode && ledgers.some(
             (ledger) =>
-                ledger.shortCode.toLowerCase() === shortCode.toLowerCase() &&
+                (ledger.shortCode || "").toLowerCase() === shortCode.toLowerCase() &&
                 ledger.id !== editingId
         );
 
@@ -285,101 +310,87 @@ export default function LedgerMaster() {
             return;
         }
 
-        const updatedLedger = {
-            id: editingId ?? Date.now(),
-            group: form.group,
-            shortCode,
+        // Django needs the group ID, the dropdown holds the group name
+        const selectedGroup = groupList.find((g) => g.name === form.group);
+
+        if (!selectedGroup) {
+            setError("Please select a valid Under Group.");
+            return;
+        }
+
+        const payload = {
+            group: selectedGroup.id,
+            short_code: shortCode,
             name,
-            openingBalance: Number(form.openingBalance),
-            balanceType: form.balanceType,
+            opening_balance: Number(form.openingBalance),
+            balance_type: form.balanceType,
             status: form.status
         };
 
-        if (editingId) {
+        try {
+            const url = editingId
+                ? `${API}ledgers/update/${editingId}/`
+                : `${API}ledgers/add/`;
 
-            setLedgers((current) =>
-                current.map((ledger) =>
-                    ledger.id === editingId
-                        ? updatedLedger
-                        : ledger
-                )
-            );
+            const res = await sendJson(url, payload);
 
-        } else {
+            if (!res.ok) {
+                const data = await res.json();
+                setError(data.error || "Something went wrong.");
+                return;
+            }
 
-            setLedgers((current) => [
-                ...current,
-                updatedLedger
-            ]);
+            await loadLedgers();
 
+            setPanelOpen(false);
+            setEditingId(null);
+            setForm({ ...emptyForm });
+            setError("");
+        } catch {
+            setError("Cannot connect to server.");
         }
-
-        setPanelOpen(false);
-        setEditingId(null);
-        setForm({ ...emptyForm });
-        setError("");
 
     };
 
 
-    // Delete Ledger
-    const deleteLedger = (ledger) => {
+    // Delete Ledger (move to Deleted Ledgers)
+    const deleteLedger = async (ledger) => {
 
         if (!window.confirm(`Move "${ledger.name}" to Deleted Ledgers?`)) {
             return;
         }
 
-        setLedgers((current) =>
-            current.filter((item) => item.id !== ledger.id)
-        );
-
-        setDeletedLedgers((current) => [
-            ...current,
-            ledger
-        ]);
+        await sendJson(`${API}ledgers/trash/${ledger.id}/`);
+        await loadLedgers();
 
     };
 
 
     // Restore Ledger
-    const restoreLedger = (ledger) => {
+    const restoreLedger = async (ledger) => {
 
-        const duplicate = ledgers.some(
-            (item) =>
-                item.name.toLowerCase() === ledger.name.toLowerCase() ||
-                (
-                    ledger.shortCode &&
-                    item.shortCode.toLowerCase() === ledger.shortCode.toLowerCase()
-                )
-        );
+        const res = await sendJson(`${API}ledgers/restore/${ledger.id}/`);
 
-        if (duplicate) {
-            alert("A ledger with the same name or short code already exists.");
+        if (!res.ok) {
+            const data = await res.json();
+            alert(data.error || "Cannot restore this ledger.");
             return;
         }
 
-        setDeletedLedgers((current) =>
-            current.filter((item) => item.id !== ledger.id)
-        );
-
-        setLedgers((current) => [
-            ...current,
-            ledger
-        ]);
+        await loadLedgers();
 
     };
 
 
     // Permanently Delete Ledger
-    const permanentlyDelete = (ledger) => {
+    const permanentlyDelete = async (ledger) => {
 
         if (!window.confirm(`Permanently delete "${ledger.name}"?`)) {
             return;
         }
 
-        setDeletedLedgers((current) =>
-            current.filter((item) => item.id !== ledger.id)
-        );
+        await sendJson(`${API}ledgers/delete/${ledger.id}/`);
+        await loadLedgers();
 
     };
 

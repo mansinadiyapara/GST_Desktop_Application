@@ -1,40 +1,38 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import "../css/ItemMaster.css";
 
-// Initial demo items
-const initialItems = [
-    {
-        id: 1,
-        name: "HP gr0012au",
-        shortName: "HP Laptop",
-        sku: "HP0012AU",
-        group: "HP",
-        uom: "PCS",
-        hsn: "84713010",
-        gstRate: "18",
-        salesPrice: 43500,
-        purchasePrice: 39000,
-        salesTaxInclusive: false,
-        purchaseTaxInclusive: false,
-        openingQty: 10,
-        valuationRate: 39000,
-        reorderLevel: 2,
-        maintainBatch: false,
-        maintainExpiry: false,
-        status: "Active"
-    }
-];
+const API = "http://127.0.0.1:8000/api/";
 
-const itemGroups = [
-    "HP",
-    "Electronics",
-    "Computer Accessories",
-    "Mobile",
-    "Furniture",
-    "Stationery",
-    "Clothing",
-    "Other"
-];
+// Django data -> format used in this component
+const fromApi = (i) => ({
+    id: i.id,
+    name: i.name,
+    shortName: i.short_name,
+    sku: i.sku,
+    group: i.group_name,
+    uom: i.uom,
+    hsn: i.hsn,
+    gstRate: i.gst_rate,
+    salesPrice: i.sales_price,
+    purchasePrice: i.purchase_price,
+    salesTaxInclusive: i.sales_tax_inclusive,
+    purchaseTaxInclusive: i.purchase_tax_inclusive,
+    openingQty: i.opening_qty,
+    valuationRate: i.valuation_rate,
+    reorderLevel: i.reorder_level,
+    maintainBatch: i.maintain_batch,
+    maintainExpiry: i.maintain_expiry,
+    status: i.status,
+    deleted: i.is_deleted
+});
+
+// helper to send JSON to Django
+const sendJson = (url, body = {}) =>
+    fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    });
 
 const uomOptions = [
     "PCS",
@@ -144,8 +142,9 @@ const sortableColumns = {
 
 export default function ItemMaster() {
 
-    const [items, setItems] = useState(initialItems);
+    const [items, setItems] = useState([]);
     const [deletedItems, setDeletedItems] = useState([]);
+    const [groupList, setGroupList] = useState([]);   // item groups from Django
 
     const [panelOpen, setPanelOpen] = useState(false);
     const [showDeleted, setShowDeleted] = useState(false);
@@ -162,6 +161,43 @@ export default function ItemMaster() {
     const [sort, setSort] = useState({ key: null, dir: "asc" });
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
+
+    // Dropdown options for Item Group
+    const itemGroups = groupList.map((g) => g.groupName);
+
+
+    /* ---------- LOAD DATA FROM DJANGO ---------- */
+
+    const loadItems = async () => {
+        try {
+            const res = await fetch(`${API}items/`);
+            const data = (await res.json()).map(fromApi);
+            setItems(data.filter((i) => !i.deleted));
+            setDeletedItems(data.filter((i) => i.deleted));
+        } catch {
+            setError("Cannot connect to server.");
+        }
+    };
+
+    const loadGroups = async () => {
+        try {
+            const res = await fetch(`${API}groups/`);
+            const data = await res.json();
+            setGroupList(
+                data
+                    .filter((g) => !g.is_deleted)
+                    .map((g) => ({ id: g.id, groupName: g.group_name }))
+            );
+        } catch {
+            setError("Cannot load item groups.");
+        }
+    };
+
+    useEffect(() => {
+        loadItems();
+        loadGroups();
+    }, []);
+
 
     // Search, filter and sort items
     const visibleItems = useMemo(() => {
@@ -268,8 +304,8 @@ export default function ItemMaster() {
     };
 
 
-    // Validate and save item
-    const saveItem = (event) => {
+    // Validate and save item (add / update)
+    const saveItem = async (event) => {
 
         event.preventDefault();
 
@@ -301,9 +337,7 @@ export default function ItemMaster() {
             return;
         }
 
-        if (
-            !/^\d{4,8}$/.test(form.hsn.trim())
-        ) {
+        if (!/^\d{4,8}$/.test(form.hsn.trim())) {
             setError("Enter a valid HSN code (4 to 8 digits).");
             return;
         }
@@ -320,7 +354,7 @@ export default function ItemMaster() {
         // Check duplicate SKU
         const duplicateSKU = sku && items.some(
             (item) =>
-                item.sku.toLowerCase() === sku.toLowerCase() &&
+                (item.sku || "").toLowerCase() === sku.toLowerCase() &&
                 item.id !== editingId
         );
 
@@ -341,101 +375,100 @@ export default function ItemMaster() {
             return;
         }
 
-        const updatedItem = {
-            ...form,
-            id: editingId ?? Date.now(),
-            name,
-            shortName: form.shortName.trim(),
-            sku,
-            hsn: form.hsn.trim(),
-            salesPrice: Number(form.salesPrice),
-            purchasePrice: Number(form.purchasePrice),
-            openingQty: Number(form.openingQty || 0),
-            valuationRate: Number(form.valuationRate || 0),
-            reorderLevel: Number(form.reorderLevel || 0)
-        };
+        // Django needs the group ID, the dropdown holds the group name
+        const selectedGroup = groupList.find(
+            (g) => g.groupName === form.group
+        );
 
-        if (editingId) {
-
-            setItems((current) =>
-                current.map((item) =>
-                    item.id === editingId ? updatedItem : item
-                )
-            );
-
-        } else {
-
-            setItems((current) => [
-                ...current,
-                updatedItem
-            ]);
-
+        if (!selectedGroup) {
+            setError("Please select a valid Item Group.");
+            return;
         }
 
-        setPanelOpen(false);
-        setEditingId(null);
-        setForm({ ...emptyForm });
-        setError("");
+        const payload = {
+            name,
+            short_name: form.shortName.trim(),
+            sku,
+            group: selectedGroup.id,
+            uom: form.uom,
+            hsn: form.hsn.trim(),
+            gst_rate: form.gstRate,
+            sales_price: Number(form.salesPrice),
+            purchase_price: Number(form.purchasePrice),
+            sales_tax_inclusive: form.salesTaxInclusive,
+            purchase_tax_inclusive: form.purchaseTaxInclusive,
+            opening_qty: Number(form.openingQty || 0),
+            valuation_rate: Number(form.valuationRate || 0),
+            reorder_level: Number(form.reorderLevel || 0),
+            maintain_batch: form.maintainBatch,
+            maintain_expiry: form.maintainExpiry,
+            status: form.status
+        };
+
+        try {
+            const url = editingId
+                ? `${API}items/update/${editingId}/`
+                : `${API}items/add/`;
+
+            const res = await sendJson(url, payload);
+
+            if (!res.ok) {
+                const data = await res.json();
+                setError(data.error || "Something went wrong.");
+                return;
+            }
+
+            await loadItems();
+
+            setPanelOpen(false);
+            setEditingId(null);
+            setForm({ ...emptyForm });
+            setError("");
+        } catch {
+            setError("Cannot connect to server.");
+        }
 
     };
 
 
-    // Delete item
-    const deleteItem = (item) => {
+    // Delete item (move to Deleted Items)
+    const deleteItem = async (item) => {
 
         if (!window.confirm(`Move "${item.name}" to Deleted Items?`)) {
             return;
         }
 
-        setItems((current) =>
-            current.filter((i) => i.id !== item.id)
-        );
-
-        setDeletedItems((current) => [
-            ...current,
-            item
-        ]);
+        await sendJson(`${API}items/trash/${item.id}/`);
+        await loadItems();
 
     };
 
 
     // Restore deleted item
-    const restoreItem = (item) => {
+    const restoreItem = async (item) => {
 
-        const duplicate = items.some(
-            (existing) =>
-                existing.name.toLowerCase() === item.name.toLowerCase() ||
-                (item.sku &&
-                    existing.sku.toLowerCase() === item.sku.toLowerCase())
-        );
+        const res = await sendJson(`${API}items/restore/${item.id}/`);
 
-        if (duplicate) {
-            alert("An item with the same name or SKU already exists. Please resolve the duplicate first.");
+        if (!res.ok) {
+            const data = await res.json();
+            alert(data.error || "Cannot restore this item.");
             return;
         }
 
-        setDeletedItems((current) =>
-            current.filter((i) => i.id !== item.id)
-        );
-
-        setItems((current) => [
-            ...current,
-            item
-        ]);
+        await loadItems();
 
     };
 
 
     // Permanently delete
-    const permanentlyDelete = (item) => {
+    const permanentlyDelete = async (item) => {
 
         if (!window.confirm(`Permanently delete "${item.name}"?`)) {
             return;
         }
 
-        setDeletedItems((current) =>
-            current.filter((i) => i.id !== item.id)
-        );
+        await sendJson(`${API}items/delete/${item.id}/`);
+        await loadItems();
 
     };
 
