@@ -10,11 +10,46 @@ import ItemMaster from "./pages/ItemMaster";
 import LedgerGroups from "./pages/LedgerGroup";
 import LedgerMaster from "./pages/LedgerMaster";
 import Dashboard from "./pages/Dashboard";
+import Login from "./pages/login";
+import Signup from "./pages/Signup";
 
 import "./App.css";
 
 function App() {
 
+    // ---------- AUTH ----------
+    const [isLoggedIn, setIsLoggedIn] = useState(
+        () => localStorage.getItem("loggedIn") === "true"
+    );
+    const [authPage, setAuthPage] = useState("login");   // "login" | "signup"
+
+    const handleLogin = async (data) => {
+        // TODO: call Django login API here.
+        // If the API fails, throw an Error so the form shows the message:
+        // throw new Error("Invalid email or password");
+        console.log("login", data);
+
+        localStorage.setItem("loggedIn", "true");
+        setIsLoggedIn(true);
+    };
+
+    const handleSignup = async (data) => {
+        // TODO: call Django signup API here.
+        console.log("signup", data);
+
+        // after a successful signup, send the user to the Sign In tab
+        setAuthPage("login");
+    };
+
+    const handleLogout = () => {
+        localStorage.removeItem("loggedIn");
+        setIsLoggedIn(false);
+        setAuthPage("login");
+        setTabs(["Dashboard"]);
+        setActiveTab("Dashboard");
+    };
+
+    // ---------- TABS ----------
     const [tabs, setTabs] = useState([
         "Dashboard"
     ]);
@@ -69,6 +104,34 @@ function App() {
 
     };
 
+    // ---------- NOT LOGGED IN: show Login / Signup ----------
+    if (!isLoggedIn) {
+
+        return (
+
+            <div className="app-container">
+
+                <TitleBar />
+
+                {authPage === "login" ? (
+                    <Login
+                        onLogin={handleLogin}
+                        onSwitchToSignup={() => setAuthPage("signup")}
+                    />
+                ) : (
+                    <Signup
+                        onSignup={handleSignup}
+                        onSwitchToLogin={() => setAuthPage("login")}
+                    />
+                )}
+
+            </div>
+
+        );
+
+    }
+
+    // ---------- LOGGED IN: main application ----------
     return (
 
         <div className="app-container">
@@ -77,7 +140,7 @@ function App() {
             <TitleBar />
 
             {/* Header */}
-            <Header />
+            <Header onLogout={handleLogout} />
 
             <div className="main-layout">
 
@@ -113,7 +176,7 @@ function App() {
                         ) : activeTab === "Ledger Groups" ? (
                             <LedgerGroups />
                         ) : activeTab === "Ledger Master" ? (
-                                <LedgerMaster />
+                            <LedgerMaster />
                         ) : (
                             <div className="module-content">
                                 <h2>{activeTab}</h2>
