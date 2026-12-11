@@ -1,0 +1,65 @@
+
+from rest_framework import serializers
+from .models import Company
+
+
+class CompanySerializer(serializers.ModelSerializer):
+
+    # Convert Django snake_case fields to React camelCase
+
+    companyName = serializers.CharField(
+        source="company_name",
+        required=True
+    )
+
+    registrationType = serializers.CharField(
+        source="registration_type",
+        required=False
+    )
+
+    stateCode = serializers.CharField(
+        source="state_code",
+        required=False,
+        allow_blank=True
+    )
+
+    validFrom = serializers.DateField(
+        source="valid_from",
+        required=False,
+        allow_null=True
+    )
+
+    validTo = serializers.DateField(
+        source="valid_to",
+        required=False,
+        allow_null=True
+    )
+
+    class Meta:
+        model = Company
+
+        fields = [
+            "id",
+            "companyName",
+            "address",
+            "pincode",
+            "city",
+            "state",
+            "contact",
+            "email",
+            "registrationType",
+            "gstin",
+            "stateCode",
+            "pan",
+            "validFrom",
+            "validTo",
+            "status",
+            "deleted",
+            "logo",
+            "stamp",
+            "signature",
+        ]
+
+        read_only_fields = [
+            "id",
+        ]

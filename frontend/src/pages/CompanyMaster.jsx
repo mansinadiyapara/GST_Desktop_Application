@@ -1,5 +1,5 @@
-
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import api from "../api/axios";
 
 import {
     Plus, Trash2, Search, Eye, Pencil, Trash,
@@ -8,29 +8,6 @@ import {
 
 import "../css/CompanyMaster.css";
 
-const initialCompanies = [
-    {
-        id: 1,
-        companyName: "SS",
-        address: "Rajkot - 360006",
-        pincode: "360006",
-        city: "Rajkot",
-        state: "Gujarat",
-        contact: "8320742659",
-        email: "contact@company.com",
-        registrationType: "Regular",
-        gstin: "24ABRHO8558R1ZE",
-        stateCode: "Gujarat",
-        pan: "ABRHO8558R",
-        validFrom: "2022-10-12",
-        validTo: "2047-10-12",
-        status: "Active",
-        deleted: false,
-        logo: null,
-        stamp: null,
-        signature: null
-    }
-];
 
 const emptyCompany = {
     companyName: "",
@@ -53,19 +30,39 @@ const emptyCompany = {
 
 function CompanyMaster() {
 
-    const [companies, setCompanies] = useState(initialCompanies);
+    const [companies, setCompanies] = useState([]);
+    const [loading, setLoading] = useState(false);
 
     const [screen, setScreen] = useState("list");
-
     const [selectedCompany, setSelectedCompany] = useState(null);
-
-    const [form, setForm] = useState(emptyCompany);
-
+    const [form, setForm] = useState({ ...emptyCompany });
     const [search, setSearch] = useState("");
-
     const [editingId, setEditingId] = useState(null);
-
     const [errors, setErrors] = useState({});
+
+     // Fetch companies from Django backend
+    const fetchCompanies = async () => {
+
+        try {
+            setLoading(true);
+
+            const response = await api.get("companies/?deleted=all");
+
+            setCompanies(response.data);
+
+        } catch (error) {
+            console.error("Error fetching companies:", error);
+            alert("Unable to load companies from the server.");
+
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // Fetch companies when the page loads
+    useEffect(() => {
+        fetchCompanies();
+    }, []);
 
     // Active and deleted company lists
     const activeCompanies = companies.filter(
@@ -136,23 +133,42 @@ function CompanyMaster() {
     };
 
     // Open edit company form
-    const openEdit = (company) => {
+    const openEdit = async (company) => {
 
-        setForm({ ...company });
+        try {
+            const response = await api.get(`companies/${company.id}/`);
 
-        setEditingId(company.id);
+            const companyData = {
+                ...emptyCompany,
+                ...response.data,
+                validFrom: response.data.validFrom || "",
+                validTo: response.data.validTo || ""
+            };
 
-        setErrors({});
+            setForm(companyData);
+            setEditingId(company.id);
+            setErrors({});
+            setScreen("form");
 
-        setScreen("form");
+        } catch (error) {
+            console.error("Error loading company:", error);
+            alert("Unable to load company details.");
+        }
     };
 
     // Open view company
-    const openView = (company) => {
+    const openView = async (company) => {
 
-        setSelectedCompany(company);
+        try {
+            const response = await api.get(`companies/${company.id}/`);
 
-        setScreen("view");
+            setSelectedCompany(response.data);
+            setScreen("view");
+
+        } catch (error) {
+            console.error("Error viewing company:", error);
+            alert("Unable to load company details.");
+        }
     };
 
     // Form validation
@@ -184,50 +200,109 @@ function CompanyMaster() {
     };
 
     // Save company
-    const handleSave = (e) => {
+    const handleSave = async (e) => {
 
         e.preventDefault();
 
         if (!validateForm()) return;
 
-        const companyData = {
-            ...form,
-            companyName: form.companyName.trim(),
-            gstin: form.gstin.trim().toUpperCase(),
-            pan: form.pan.trim().toUpperCase(),
-            status: "Active",
-            deleted: false
-        };
+        try {
 
-        if (editingId !== null) {
+            const formData = new FormData();
 
-            setCompanies(prev =>
-                prev.map(company =>
-                    company.id === editingId
-                        ? { ...company, ...companyData }
-                        : company
-                )
-            );
-
-        } else {
-
-            const newCompany = {
-                ...companyData,
-                id: Date.now()
+            // Prepare company details
+            const companyData = {
+                ...form,
+                companyName: form.companyName.trim(),
+                gstin: form.gstin.trim().toUpperCase(),
+                pan: form.pan.trim().toUpperCase()
             };
 
-            setCompanies(prev => [...prev, newCompany]);
+            // Add fields to FormData
+            Object.entries(companyData).forEach(([key, value]) => {
+
+                // Skip empty or missing values
+                if (value === undefined || value === null) {
+                    return;
+                }
+
+                // Only upload new files.
+                // Existing image URLs should not be uploaded again.
+                if (["logo", "stamp", "signature"].includes(key)) {
+
+                    if (value instanceof File) {
+                        formData.append(key, value);
+                    }
+
+                    return;
+                }
+
+                // Do not send empty date values
+                if (
+                    ["validFrom", "validTo"].includes(key) &&
+                    value === ""
+                ) {
+                    return;
+                }
+
+                formData.append(key, value);
+            });
+
+            if (editingId !== null) {
+
+                // Update existing company
+                await api.put(
+                    `companies/${editingId}/`,
+                    formData
+                );
+
+                alert("Company updated successfully!");
+
+            } else {
+
+                // Add new company
+                await api.post(
+                    "companies/",
+                    formData
+                );
+
+                alert("Company added successfully!");
+            }
+
+            // Refresh company list from Django
+            await fetchCompanies();
+
+            setScreen("list");
+            setForm({ ...emptyCompany });
+            setEditingId(null);
+            setErrors({});
+
+        } catch (error) {
+
+            console.error("SAVE ERROR:", error);
+
+            if (error.response) {
+
+                console.log("STATUS:", error.response.status);
+
+                console.log("DJANGO VALIDATION ERRORS:", error.response.data);
+
+                alert(
+                    "Django Error:\n" +
+                    JSON.stringify(error.response.data, null, 2)
+                );
+
+            } else {
+
+                console.log("CONNECTION ERROR:", error.message);
+
+                alert("Unable to connect to Django server.");
+            }
         }
-
-        setScreen("list");
-
-        setForm({ ...emptyCompany });
-
-        setEditingId(null);
     };
 
     // Soft delete company
-    const deleteCompany = (company) => {
+    const deleteCompany = async (company) => {
 
         const confirmDelete = window.confirm(
             `Are you sure you want to delete ${company.companyName}?`
@@ -235,39 +310,60 @@ function CompanyMaster() {
 
         if (!confirmDelete) return;
 
-        setCompanies(prev =>
-            prev.map(item =>
-                item.id === company.id
-                    ? { ...item, deleted: true }
-                    : item
-            )
-        );
+        try {
+
+            await api.delete(`companies/${company.id}/`);
+
+            alert("Company moved to Deleted Companies.");
+
+            await fetchCompanies();
+
+        } catch (error) {
+            console.error("Error deleting company:", error);
+            alert("Unable to delete company.");
+        }
     };
 
     // Restore company
-    const restoreCompany = (company) => {
+    const restoreCompany = async (company) => {
 
-        setCompanies(prev =>
-            prev.map(item =>
-                item.id === company.id
-                    ? { ...item, deleted: false }
-                    : item
-            )
-        );
+        try {
+
+            await api.post(`companies/${company.id}/restore/`);
+
+            alert("Company restored successfully!");
+
+            await fetchCompanies();
+
+        } catch (error) {
+            console.error("Error restoring company:", error);
+            alert("Unable to restore company.");
+        }
     };
 
     // Permanently delete company
-    const permanentlyDelete = (company) => {
+    const permanentlyDelete = async (company) => {
 
         const confirmDelete = window.confirm(
-            `Permanently delete ${company.companyName}?`
+            `Permanently delete ${company.companyName}? This cannot be undone.`
         );
 
         if (!confirmDelete) return;
 
-        setCompanies(prev =>
-            prev.filter(item => item.id !== company.id)
-        );
+        try {
+
+            await api.delete(
+                `companies/${company.id}/permanent_delete/`
+            );
+
+            alert("Company permanently deleted.");
+
+            await fetchCompanies();
+
+        } catch (error) {
+            console.error("Error permanently deleting company:", error);
+            alert("Unable to permanently delete company.");
+        }
     };
 
     const backToList = () => {
@@ -282,6 +378,7 @@ function CompanyMaster() {
     };
 
     // File upload component
+        // File upload component
     const UploadBox = ({ label, field }) => (
 
         <label className="upload-box">
@@ -290,7 +387,9 @@ function CompanyMaster() {
 
             {form[field] instanceof File
                 ? form[field].name
-                : form[field]?.name || "Click to Browse"
+                : form[field]
+                    ? "Image already uploaded"
+                    : "Click to Browse"
             }
 
             <input
@@ -583,9 +682,48 @@ function CompanyMaster() {
 
                     <h3>MEDIA UPLOADS</h3>
 
-                    <p>Company Logo: {displayFile(company.logo)}</p>
-                    <p>Company Stamp: {displayFile(company.stamp)}</p>
-                    <p>Authorized Signature: {displayFile(company.signature)}</p>
+                    <div className="view-field">
+                        <label>Company Logo</label>
+                        {company.logo ? (
+                            <img
+                                src={company.logo}
+                                alt="Company Logo"
+                                style={{ width: "120px", maxHeight: "100px", objectFit: "contain" }}
+                            />
+                        ) : (
+                            <p>Not uploaded</p>
+                        )}
+                    </div>
+
+                    <div className="view-field">
+                        <label>Company Stamp</label>
+                        {company.stamp ? (
+                            <img
+                                src={company.stamp}
+                                alt="Company Stamp"
+                                style={{ width: "120px", maxHeight: "100px", objectFit: "contain" }}
+                            />
+                        ) : (
+                            <p>Not uploaded</p>
+                        )}
+                    </div>
+
+                    <div className="view-field">
+                        <label>Authorized Signature</label>
+                        {company.signature ? (
+                            <img
+                                src={company.signature}
+                                alt="Authorized Signature"
+                                style={{
+                                    width: "120px",
+                                    maxHeight: "100px",
+                                    objectFit: "contain"
+                                }}
+                            />
+                        ) : (
+                            <p>Not uploaded</p>
+                        )}
+                    </div>
 
                 </div>
 
@@ -639,12 +777,17 @@ function CompanyMaster() {
 
                 </div>
 
-                {CompanyTable({
-                    companies: filteredCompanies,
-                    onView: openView,
-                    onEdit: openEdit,
-                    onDelete: deleteCompany
-                })}
+                {loading ? (
+                    <p>Loading deleted companies...</p>
+                ) : (
+                    CompanyTable({
+                        companies: filteredCompanies,
+                        deleted: true,
+                        onView: openView,
+                        onRestore: restoreCompany,
+                        onPermanentDelete: permanentlyDelete
+                    })
+                )}
 
                 <div className="record-footer">
                     Showing {filteredCompanies.length} records
@@ -815,12 +958,17 @@ function CompanyMaster() {
 
             </div>
 
-            <CompanyTable
-                companies={filteredCompanies}
-                onView={openView}
-                onEdit={openEdit}
-                onDelete={deleteCompany}
-            />
+            {loading ? (
+                <p>Loading companies...</p>
+            ) : (
+                <CompanyTable
+                    companies={filteredCompanies}
+                    deleted={false}
+                    onView={openView}
+                    onEdit={openEdit}
+                    onDelete={deleteCompany}
+                />
+            )}
 
             <div className="record-footer">
                 Showing {filteredCompanies.length} records
