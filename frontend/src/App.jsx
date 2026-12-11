@@ -9,6 +9,9 @@ import ItemGroup from "./pages/ItemGroup";
 import ItemMaster from "./pages/ItemMaster";
 import LedgerGroups from "./pages/LedgerGroup";
 import LedgerMaster from "./pages/LedgerMaster";
+import PurchaseMaster from "./pages/PurchaseMaster";
+import PurchaseReturn from "./pages/PurchaseReturn";
+import SaleMaster from "./pages/SaleMaster";
 import Dashboard from "./pages/Dashboard";
 
 import "./App.css";
@@ -114,6 +117,12 @@ function App() {
                             <LedgerGroups />
                         ) : activeTab === "Ledger Master" ? (
                                 <LedgerMaster />
+                        ) : activeTab === "Purchase Master" ? (
+                                <PurchaseMaster />
+                        ) : activeTab === "Purchase Return" ? (
+                                <PurchaseReturn />
+                        ) : activeTab === "Sales Master" ? (
+                                <SaleMaster />
                         ) : (
                             <div className="module-content">
                                 <h2>{activeTab}</h2>
