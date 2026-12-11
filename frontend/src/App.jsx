@@ -6,7 +6,9 @@ import Sidebar from "./components/Sidebar";
 import Tabs from "./components/Tabs";
 import CompanyMaster from "./pages/CompanyMaster";
 import ItemGroup from "./pages/ItemGroup";
-
+import ItemMaster from "./pages/ItemMaster";
+import LedgerGroups from "./pages/LedgerGroup";
+import LedgerMaster from "./pages/LedgerMaster";
 import Dashboard from "./pages/Dashboard";
 
 import "./App.css";
@@ -106,6 +108,12 @@ function App() {
                             <CompanyMaster />
                         ) : activeTab === "Item Groups" ? (
                             <ItemGroup />
+                        ) : activeTab === "Item Master" ? (
+                            <ItemMaster />
+                        ) : activeTab === "Ledger Groups" ? (
+                            <LedgerGroups />
+                        ) : activeTab === "Ledger Master" ? (
+                                <LedgerMaster />
                         ) : (
                             <div className="module-content">
                                 <h2>{activeTab}</h2>
