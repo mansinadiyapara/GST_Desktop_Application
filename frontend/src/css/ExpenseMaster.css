@@ -1,0 +1,406 @@
+
+/* =====================================
+   EXPENSE MASTER
+===================================== */
+
+.ex-app {
+  width: 100%;
+  min-height: 100vh;
+  padding: 0;
+  background: #fff;
+  color: #263238;
+  font-family: Arial, Helvetica, sans-serif;
+  box-sizing: border-box;
+}
+
+.ex-app * {
+  box-sizing: border-box;
+}
+
+/* Toolbar */
+
+.ex-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  min-height: 68px;
+  padding: 10px 18px;
+  border-bottom: 1px solid #d9dce1;
+  background: #fff;
+}
+
+.ex-toolbar h2 {
+  margin: 0 8px 0 0;
+  color: #263238;
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Buttons */
+
+.ex-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 8px 15px;
+  border: 1px solid #d5d8df;
+  border-radius: 5px;
+  background: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: 0.2s ease;
+  white-space: nowrap;
+}
+
+.ex-btn-primary {
+  background: #0866b5;
+  border-color: #0866b5;
+  color: #fff;
+}
+
+.ex-btn-primary:hover {
+  background: #07569a;
+}
+
+.ex-btn-light {
+  background: #fff;
+  color: #333;
+}
+
+.ex-btn-light:hover {
+  background: #f2f4f7;
+}
+
+.ex-btn-deleted {
+  color: #d71920;
+  background: #fff;
+  border-color: #d5d8df;
+}
+
+/* Search */
+
+.ex-search {
+  width: 275px;
+  height: 36px;
+  margin-left: auto;
+  padding: 8px 13px;
+  border: 1px solid #d3d6dc;
+  border-radius: 5px;
+  outline: none;
+  font-size: 14px;
+}
+
+.ex-search:focus {
+  border-color: #0866b5;
+}
+
+/* Summary */
+
+.ex-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 12px 18px;
+  background: #fafbfc;
+  border-bottom: 1px solid #e5e7eb;
+  color: #626a76;
+  font-size: 13px;
+}
+
+.ex-summary strong {
+  color: #252b48;
+}
+
+/* Table */
+
+.ex-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.ex-table {
+  width: 100%;
+  min-width: 1100px;
+  border-collapse: collapse;
+}
+
+.ex-table th {
+  height: 40px;
+  padding: 9px 12px;
+  background: #f0f1f3;
+  color: #263238;
+  border: 1px solid #d5d8dc;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ex-table td {
+  height: 42px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e5e7eb;
+  color: #454b55;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.ex-table tbody tr:hover {
+  background: #f8faff;
+}
+
+.ex-amount {
+  font-weight: 600;
+}
+
+/* Status */
+
+.ex-status {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ex-status.paid {
+  background: #e8f5ee;
+  color: #16834b;
+}
+
+.ex-status.pending {
+  background: #fff4df;
+  color: #bd7900;
+}
+
+/* Table Actions */
+
+.ex-action {
+  padding: 4px 7px;
+  border: none;
+  background: transparent;
+  color: #0866b5;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ex-action:hover {
+  text-decoration: underline;
+}
+
+.ex-action.ex-delete {
+  color: #dc3545;
+}
+
+.ex-action.ex-restore {
+  color: #16834b;
+}
+
+/* Empty Message */
+
+.ex-empty {
+  padding: 40px 15px !important;
+  text-align: center;
+  color: #969ba5 !important;
+  font-size: 15px !important;
+}
+
+/* =====================================
+   EXPENSE ENTRY FORM
+===================================== */
+
+.ex-entry-page {
+  padding: 22px;
+  background: #f5f6fa;
+  min-height: 100vh;
+}
+
+.ex-entry-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 20px;
+}
+
+.ex-entry-header h2 {
+  margin: 0;
+  color: #252b48;
+  font-size: 23px;
+}
+
+.ex-entry-header p {
+  margin: 6px 0 0;
+  color: #858b9b;
+  font-size: 13px;
+}
+
+.ex-form-card {
+  padding: 22px;
+  background: #fff;
+  border: 1px solid #e4e6ed;
+  border-radius: 9px;
+  box-shadow: 0 3px 12px rgba(37, 43, 72, 0.04);
+}
+
+.ex-section-title {
+  padding-bottom: 13px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid #edf0f5;
+  color: #ee2760;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.ex-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.ex-form-grid label,
+.ex-remarks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #454b65;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ex-form-grid input,
+.ex-form-grid select,
+.ex-remarks textarea {
+  width: 100%;
+  min-height: 39px;
+  padding: 9px 12px;
+  border: 1px solid #dce0eb;
+  border-radius: 6px;
+  background: #fff;
+  color: #252b48;
+  outline: none;
+  font-size: 13px;
+}
+
+.ex-form-grid input:focus,
+.ex-form-grid select:focus,
+.ex-remarks textarea:focus {
+  border-color: #ee5277;
+  box-shadow: 0 0 0 3px rgba(238, 82, 119, 0.08);
+}
+
+.ex-form-grid input:disabled,
+.ex-form-grid select:disabled,
+.ex-remarks textarea:disabled {
+  background: #f3f4f8;
+  cursor: not-allowed;
+}
+
+.ex-remarks {
+  margin-top: 20px;
+}
+
+.ex-remarks textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+
+/* Form Footer */
+
+.ex-form-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 15px;
+  margin-top: 25px;
+  padding-top: 18px;
+  border-top: 1px solid #edf0f5;
+}
+
+.ex-amount-preview {
+  color: #454b65;
+  font-size: 14px;
+}
+
+.ex-amount-preview strong {
+  color: #ee2760;
+  font-size: 19px;
+}
+
+.ex-form-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.ex-error {
+  margin-top: 15px;
+  padding: 11px 14px;
+  border: 1px solid #ffd1d1;
+  border-radius: 6px;
+  background: #fff0f0;
+  color: #c62828;
+  font-size: 13px;
+}
+
+/* Responsive */
+
+@media (max-width: 900px) {
+  .ex-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ex-search {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .ex-toolbar {
+    padding: 12px;
+  }
+
+  .ex-toolbar h2 {
+    width: 100%;
+  }
+
+  .ex-summary {
+    flex-direction: column;
+  }
+
+  .ex-entry-page {
+    padding: 12px;
+  }
+
+  .ex-entry-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .ex-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ex-form-card {
+    padding: 15px;
+  }
+
+  .ex-form-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .ex-form-actions {
+    flex-direction: column;
+  }
+
+  .ex-form-actions .ex-btn {
+    width: 100%;
+  }
+}
