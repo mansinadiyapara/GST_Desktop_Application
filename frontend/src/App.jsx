@@ -16,6 +16,7 @@ import SaleReturn from "./pages/SaleReturn";
 import Payment from "./pages/Payment";
 import Receipt from "./pages/Receipt";
 import ExpenseMaster from "./pages/ExpenseMaster";
+import Setting from "./pages/Setting";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/login";
 import Signup from "./pages/Signup";
@@ -29,6 +30,7 @@ import {
 } from "./api/auth";
 
 import "./App.css";
+import { Settings } from "lucide-react";
 
 function App() {
 
@@ -187,6 +189,8 @@ function App() {
                             <Receipt />
                         ) : activeTab === "Expense Master" ? (
                             <ExpenseMaster />
+                        ) : activeTab === "Settings" ? (
+                            <Setting />
                         ) : (
                             <div className="module-content">
                                 <h2>{activeTab}</h2>
