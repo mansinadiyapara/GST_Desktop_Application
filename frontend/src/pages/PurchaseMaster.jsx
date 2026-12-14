@@ -1053,7 +1053,11 @@ const formatCurrency = (amount) =>
         minimumFractionDigits: 2
     });
 
+<<<<<<< Updated upstream
 export default function Purchase() {
+=======
+export default function PurchaseMaster() {
+>>>>>>> Stashed changes
 
     const [purchases, setPurchases] = useState(initialPurchases);
     const [deletedPurchases, setDeletedPurchases] = useState([]);

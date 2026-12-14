@@ -12,6 +12,13 @@ import LedgerMaster from "./pages/LedgerMaster";
 import PurchaseMaster from "./pages/PurchaseMaster";
 import PurchaseReturn from "./pages/PurchaseReturn";
 import SaleMaster from "./pages/SaleMaster";
+<<<<<<< Updated upstream
+=======
+import SaleReturn from "./pages/SaleReturn";
+import Payment from "./pages/Payment";
+import Receipt from "./pages/Receipt";
+import ExpenseMaster from "./pages/ExpenseMaster";
+>>>>>>> Stashed changes
 import Dashboard from "./pages/Dashboard";
 
 import "./App.css";
@@ -116,6 +123,7 @@ function App() {
                         ) : activeTab === "Ledger Groups" ? (
                             <LedgerGroups />
                         ) : activeTab === "Ledger Master" ? (
+<<<<<<< Updated upstream
                                 <LedgerMaster />
                         ) : activeTab === "Purchase Master" ? (
                                 <PurchaseMaster />
@@ -123,6 +131,23 @@ function App() {
                                 <PurchaseReturn />
                         ) : activeTab === "Sales Master" ? (
                                 <SaleMaster />
+=======
+                            <LedgerMaster />
+                        ) : activeTab === "Purchase Master" ? (
+                            <PurchaseMaster />
+                        ) : activeTab === "Purchase Return" ? (
+                            <PurchaseReturn />
+                        ) : activeTab === "Sales Master" ? (
+                            <SaleMaster />
+                        ) : activeTab === "Sales Return" ? (
+                            <SaleReturn />
+                        ) : activeTab === "Payment" ? (
+                            <Payment />
+                        ) : activeTab === "Receipt" ? (
+                            <Receipt />
+                        ) : activeTab === "Expense Master" ? (
+                            <ExpenseMaster />
+>>>>>>> Stashed changes
                         ) : (
                             <div className="module-content">
                                 <h2>{activeTab}</h2>
