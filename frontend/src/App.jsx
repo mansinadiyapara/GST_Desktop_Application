@@ -12,13 +12,10 @@ import LedgerMaster from "./pages/LedgerMaster";
 import PurchaseMaster from "./pages/PurchaseMaster";
 import PurchaseReturn from "./pages/PurchaseReturn";
 import SaleMaster from "./pages/SaleMaster";
-<<<<<<< Updated upstream
-=======
 import SaleReturn from "./pages/SaleReturn";
 import Payment from "./pages/Payment";
 import Receipt from "./pages/Receipt";
 import ExpenseMaster from "./pages/ExpenseMaster";
->>>>>>> Stashed changes
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/login";
 import Signup from "./pages/Signup";
@@ -175,7 +172,7 @@ function App() {
                     {/* Main Workspace */}
                     <div className="workspace">
 
-                                                {activeTab === "Dashboard" ? (
+                        {activeTab === "Dashboard" ? (
                             <Dashboard activePage={activeTab} />
                         ) : activeTab === "Company Master" ? (
                             <CompanyMaster />
