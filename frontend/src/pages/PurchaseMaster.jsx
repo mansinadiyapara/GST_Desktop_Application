@@ -1053,7 +1053,7 @@ const formatCurrency = (amount) =>
         minimumFractionDigits: 2
     });
 
-export default function Purchase() {
+export default function PurchaseMaster() {
 
     const [purchases, setPurchases] = useState(initialPurchases);
     const [deletedPurchases, setDeletedPurchases] = useState([]);
