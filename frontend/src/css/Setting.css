@@ -1,0 +1,115 @@
+/* =====================================================
+   APPLICATION SETTINGS  (prefix st-)
+   ===================================================== */
+
+.st-page {
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    background: #f3f4f6;
+    color: #1f2937;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.st-container {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 24px 24px 40px;
+}
+
+/* ---------- Header ---------- */
+
+.st-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 22px;
+}
+
+.st-header h1 { margin: 0; font-size: 24px; font-weight: 700; color: #0b5fb5; }
+.st-header p { margin: 2px 0 0; font-size: 13px; color: #6b7280; }
+
+.st-save-wrap { display: flex; align-items: center; gap: 14px; }
+.st-saved { font-size: 12.5px; font-weight: 600; color: #1a7f45; }
+
+.st-save {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 26px;
+    border: none;
+    border-radius: 6px;
+    background: #0b5fb5;
+    color: #fff;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.st-save:hover { background: #084c92; }
+
+/* ---------- Section ---------- */
+
+.st-section { margin-bottom: 30px; }
+
+.st-section h2 {
+    margin: 0 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid var(--st-color);
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--st-color);
+}
+
+.st-list { display: flex; flex-direction: column; gap: 10px; }
+
+/* ---------- Row ---------- */
+
+.st-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 14px 18px;
+    background: #fafbfc;
+    border: 1px solid #e3e6ea;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.12s;
+}
+.st-row:hover { background: #eff6ff; }
+
+.st-text { display: flex; flex-direction: column; gap: 3px; }
+.st-text strong { font-size: 14px; font-weight: 600; color: #1f2937; }
+.st-text span { font-size: 12px; color: #6b7280; }
+
+.st-check {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: #0b5fb5;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.st-input {
+    width: 160px;
+    height: 36px;
+    padding: 0 12px;
+    border: 1px solid #d5d9df;
+    border-radius: 6px;
+    background: #fff;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: right;
+    color: #1f2937;
+    outline: none;
+}
+.st-input:focus { border-color: #0b5fb5; box-shadow: 0 0 0 2px rgba(11, 95, 181, 0.15); }
+
+@media (max-width: 640px) {
+    .st-container { padding: 16px; }
+    .st-input { width: 110px; }
+}
