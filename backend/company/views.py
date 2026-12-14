@@ -63,3 +63,5 @@ class CompanyViewSet(viewsets.ModelViewSet):
             {"message": "Company permanently deleted."},
             status=status.HTTP_200_OK
         )
+
+

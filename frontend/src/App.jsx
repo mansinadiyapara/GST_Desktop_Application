@@ -20,95 +20,81 @@ import Dashboard from "./pages/Dashboard";
 import Login from "./pages/login";
 import Signup from "./pages/Signup";
 
+import {
+    loginApi,
+    signupApi,
+    saveSession,
+    clearSession,
+    getStoredUser,
+} from "./api/auth";
+
 import "./App.css";
 
 function App() {
 
+    // ---------- TABS ----------
+    const [tabs, setTabs] = useState(["Dashboard"]);
+    const [activeTab, setActiveTab] = useState("Dashboard");
+
     // ---------- AUTH ----------
-    const [isLoggedIn, setIsLoggedIn] = useState(
-        () => localStorage.getItem("loggedIn") === "true"
+    // User is restored from localStorage so a page refresh keeps you logged in
+    const [user, setUser] = useState(() =>
+        localStorage.getItem("access") ? getStoredUser() : null
     );
     const [authPage, setAuthPage] = useState("login");   // "login" | "signup"
 
-    const handleLogin = async (data) => {
-        // TODO: call Django login API here.
-        // If the API fails, throw an Error so the form shows the message:
-        // throw new Error("Invalid email or password");
-        console.log("login", data);
+    const isLoggedIn = !!user;
 
-        localStorage.setItem("loggedIn", "true");
-        setIsLoggedIn(true);
+    const handleLogin = async (form) => {
+        // loginApi throws an Error on failure; the Login form shows err.message
+        const data = await loginApi(form);   // { access, refresh, user }
+        saveSession(data);
+        setUser(data.user);
     };
 
-    const handleSignup = async (data) => {
-        // TODO: call Django signup API here.
-        console.log("signup", data);
+    const handleSignup = async (form) => {
+        // signupApi throws an Error on failure; the Signup form shows err.message
+        await signupApi(form);
 
         // after a successful signup, send the user to the Sign In tab
         setAuthPage("login");
     };
 
     const handleLogout = () => {
-        localStorage.removeItem("loggedIn");
-        setIsLoggedIn(false);
+        clearSession();
+        setUser(null);
         setAuthPage("login");
         setTabs(["Dashboard"]);
         setActiveTab("Dashboard");
     };
 
-    // ---------- TABS ----------
-    const [tabs, setTabs] = useState([
-        "Dashboard"
-    ]);
-
-    const [activeTab, setActiveTab] = useState(
-        "Dashboard"
-    );
-
     // Open Module
     const openPage = (page) => {
-
         if (!tabs.includes(page)) {
-
             setTabs([...tabs, page]);
-
         }
-
         setActiveTab(page);
-
     };
 
     // Select Tab
     const selectTab = (page) => {
-
         setActiveTab(page);
-
     };
 
     // Close Tab
     const closeTab = (page) => {
-
-        const updatedTabs = tabs.filter(
-            (tab) => tab !== page
-        );
+        const updatedTabs = tabs.filter((tab) => tab !== page);
 
         setTabs(updatedTabs);
 
         if (activeTab === page) {
-
-            setActiveTab(
-                updatedTabs[updatedTabs.length - 1] || "Dashboard"
-            );
-
+            setActiveTab(updatedTabs[updatedTabs.length - 1] || "Dashboard");
         }
-
     };
 
     // Add New Tab
     const addTab = () => {
-
         openPage("New Module");
-
     };
 
     // ---------- NOT LOGGED IN: show Login / Signup ----------
@@ -146,8 +132,12 @@ function App() {
             {/* Application Title Bar */}
             <TitleBar />
 
-            {/* Header */}
-            <Header onLogout={handleLogout} />
+            {/* Header (user is available if you want to show the name) */}
+            <Header
+                user={user}
+                onLogout={handleLogout}
+                onOpenCompanyMaster={() => openPage("Company Master")}
+            />
 
             <div className="main-layout">
 
@@ -167,7 +157,6 @@ function App() {
                         onCloseTab={closeTab}
                         onAddTab={addTab}
                     />
-
 
                     {/* Main Workspace */}
                     <div className="workspace">
