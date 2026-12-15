@@ -96,8 +96,6 @@ class PurchaseItem(models.Model):
 
     def __str__(self):
         return self.name
-<<<<<<< HEAD
-=======
 
 
 # =====================================================
@@ -168,4 +166,3 @@ class PurchaseReturnItem(models.Model):
 
     def __str__(self):
         return f"{self.purchase_return.debit_note_no} - {self.item_name}"
->>>>>>> origin/feature-branch
