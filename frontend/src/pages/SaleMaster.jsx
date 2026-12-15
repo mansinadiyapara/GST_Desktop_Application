@@ -55,11 +55,11 @@ function nextNumber(prefix, start, pad, values) {
   return `${prefix}${String(highest + 1).padStart(pad, "0")}`;
 }
 
-const DEFAULT_SALES_SETTINGS = {
-  show_sku: false, show_batch: false, show_expiry: false, show_remark: false,
-  merge_similar: false, auto_open_details: false, allow_negative_stock: false,
-  negative_stock_warning: true, invoice_prefix: "SAL-", invoice_start_sequence: 10001,
-};
+function calculateLine(item) {
+  const taxable = Number(item.qty || 0) * Number(item.price || 0);
+  const tax = taxable * (Number(item.taxRate || 0) / 100);
+  return { taxable, tax, total: taxable + tax };
+}
 
 function computeTotals(items) {
   return items.reduce(
@@ -469,18 +469,6 @@ export default function SaleMaster() {
   const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(null);
-  const [salesSettings, setSalesSettings] = useState(DEFAULT_SALES_SETTINGS);
-
-  useEffect(() => {
-    fetch("http://127.0.0.1:8000/api/settings/sales-entry/")
-      .then((res) => { if (!res.ok) throw new Error("Unable to load Sales Entry settings"); return res.json(); })
-      .then((result) => {
-        if (result.success && result.settings) {
-          setSalesSettings({ ...DEFAULT_SALES_SETTINGS, ...result.settings });
-        }
-      })
-      .catch((err) => console.error("Sales Entry settings:", err));
-  }, []);
 
   // ---------- load from Django ----------
 
@@ -607,12 +595,7 @@ export default function SaleMaster() {
     const all = [...sales, ...deletedSales];
     setForm({
       invoiceRef: nextNumber("S-", 1001, 4, all.map((s) => s.invoiceRef)),
-      invoiceNo: nextNumber(
-        salesSettings.invoice_prefix || "SAL-",
-        Number(salesSettings.invoice_start_sequence || 10001),
-        5,
-        all.map((s) => s.invoiceNo)
-      ),
+      invoiceNo: nextNumber("SAL-", 10001, 5, all.map((s) => s.invoiceNo)),
       invoiceDate: today(),
       customer: "",
       cashInvoice: false,
@@ -849,14 +832,11 @@ export default function SaleMaster() {
         </button>
         <input
           className="sr-sales-search"
-          type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search Invoice, Customer, Outward No..."
+          placeholder="⌕  Search Invoice No, Customer..."
         />
       </div>
-
-      {/* SALES TABLE */}
 
       {listError && <p className="sr-error" style={errorStyle}>{listError}</p>}
 
