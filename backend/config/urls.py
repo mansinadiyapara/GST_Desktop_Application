@@ -26,6 +26,7 @@ urlpatterns = [
     path("", include("item.urls")),
     path("", include("ledger.urls")),
     path("api/auth/", include("accounts.urls")),
+    path("api/", include("purchase.urls")),
 ]
 
 if settings.DEBUG:

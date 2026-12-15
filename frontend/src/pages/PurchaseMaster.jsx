@@ -1,46 +1,67 @@
 import { useEffect, useMemo, useState } from "react";
+import api from "../api/axios";
 import "../css/PurchaseMaster.css";
 
 /* =====================================================
    PURCHASE ENTRY FORM  (add / edit / view)
    ===================================================== */
 
-// Demo data - replace with your API calls later
-const ledgers = [
-    { id: 1, name: "AS Infotech", address: "12, Station Road, Rajkot, Gujarat - 360001\nPh: 9876543210" },
-    { id: 2, name: "Shree Computers", address: "45, Ring Road, Ahmedabad, Gujarat - 380001\nPh: 9123456780" },
-    { id: 3, name: "Global Traders", address: "7, MG Road, Mumbai, Maharashtra - 400001\nPh: 9988776655" }
-];
+// Ledgers and items come from Django  ->  GET purchase-lookups/
 
 const purchaseLedgers = [
     "Local Purchase",
     "Interstate Purchase",
-    "Purchase Return",
-    "Import Purchase"
 ];
 
+// All Indian states and union territories
 const states = [
+    "Andhra Pradesh",
+    "Arunachal Pradesh",
+    "Assam",
+    "Bihar",
+    "Chhattisgarh",
+    "Goa",
     "Gujarat",
-    "Maharashtra",
-    "Rajasthan",
-    "Madhya Pradesh",
-    "Delhi",
+    "Haryana",
+    "Himachal Pradesh",
+    "Jharkhand",
     "Karnataka",
+    "Kerala",
+    "Madhya Pradesh",
+    "Maharashtra",
+    "Manipur",
+    "Meghalaya",
+    "Mizoram",
+    "Nagaland",
+    "Odisha",
+    "Punjab",
+    "Rajasthan",
+    "Sikkim",
     "Tamil Nadu",
-    "Uttar Pradesh"
-];
-
-const itemMaster = [
-    { id: 1, name: "HP gr0012au", unit: "PCS", price: 39000, tax: 18 },
-    { id: 2, name: "Wireless Mouse", unit: "NOS", price: 450, tax: 18 },
-    { id: 3, name: "USB Keyboard", unit: "NOS", price: 650, tax: 18 },
-    { id: 4, name: "A4 Paper Ream", unit: "BOX", price: 280, tax: 12 },
-    { id: 5, name: "Notebook", unit: "DOZEN", price: 360, tax: 5 }
+    "Telangana",
+    "Tripura",
+    "Uttar Pradesh",
+    "Uttarakhand",
+    "West Bengal",
+    // Union Territories
+    "Andaman and Nicobar Islands",
+    "Chandigarh",
+    "Dadra and Nagar Haveli and Daman and Diu",
+    "Delhi",
+    "Jammu and Kashmir",
+    "Ladakh",
+    "Lakshadweep",
+    "Puducherry"
 ];
 
 const taxRates = [0, 5, 12, 18, 28];
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
+// today's date in the user's own time zone (not UTC)
+const todayISO = () => {
+    const d = new Date();
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return d.toISOString().slice(0, 10);
+};
 
 const addDays = (isoDate, days) => {
     const d = new Date(isoDate);
@@ -63,6 +84,32 @@ const money = (value) =>
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
     });
+
+// builds the address text from whatever fields the API sends
+const ledgerAddress = (ledger) => {
+    if (!ledger) return "";
+
+    const direct =
+        ledger.address ??
+        ledger.address_line ??
+        ledger.addressLine ??
+        ledger.contact_info ??
+        ledger.contactInfo ??
+        ledger.billing_address ??
+        "";
+
+    if (direct) return String(direct);
+
+    return [
+        ledger.address1 ?? ledger.address_line1,
+        ledger.address2 ?? ledger.address_line2,
+        ledger.city,
+        ledger.state,
+        ledger.pincode ?? ledger.pin_code
+    ]
+        .filter(Boolean)
+        .join(", ");
+};
 
 /* ---------- SVG ICONS ---------- */
 
@@ -99,6 +146,8 @@ const IconPencil = () => (
   mode          : "add" | "edit" | "view"
   data          : saved purchase (for edit / view)
   nextInwardNo  : auto inward number for a new purchase
+  ledgers       : [{ id, name, address }]            from Django
+  itemMaster    : [{ id, name, unit, price, tax }]   from Django
   onSave(payload) : return an error string to show it, or nothing when saved
   onCancel()    : go back to the list
 */
@@ -106,6 +155,8 @@ function PurchaseEntry({
     mode = "add",
     data = null,
     nextInwardNo = "P-1001",
+    ledgers = [],
+    itemMaster = [],
     onSave,
     onCancel
 }) {
@@ -157,13 +208,30 @@ function PurchaseEntry({
     const [autoRound, setAutoRound] = useState(data?.autoRound ?? true);
 
     const [error, setError] = useState("");
+    const [saving, setSaving] = useState(false);
+
+    // Address dialog
+    const [showAddressModal, setShowAddressModal] = useState(false);
+    const [addressDraft, setAddressDraft] = useState("");
+
+    const openAddressModal = () => {
+        setAddressDraft(address);
+        setShowAddressModal(true);
+    };
+
+    const closeAddressModal = () => setShowAddressModal(false);
+
+    const saveAddressModal = () => {
+        setAddress(addressDraft.trim());
+        setShowAddressModal(false);
+    };
 
 
     // When party changes -> auto fill address
     const handlePartyChange = (value) => {
         setPartyId(value);
         const ledger = ledgers.find((l) => String(l.id) === value);
-        setAddress(ledger ? ledger.address : "");
+        setAddress(ledgerAddress(ledger));
     };
 
     // Cash toggle -> party ledger not needed
@@ -295,7 +363,7 @@ function PurchaseEntry({
 
 
     // Save (insert / update)
-    const handleSave = () => {
+    const handleSave = async () => {
 
         if (readOnly) return;
 
@@ -344,11 +412,22 @@ function PurchaseEntry({
 
         const party = ledgers.find((l) => String(l.id) === partyId);
 
+        // falls back to the saved name when the ledger is no longer in the active list
+        const partyName = isCash
+            ? "Cash Purchase"
+            : party?.name ?? data?.partyName ?? "";
+
+        if (!isCash && !partyName) {
+            setError("Ledger list is not loaded. Close this form and open it again.");
+            return;
+        }
+
         const payload = {
             inwardNo: inwardNo.trim(),
             cash: isCash,
             partyLedgerId: isCash ? null : Number(partyId),
-            partyName: isCash ? "Cash Purchase" : party?.name ?? "",
+            partyName,
+            party_name: partyName,          // the key your Django serializer asks for
             address,
             stateOfSupply,
             purchaseLedger,
@@ -367,7 +446,13 @@ function PurchaseEntry({
         if (onSave) {
 
             // parent returns an error message when something is wrong
-            const message = onSave(payload);
+            setSaving(true);
+            let message;
+            try {
+                message = await onSave(payload);
+            } finally {
+                setSaving(false);
+            }
 
             if (message) {
                 setError(message);
@@ -375,7 +460,6 @@ function PurchaseEntry({
 
         } else {
 
-            // TODO: send payload to your Purchase API
             console.log("Purchase Entry:", payload);
             alert("Purchase saved successfully.");
             resetForm();
@@ -499,6 +583,13 @@ function PurchaseEntry({
                                         {ledger.name}
                                     </option>
                                 ))}
+
+                                {/* keep a saved ledger visible even if it is no longer active */}
+                                {partyId && !ledgers.some((l) => String(l.id) === partyId) && (
+                                    <option value={partyId}>
+                                        {data?.partyName || `Ledger #${partyId}`}
+                                    </option>
+                                )}
                             </select>
 
                         </div>
@@ -545,7 +636,17 @@ function PurchaseEntry({
 
                             <div className="pe-label-row">
                                 <label>Address / Contact Info</label>
-                                <IconPencil />
+
+                                {!readOnly && (
+                                    <button
+                                        type="button"
+                                        className="pe-icon-link"
+                                        title="Edit address"
+                                        onClick={openAddressModal}
+                                    >
+                                        <IconPencil />
+                                    </button>
+                                )}
                             </div>
 
                             <textarea
@@ -639,7 +740,7 @@ function PurchaseEntry({
                                 const amount = base + taxAmt;
 
                                 const matches = itemMaster.filter((item) =>
-                                    item.name.toLowerCase().includes(row.name.toLowerCase())
+                                    item.name.toLowerCase().includes((row.name || "").toLowerCase())
                                 );
 
                                 return (
@@ -946,14 +1047,86 @@ function PurchaseEntry({
                             type="button"
                             className="pe-btn pe-btn-primary"
                             onClick={handleSave}
+                            disabled={saving}
                         >
-                            {mode === "edit" ? "Update (F2)" : "Save (F2)"}
+                            {saving ? "Saving..." : mode === "edit" ? "Update (F2)" : "Save (F2)"}
                         </button>
                     </>
 
                 )}
 
             </footer>
+
+
+            {/* ADDRESS DIALOG */}
+
+            {showAddressModal && (
+
+                <div className="pe-modal-overlay" onMouseDown={closeAddressModal}>
+
+                    <div
+                        className="pe-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        onMouseDown={(e) => e.stopPropagation()}
+                    >
+
+                        <div className="pe-modal-header">
+
+                            <h2>Edit Contact Info</h2>
+
+                            <button
+                                type="button"
+                                className="pe-modal-close"
+                                title="Close"
+                                onClick={closeAddressModal}
+                            >
+                                ×
+                            </button>
+
+                        </div>
+
+
+                        <div className="pe-modal-body">
+
+                            <label>Full Address &amp; Contact Info</label>
+
+                            <textarea
+                                autoFocus
+                                rows="6"
+                                value={addressDraft}
+                                onChange={(e) => setAddressDraft(e.target.value)}
+                                onKeyDown={(e) => e.key === "Escape" && closeAddressModal()}
+                            />
+
+                        </div>
+
+
+                        <div className="pe-modal-footer">
+
+                            <button
+                                type="button"
+                                className="pe-btn pe-btn-light"
+                                onClick={closeAddressModal}
+                            >
+                                Cancel
+                            </button>
+
+                            <button
+                                type="button"
+                                className="pe-btn pe-btn-primary"
+                                onClick={saveAddressModal}
+                            >
+                                Update Info
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            )}
 
         </main>
 
@@ -965,47 +1138,6 @@ function PurchaseEntry({
 /* =====================================================
    PURCHASE LIST  (main page: add, edit, delete, view)
    ===================================================== */
-
-// Demo purchase list - replace with your API later
-const initialPurchases = [
-    {
-        id: 1,
-        inwardNo: "P-1001",
-        cash: true,
-        partyLedgerId: null,
-        partyName: "Cash Purchase",
-        address: "",
-        stateOfSupply: "Gujarat",
-        purchaseLedger: "Local Purchase",
-        hsn: "",
-        date: "2026-12-11",
-        invoiceNo: "123456",
-        items: [
-            {
-                key: 1,
-                itemId: 1,
-                name: "HP gr0012au",
-                qty: 1,
-                unit: "PCS",
-                price: 44491.53,
-                tax: 18
-            }
-        ],
-        creditDays: 0,
-        dueDate: "",
-        remark: "",
-        physicalTotal: null,
-        autoRound: true,
-        totals: {
-            items: 1,
-            taxable: 44491.53,
-            tax: 8008.4754,
-            roundOff: -0.0054,
-            net: 52500
-        },
-        status: "POSTED"
-    }
-];
 
 /* ---------- SVG ICONS ---------- */
 
@@ -1055,8 +1187,61 @@ const formatCurrency = (amount) =>
 
 export default function PurchaseMaster() {
 
-    const [purchases, setPurchases] = useState(initialPurchases);
+    const [purchases, setPurchases] = useState([]);
     const [deletedPurchases, setDeletedPurchases] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [listError, setListError] = useState("");
+
+    // ledgers + items for the form dropdowns (from Django)
+    const [ledgers, setLedgers] = useState([]);
+    const [itemMaster, setItemMaster] = useState([]);
+
+    const normalizePurchase = (purchase) => ({
+        ...purchase,
+        items: (purchase.items || []).map((item, index) => ({
+            ...item,
+            key: item.id ?? `${purchase.id}-${index}`,
+            itemId: item.itemId ?? item.item_master_id ?? null,
+            qty: item.qty ?? 1,
+            tax: item.tax ?? 0,
+        })),
+        totals: purchase.totals || {},
+        status: purchase.status || "POSTED",
+    });
+
+    const fetchPurchases = async () => {
+        setLoading(true);
+        setListError("");
+        try {
+            const response = await api.get("purchases/?deleted=all");
+            const records = (Array.isArray(response.data) ? response.data : response.data.results || [])
+                .map(normalizePurchase);
+            setPurchases(records.filter((item) => !item.deleted));
+            setDeletedPurchases(records.filter((item) => item.deleted));
+        } catch (error) {
+            console.error("Fetch purchases error:", error.response?.data || error);
+            setListError("Unable to load purchases. Check that the Django API is running.");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // Ledgers and items for the dropdowns
+    const loadLookups = async () => {
+        try {
+            const { data } = await api.get("purchase-lookups/");
+            setLedgers(data.ledgers || []);
+            setItemMaster(data.items || []);
+        } catch (error) {
+            console.error("Lookups error:", error.response?.data || error);
+            setListError("Unable to load ledgers and items.");
+        }
+    };
+
+    useEffect(() => {
+        fetchPurchases();
+        loadLookups();
+    }, []);
 
     // screen: list | add | edit | view
     const [screen, setScreen] = useState({ mode: "list", record: null });
@@ -1133,25 +1318,32 @@ export default function PurchaseMaster() {
     };
 
 
-    // Open screens
-    const openAdd = () => setScreen({ mode: "add", record: null });
-    const openEdit = (purchase) => setScreen({ mode: "edit", record: purchase });
+    // Open screens (the ledger and item lists are refreshed each time a form opens)
+    const openAdd = () => {
+        loadLookups();
+        setScreen({ mode: "add", record: null });
+    };
+
+    const openEdit = (purchase) => {
+        loadLookups();
+        setScreen({ mode: "edit", record: purchase });
+    };
+
     const openView = (purchase) => setScreen({ mode: "view", record: purchase });
+
     const backToList = () => setScreen({ mode: "list", record: null });
 
 
-    // INSERT / UPDATE  (called by PurchaseEntry). Return text = error message.
-    const handleSave = (payload) => {
-
+    // INSERT / UPDATE through Django API
+    const handleSave = async (payload) => {
         const editingId = screen.record?.id ?? null;
 
         const duplicateInvoice = purchases.some(
             (purchase) =>
                 purchase.id !== editingId &&
                 purchase.partyName === payload.partyName &&
-                purchase.invoiceNo.toLowerCase() === payload.invoiceNo.toLowerCase()
+                String(purchase.invoiceNo).toLowerCase() === payload.invoiceNo.toLowerCase()
         );
-
         if (duplicateInvoice) {
             return "This Invoice No. already exists for the selected ledger.";
         }
@@ -1159,89 +1351,83 @@ export default function PurchaseMaster() {
         const duplicateInward = [...purchases, ...deletedPurchases].some(
             (purchase) =>
                 purchase.id !== editingId &&
-                purchase.inwardNo.toLowerCase() === payload.inwardNo.toLowerCase()
+                String(purchase.inwardNo).toLowerCase() === payload.inwardNo.toLowerCase()
         );
-
         if (duplicateInward) {
             return "This Inward No. already exists.";
         }
 
-        if (screen.mode === "edit") {
+        const apiPayload = {
+            ...payload,
+            items: payload.items.map((row) => ({
+                itemId: row.itemId || null,
+                name: row.name,
+                qty: Number(row.qty || 0),
+                unit: row.unit || "NOS",
+                price: Number(row.price || 0),
+                tax: Number(row.tax || 0),
+            })),
+        };
 
-            setPurchases((current) =>
-                current.map((purchase) =>
-                    purchase.id === editingId
-                        ? { ...payload, id: purchase.id, status: purchase.status }
-                        : purchase
-                )
-            );
-
-        } else {
-
-            setPurchases((current) => [
-                ...current,
-                { ...payload, id: Date.now(), status: "POSTED" }
-            ]);
-
+        try {
+            if (screen.mode === "edit") {
+                await api.put(`purchases/${editingId}/`, apiPayload);
+            } else {
+                await api.post("purchases/", apiPayload);
+            }
+            await fetchPurchases();
+            backToList();
+            return undefined;
+        } catch (error) {
+            console.error("Save purchase error:", error.response?.data || error);
+            const data = error.response?.data;
+            if (data && typeof data === "object") {
+                return Object.entries(data)
+                    .map(([field, messages]) => `${field}: ${Array.isArray(messages) ? messages.join(", ") : messages}`)
+                    .join(" | ");
+            }
+            return "Unable to save purchase. Please check the server and try again.";
         }
-
-        backToList();
-
-        return undefined;
-
     };
 
 
-    // DELETE (move to deleted list)
-    const deletePurchase = (purchase) => {
+    // Soft delete
+    const deletePurchase = async (purchase) => {
+        if (!window.confirm(`Move purchase "${purchase.invoiceNo}" to Deleted Purchases?`)) return;
 
-        if (!window.confirm(`Move purchase "${purchase.invoiceNo}" to Deleted Purchases?`)) {
-            return;
+        try {
+            await api.delete(`purchases/${purchase.id}/`);
+            await fetchPurchases();
+        } catch (error) {
+            console.error("Delete purchase error:", error.response?.data || error);
+            alert("Unable to delete this purchase.");
         }
-
-        setPurchases((current) =>
-            current.filter((item) => item.id !== purchase.id)
-        );
-
-        setDeletedPurchases((current) => [...current, purchase]);
-
     };
 
 
-    // Restore
-    const restorePurchase = (purchase) => {
-
-        const duplicate = purchases.some(
-            (item) =>
-                item.partyName === purchase.partyName &&
-                item.invoiceNo.toLowerCase() === purchase.invoiceNo.toLowerCase()
-        );
-
-        if (duplicate) {
-            alert("A purchase with the same Invoice No. and ledger already exists.");
-            return;
+    // Restore soft-deleted purchase
+    const restorePurchase = async (purchase) => {
+        try {
+            await api.post(`purchases/${purchase.id}/restore/`);
+            await fetchPurchases();
+        } catch (error) {
+            console.error("Restore purchase error:", error.response?.data || error);
+            alert("Unable to restore this purchase.");
         }
-
-        setDeletedPurchases((current) =>
-            current.filter((item) => item.id !== purchase.id)
-        );
-
-        setPurchases((current) => [...current, purchase]);
-
     };
 
 
-    // Permanent delete
-    const permanentlyDelete = (purchase) => {
+    // Permanently delete  (URL matches url_path="permanent-delete" in views.py)
+    const permanentlyDelete = async (purchase) => {
+        if (!window.confirm(`Permanently delete purchase "${purchase.invoiceNo}"? This cannot be undone.`)) return;
 
-        if (!window.confirm(`Permanently delete purchase "${purchase.invoiceNo}"?`)) {
-            return;
+        try {
+            await api.delete(`purchases/${purchase.id}/permanent-delete/`);
+            await fetchPurchases();
+        } catch (error) {
+            console.error("Permanent delete error:", error.response?.data || error);
+            alert("Unable to permanently delete this purchase.");
         }
-
-        setDeletedPurchases((current) =>
-            current.filter((item) => item.id !== purchase.id)
-        );
-
     };
 
 
@@ -1319,6 +1505,8 @@ export default function PurchaseMaster() {
                 mode={screen.mode}
                 data={screen.record}
                 nextInwardNo={getNextInwardNo()}
+                ledgers={ledgers}
+                itemMaster={itemMaster}
                 onSave={handleSave}
                 onCancel={backToList}
             />
@@ -1385,6 +1573,11 @@ export default function PurchaseMaster() {
             {/* TABLE */}
 
             <div className="pm-table-wrap">
+
+                {listError && <p className="pe-error">{listError}</p>}
+                {loading ? (
+                    <p className="pm-empty">Loading purchases...</p>
+                ) : (
 
                 <table className="pm-table">
 
@@ -1536,6 +1729,7 @@ export default function PurchaseMaster() {
                     </tbody>
 
                 </table>
+                )}
 
             </div>
 
