@@ -12,13 +12,11 @@ import LedgerMaster from "./pages/LedgerMaster";
 import PurchaseMaster from "./pages/PurchaseMaster";
 import PurchaseReturn from "./pages/PurchaseReturn";
 import SaleMaster from "./pages/SaleMaster";
-<<<<<<< Updated upstream
-=======
 import SaleReturn from "./pages/SaleReturn";
 import Payment from "./pages/Payment";
 import Receipt from "./pages/Receipt";
 import ExpenseMaster from "./pages/ExpenseMaster";
->>>>>>> Stashed changes
+import Setting from "./pages/Setting";
 import Dashboard from "./pages/Dashboard";
 
 import "./App.css";
@@ -123,15 +121,6 @@ function App() {
                         ) : activeTab === "Ledger Groups" ? (
                             <LedgerGroups />
                         ) : activeTab === "Ledger Master" ? (
-<<<<<<< Updated upstream
-                                <LedgerMaster />
-                        ) : activeTab === "Purchase Master" ? (
-                                <PurchaseMaster />
-                        ) : activeTab === "Purchase Return" ? (
-                                <PurchaseReturn />
-                        ) : activeTab === "Sales Master" ? (
-                                <SaleMaster />
-=======
                             <LedgerMaster />
                         ) : activeTab === "Purchase Master" ? (
                             <PurchaseMaster />
@@ -147,7 +136,8 @@ function App() {
                             <Receipt />
                         ) : activeTab === "Expense Master" ? (
                             <ExpenseMaster />
->>>>>>> Stashed changes
+                        ) : activeTab === "Settings" ? (
+                            <Setting />
                         ) : (
                             <div className="module-content">
                                 <h2>{activeTab}</h2>

@@ -1,46 +1,53 @@
-import React, { useMemo, useState } from "react";
+
+import { useEffect, useMemo, useState } from "react";
 import "../css/SaleMaster.css";
 
-/*
-  Sales Return workflow:
-  Sales Return Master -> Add Return -> Select Sales Invoice -> Create Return
-  -> Sales Return Entry -> Save Credit Note.
-
-  Demo data is local sample data. Connect the API functions to Django REST
-  endpoints before using this module with real company transactions.
-*/
-
-const SAMPLE_SALES = [
+const customers = [
   {
     id: 1,
-    inwardNo: "S-1001",
-    invoiceDate: "2026-12-11",
-    invoiceNo: "SAL-10001",
-    customer: "Cash -in delivery",
-    salesLedger: "Local Sales",
-    placeOfSupply: "Gujarat",
-    address: "",
-    customerRef: "",
-    items: [
-      { id: 1, itemName: "I PHONE", qty: 1, unit: "NOS", price: 50000, taxRate: 5, hsnCode: "1234" },
-    ],
+    name: "ABC Traders",
+    address: "12, Station Road, Rajkot, Gujarat - 360001\nPh: 9876543210",
   },
   {
     id: 2,
-    inwardNo: "S-1002",
-    invoiceDate: "2026-12-10",
-    invoiceNo: "SAL-10002",
-    customer: "ABC Customer",
-    salesLedger: "Local Sales",
-    placeOfSupply: "Gujarat",
-    address: "Rajkot, Gujarat",
-    customerRef: "PO-2026-02",
-    items: [
-      { id: 1, itemName: "Laptop", qty: 2, unit: "PCS", price: 45000, taxRate: 18, hsnCode: "8471" },
-      { id: 2, itemName: "Laptop Bag", qty: 2, unit: "PCS", price: 1200, taxRate: 18, hsnCode: "4202" },
-    ],
+    name: "Shree Enterprise",
+    address: "45, Ring Road, Ahmedabad, Gujarat - 380001\nPh: 9123456780",
+  },
+  {
+    id: 3,
+    name: "Global Stores",
+    address: "7, MG Road, Mumbai, Maharashtra - 400001\nPh: 9988776655",
   },
 ];
+
+const salesLedgers = [
+  "Local Sales",
+  "Interstate Sales",
+  "Export Sales",
+];
+
+const states = [
+  "Gujarat",
+  "Maharashtra",
+  "Rajasthan",
+  "Madhya Pradesh",
+  "Delhi",
+  "Karnataka",
+  "Tamil Nadu",
+  "Uttar Pradesh",
+];
+
+const itemsMaster = [
+  { id: 1, name: "HP gr0012au", unit: "PCS", price: 45000, tax: 18 },
+  { id: 2, name: "Wireless Mouse", unit: "NOS", price: 550, tax: 18 },
+  { id: 3, name: "USB Keyboard", unit: "NOS", price: 750, tax: 18 },
+  { id: 4, name: "A4 Paper Ream", unit: "BOX", price: 320, tax: 12 },
+  { id: 5, name: "Notebook", unit: "DOZEN", price: 400, tax: 5 },
+];
+
+const taxRates = [0, 5, 12, 18, 28];
+
+const today = () => new Date().toISOString().slice(0, 10);
 
 const money = (value) =>
   Number(value || 0).toLocaleString("en-IN", {
@@ -48,454 +55,1039 @@ const money = (value) =>
     maximumFractionDigits: 2,
   });
 
-const today = () => new Date().toISOString().slice(0, 10);
-const newCreditNoteNumber = (count) => `CN-${String(1001 + count).padStart(4, "0")}`;
+const createRow = () => ({
+  id: `${Date.now()}-${Math.random()}`,
+  itemId: null,
+  name: "",
+  qty: 1,
+  unit: "NOS",
+  price: 0,
+  tax: 18,
+  sku: "",
+  batch: "",
+  expiry: "",
+  remark: "",
+});
 
-function calculateLine(item) {
-  const taxable = Number(item.qty || 0) * Number(item.price || 0);
-  const tax = taxable * (Number(item.taxRate || 0) / 100);
-  return { taxable, tax, total: taxable + tax };
-}
+const DEFAULT_SALES_SETTINGS = {
+  show_sku: false, show_batch: false, show_expiry: false, show_remark: false,
+  merge_similar: false, auto_open_details: false, allow_negative_stock: false,
+  negative_stock_warning: true, invoice_prefix: "SAL-", invoice_start_sequence: 10001,
+};
 
-export default function SaleMaster() {
-  const [page, setPage] = useState("list");
-  const [salesReturns, setSalesReturns] = useState([]);
-  const [deletedReturns, setDeletedReturns] = useState([]);
-  const [showDeleted, setShowDeleted] = useState(false);
-  const [search, setSearch] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [invoiceSearch, setInvoiceSearch] = useState("");
-  const [selectedSale, setSelectedSale] = useState(null);
-  const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState(null);
+/* =====================================================
+   SALES ENTRY FORM
+===================================================== */
 
-  const visibleReturns = showDeleted ? deletedReturns : salesReturns;
+function SalesEntry({
+  mode = "add",
+  record,
+  nextOutwardNo,
+  nextInvoiceNo,
+  settings = DEFAULT_SALES_SETTINGS,
+  onSave,
+  onCancel,
+}) {
+  const readOnly = mode === "view";
 
-  const filteredReturns = useMemo(() => {
-    const q = search.toLowerCase();
-    return visibleReturns.filter((row) =>
-      [row.originalInvoiceNo, row.customerLedger, row.creditNoteNo, row.status]
-        .join(" ").toLowerCase().includes(q)
-    );
-  }, [visibleReturns, search]);
+  const [cash, setCash] = useState(record?.cash ?? false);
 
-  const filteredSales = useMemo(() => {
-    const q = invoiceSearch.toLowerCase();
-    return SAMPLE_SALES.filter((sale) => {
-      const dateOk = (!fromDate || sale.invoiceDate >= fromDate) &&
-        (!toDate || sale.invoiceDate <= toDate);
-      const searchOk = [sale.inwardNo, sale.invoiceNo, sale.customer]
-        .join(" ").toLowerCase().includes(q);
-      return dateOk && searchOk;
-    });
-  }, [invoiceSearch, fromDate, toDate]);
+  const [outwardNo] = useState(
+    record?.outwardNo ?? nextOutwardNo
+  );
+
+  const [customerId, setCustomerId] = useState(
+    record?.customerId ? String(record.customerId) : ""
+  );
+
+  const [address, setAddress] = useState(
+    record?.address ?? ""
+  );
+
+  const [state, setState] = useState(
+    record?.state ?? ""
+  );
+
+  const [salesLedger, setSalesLedger] = useState(
+    record?.salesLedger ?? "Local Sales"
+  );
+
+  const [date, setDate] = useState(
+    record?.date ?? today()
+  );
+
+  const [invoiceNo, setInvoiceNo] = useState(
+    record?.invoiceNo ?? nextInvoiceNo ?? ""
+  );
+
+  useEffect(() => {
+    if (mode === "add" && nextInvoiceNo) setInvoiceNo(nextInvoiceNo);
+  }, [mode, nextInvoiceNo]);
+
+  const [rows, setRows] = useState(() =>
+    record?.items?.length ? record.items : [createRow()]
+  );
+
+  const [remark, setRemark] = useState(
+    record?.remark ?? ""
+  );
+
+  const [error, setError] = useState("");
+
+  /* ---------- TOTAL CALCULATION ---------- */
 
   const totals = useMemo(() => {
-    if (!form) return { taxable: 0, tax: 0, total: 0, count: 0 };
-    return form.items.reduce((acc, item) => {
-      const line = calculateLine(item);
-      acc.taxable += line.taxable;
-      acc.tax += line.tax;
-      acc.total += line.total;
-      if (item.itemName.trim() && Number(item.qty) > 0) acc.count += 1;
-      return acc;
-    }, { taxable: 0, tax: 0, total: 0, count: 0 });
-  }, [form]);
+    const selected = rows.filter((row) => row.itemId);
 
-  function openInvoiceSelection() {
-    setShowDeleted(false);
-    setFromDate("");
-    setToDate("");
-    setInvoiceSearch("");
-    setPage("select");
-  }
+    const taxable = selected.reduce(
+      (sum, row) =>
+        sum + Number(row.qty || 0) * Number(row.price || 0),
+      0
+    );
 
-  function startReturn(sale = null) {
-    setSelectedSale(sale);
-    const items = sale
-      ? sale.items.map((item) => ({ ...item, qty: item.qty, returnReason: "" }))
-      : [{ id: Date.now(), itemName: "", qty: 1, unit: "NOS", price: 0, taxRate: 0, hsnCode: "", returnReason: "" }];
+    const tax = selected.reduce(
+      (sum, row) =>
+        sum +
+        (Number(row.qty || 0) *
+          Number(row.price || 0) *
+          Number(row.tax || 0)) /
+          100,
+      0
+    );
 
-    setEditingId(null);
-    setForm({
-      customerLedger: sale?.customer || "",
-      salesLedger: sale?.salesLedger || "Local Sales",
-      address: sale?.address || "",
-      placeOfSupply: sale?.placeOfSupply || "",
-      returnDate: today(),
-      originalInvoiceNo: sale?.inwardNo || "",
-      supplierInvoiceNo: sale?.invoiceNo || "",
-      customerRef: sale?.customerRef || "",
-      creditNoteNo: newCreditNoteNumber(salesReturns.length + deletedReturns.length),
-      cashInvoice: false,
-      remark: "",
-      autoRoundOff: true,
-      roundOff: 0,
-      items,
+    const gross = taxable + tax;
+    const net = Math.round(gross);
+
+    return {
+      count: selected.length,
+      taxable,
+      tax,
+      roundOff: net - gross,
+      net,
+    };
+  }, [rows]);
+
+  /* ---------- ROW FUNCTIONS ---------- */
+
+  const updateRow = (id, changes) => {
+    setRows((current) =>
+      current.map((row) =>
+        row.id === id ? { ...row, ...changes } : row
+      )
+    );
+  };
+
+  const selectItem = (id, item) => {
+    setRows((current) => {
+      const existing = settings.merge_similar
+        ? current.find((row) => row.id !== id && row.itemId === item.id)
+        : null;
+      if (existing) {
+        return current
+          .filter((row) => row.id !== id)
+          .map((row) => row.id === existing.id
+            ? { ...row, qty: Number(row.qty || 0) + 1 }
+            : row);
+      }
+      const updated = current.map((row) => row.id === id
+        ? { ...row, itemId: item.id, name: item.name, unit: item.unit,
+            price: item.price, tax: item.tax, sku: item.sku || "",
+            batch: item.batch || "", expiry: item.expiry || "" }
+        : row);
+      const last = updated[updated.length - 1];
+      return last.itemId ? [...updated, createRow()] : updated;
     });
-    setPage("entry");
-  }
+  };
 
-  function updateForm(field, value) {
-    setForm((current) => ({ ...current, [field]: value }));
-  }
+  const removeRow = (id) => {
+    setRows((current) => {
+      const remaining = current.filter(
+        (row) => row.id !== id
+      );
 
-  function updateItem(index, field, value) {
-    setForm((current) => ({
-      ...current,
-      items: current.items.map((item, i) => i === index ? { ...item, [field]: value } : item),
-    }));
-  }
+      return remaining.length
+        ? remaining
+        : [createRow()];
+    });
+  };
 
-  function addItem() {
-    setForm((current) => ({
-      ...current,
-      items: [...current.items, {
-        id: Date.now(), itemName: "", qty: 1, unit: "NOS",
-        price: 0, taxRate: 0, hsnCode: "", returnReason: "",
-      }],
-    }));
-  }
+  /* ---------- SAVE FUNCTION ---------- */
 
-  function removeItem(index) {
-    setForm((current) => ({ ...current, items: current.items.filter((_, i) => i !== index) }));
-  }
+  const handleSave = () => {
+    setError("");
 
-  function saveReturn() {
-    if (!form.customerLedger.trim()) {
-      alert("Please select or enter Customer Ledger.");
-      return;
-    }
-    if (!form.placeOfSupply) {
-      alert("Please select Place of Supply.");
-      return;
-    }
-    if (!form.returnDate || !form.creditNoteNo.trim()) {
-      alert("Please enter Return Date and Credit Note Number.");
-      return;
-    }
-    if (!form.items.some((item) => item.itemName.trim() && Number(item.qty) > 0)) {
-      alert("Add at least one item with return quantity greater than zero.");
+    if (!cash && !customerId) {
+      setError("Please select Customer Ledger.");
       return;
     }
 
-    const row = {
-      id: editingId || Date.now(),
-      date: form.returnDate,
-      originalInvoiceNo: form.originalInvoiceNo || "Manual",
-      customerLedger: form.customerLedger,
-      returnAmount: totals.total,
-      creditNoteNo: form.creditNoteNo,
-      status: "Saved",
-      form: { ...form, items: form.items.map((item) => ({ ...item })) },
+    if (!state) {
+      setError("Please select State of Supply.");
+      return;
+    }
+
+    if (!date) {
+      setError("Please select Date.");
+      return;
+    }
+
+    if (!invoiceNo.trim()) {
+      setError("Please enter Invoice No.");
+      return;
+    }
+
+    if (!outwardNo.trim()) {
+      setError("Please enter Outward No.");
+      return;
+    }
+
+    if (totals.count === 0) {
+      setError("Please add at least one item.");
+      return;
+    }
+
+    const customer = customers.find(
+      (item) => String(item.id) === customerId
+    );
+
+    const payload = {
+      cash,
+      outwardNo,
+      customerId: cash ? null : Number(customerId),
+      customerName: cash
+        ? "Cash Sale"
+        : customer?.name ?? "",
+      address,
+      state,
+      salesLedger,
+      date,
+      invoiceNo: invoiceNo.trim(),
+      items: rows.filter((row) => row.itemId),
+      remark,
+      totals,
     };
 
-    if (editingId) {
-      setSalesReturns((current) => current.map((r) => r.id === editingId ? row : r));
-    } else {
-      setSalesReturns((current) => [row, ...current]);
+    const message = onSave(payload);
+
+    if (message) {
+      setError(message);
     }
+  };
 
-    // Django API integration example:
-    // await api.post("/api/sales-returns/", row);
-    // For edit: await api.put(`/api/sales-returns/${editingId}/`, row);
-
-    setPage("list");
-    setForm(null);
-    setSelectedSale(null);
-    setEditingId(null);
-  }
-
-  function editReturn(row) {
-    setEditingId(row.id);
-    setForm({ ...row.form, items: row.form.items.map((item) => ({ ...item })) });
-    setPage("entry");
-  }
-
-  function viewReturn(row) {
-    setEditingId(null);
-    setForm({ ...row.form, items: row.form.items.map((item) => ({ ...item })) });
-    setPage("view");
-  }
-
-  function deleteReturn(row) {
-    if (!window.confirm(`Move credit note ${row.creditNoteNo} to Deleted Returns?`)) return;
-    setSalesReturns((current) => current.filter((r) => r.id !== row.id));
-    setDeletedReturns((current) => [row, ...current]);
-  }
-
-  function restoreReturn(row) {
-    setDeletedReturns((current) => current.filter((r) => r.id !== row.id));
-    setSalesReturns((current) => [row, ...current]);
-  }
-
-  function backToList() {
-    setPage("list");
-    setForm(null);
-    setSelectedSale(null);
-    setEditingId(null);
-  }
-
-  if (page === "select") {
-    return (
-      <div className="sr-app">
-        <div className="sr-page-heading">
-          <button className="sr-btn sr-btn-light" onClick={backToList}>← Back</button>
-          <h2>Select Sales Invoice to Return</h2>
-          <button className="sr-btn sr-btn-outline" onClick={() => startReturn(null)}>+ Skip / Manual Return</button>
-        </div>
-        <div className="sr-filter-row">
-          <label>From Date<input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} /></label>
-          <label>To Date<input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} /></label>
-          <label className="sr-search-wide">Search Customer / Invoice No.
-            <input value={invoiceSearch} onChange={(e) => setInvoiceSearch(e.target.value)} placeholder="Search..." />
-          </label>
-        </div>
-        <div className="sr-table-wrap">
-          <table className="sr-table">
-            <thead><tr>
-              <th>Invoice Ref.</th><th>Inv Date</th><th>Invoice No.</th><th>Customer (Dr. Side)</th>
-              <th>Taxable Amt</th><th>Tax Amt</th><th>Final Amount</th><th>Action</th>
-            </tr></thead>
-            <tbody>
-              {filteredSales.map((sale) => {
-                const taxable = sale.items.reduce((sum, item) => sum + calculateLine(item).taxable, 0);
-                const tax = sale.items.reduce((sum, item) => sum + calculateLine(item).tax, 0);
-                return <tr key={sale.id}>
-                  <td>{sale.inwardNo}</td><td>{sale.invoiceDate}</td><td><strong>{sale.invoiceNo}</strong></td>
-                  <td className="sr-link">{sale.customer}</td><td>₹ {money(taxable)}</td><td>₹ {money(tax)}</td>
-                  <td><strong>₹ {money(taxable + tax)}</strong></td>
-                  <td><button className="sr-btn sr-btn-primary" onClick={() => startReturn(sale)}>Create Return →</button></td>
-                </tr>;
-              })}
-              {filteredSales.length === 0 && <tr><td colSpan="8" className="sr-empty">No sales invoices found.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
-  }
-
-  if (page === "entry" || page === "view") {
-    const readOnly = page === "view";
-    return (
-      <div className="sr-app">
-        <div className="sr-entry-heading">
-          <h2>Sales Return Entry</h2>
-          <label className="sr-cash-toggle">
-            <input type="checkbox" checked={form.cashInvoice} disabled={readOnly}
-              onChange={(e) => updateForm("cashInvoice", e.target.checked)} /> Cash Invoice
-          </label>
-          <div className="sr-credit-note">
-            <span>CREDIT NOTE NO</span>
-            <input value={form.creditNoteNo} disabled={readOnly}
-              onChange={(e) => updateForm("creditNoteNo", e.target.value)} />
-          </div>
-        </div>
-
-        <div className="sr-form-grid">
-          <label>Customer Ledger *
-            <input list="sr-customers" value={form.customerLedger} disabled={readOnly}
-              onChange={(e) => updateForm("customerLedger", e.target.value)} placeholder="Select customer ledger" />
-            <datalist id="sr-customers"><option value="Cash -in delivery" /><option value="ABC Customer" /><option value="Walk-in Customer" /></datalist>
-          </label>
-          <label>Sales Ledger *
-            <select value={form.salesLedger} disabled={readOnly} onChange={(e) => updateForm("salesLedger", e.target.value)}>
-              <option>Local Sales</option><option>Interstate Sales</option><option>Export Sales</option>
-            </select>
-          </label>
-          <label>Place of Supply *
-            <select value={form.placeOfSupply} disabled={readOnly} onChange={(e) => updateForm("placeOfSupply", e.target.value)}>
-              <option value="">Select State...</option>
-              {["Gujarat", "Maharashtra", "Rajasthan", "Jammu & Kashmir", "Delhi", "Karnataka", "Tamil Nadu"].map((state) => <option key={state}>{state}</option>)}
-            </select>
-          </label>
-          <label>Address / Contact Info
-            <input value={form.address} disabled={readOnly} onChange={(e) => updateForm("address", e.target.value)} placeholder="Auto-fills from ledger..." />
-          </label>
-          <label>Date *
-            <input type="date" value={form.returnDate} disabled={readOnly} onChange={(e) => updateForm("returnDate", e.target.value)} />
-          </label>
-          <label>Customer Ref / PO No.
-            <input value={form.customerRef} disabled={readOnly} onChange={(e) => updateForm("customerRef", e.target.value)} placeholder="OPTIONAL" />
-          </label>
-          <label>Original Invoice No. *
-            <select value={form.originalInvoiceNo} disabled={readOnly} onChange={(e) => updateForm("originalInvoiceNo", e.target.value)}>
-              <option value="">Select Original Invoice</option>
-              {SAMPLE_SALES.map((sale) => <option key={sale.id} value={sale.inwardNo}>{sale.inwardNo} - {sale.invoiceNo}</option>)}
-              {form.originalInvoiceNo && !SAMPLE_SALES.some((sale) => sale.inwardNo === form.originalInvoiceNo) &&
-                <option value={form.originalInvoiceNo}>{form.originalInvoiceNo}</option>}
-            </select>
-          </label>
-        </div>
-
-        <div className="sr-table-wrap sr-items-wrap">
-          <table className="sr-table sr-items-table">
-            <thead><tr><th>#</th><th>Item Name</th><th>Qty</th><th>Unit</th><th>Price/Unit</th><th>Tax %</th><th>Tax Amt</th><th>Amount</th>{!readOnly && <th>Remove</th>}</tr></thead>
-            <tbody>
-              {form.items.map((item, index) => {
-                const line = calculateLine(item);
-                return <tr key={item.id}>
-                  <td>{index + 1}</td>
-                  <td><input className="sr-cell-input sr-item-name" value={item.itemName} disabled={readOnly}
-                    onChange={(e) => updateItem(index, "itemName", e.target.value)} placeholder="Search Item..." /></td>
-                  <td><input className="sr-cell-input sr-number" type="number" min="0"
-                    max={selectedSale?.items.find((x) => x.itemName === item.itemName)?.qty || undefined}
-                    value={item.qty} disabled={readOnly} onChange={(e) => updateItem(index, "qty", e.target.value)} /></td>
-                  <td><input className="sr-cell-input sr-unit" value={item.unit} disabled={readOnly}
-                    onChange={(e) => updateItem(index, "unit", e.target.value)} /></td>
-                  <td><input className="sr-cell-input sr-number" type="number" min="0" value={item.price} disabled={readOnly}
-                    onChange={(e) => updateItem(index, "price", e.target.value)} /></td>
-                  <td><select className="sr-cell-input" value={item.taxRate} disabled={readOnly}
-                    onChange={(e) => updateItem(index, "taxRate", e.target.value)}>
-                    {[0, 5, 12, 18, 28].map((rate) => <option key={rate} value={rate}>{rate}%</option>)}
-                  </select></td>
-                  <td className="sr-muted-number">{money(line.tax)}</td>
-                  <td className="sr-blue-number">{money(line.total)}</td>
-                  {!readOnly && <td><button className="sr-icon-btn" onClick={() => removeItem(index)} title="Remove item">×</button></td>}
-                </tr>;
-              })}
-            </tbody>
-          </table>
-        </div>
-        {!readOnly && <button className="sr-add-line" onClick={addItem}>+ Add Item</button>}
-
-        <div className="sr-bottom-panel">
-          <div className="sr-left-bottom">
-            <label>Overall Sales Return Remark
-              <textarea value={form.remark} disabled={readOnly} onChange={(e) => updateForm("remark", e.target.value)} placeholder="Add notes here..." />
-            </label>
-          </div>
-          <div className="sr-totals">
-            <div><span>Total Items:</span><strong>{totals.count}</strong></div>
-            <div><span>Total Taxable:</span><strong>{money(totals.taxable)}</strong></div>
-            <div><span>Total Tax:</span><strong>{money(totals.tax)}</strong></div>
-            <div className="sr-round-row">
-              <label><input type="checkbox" checked={form.autoRoundOff} disabled={readOnly}
-                onChange={(e) => updateForm("autoRoundOff", e.target.checked)} /> Auto Round-Off:</label>
-              <input type="number" step="0.01" value={form.roundOff} disabled={readOnly || form.autoRoundOff}
-                onChange={(e) => updateForm("roundOff", e.target.value)} />
-            </div>
-            <div className="sr-grand-total"><span>Credit Amount:</span><strong>₹ {money(totals.total + (form.autoRoundOff ? 0 : Number(form.roundOff || 0)))}</strong></div>
-            <small>Includes ₹{money(totals.tax)} tax</small>
-          </div>
-        </div>
-        <div className="sr-footer-actions">
-          <button className="sr-btn sr-btn-light" onClick={backToList}>Cancel</button>
-          {!readOnly && <button className="sr-btn sr-btn-primary sr-save" onClick={saveReturn}>Save (F2)</button>}
-          {readOnly && <button className="sr-btn sr-btn-primary" onClick={backToList}>Close</button>}
-        </div>
-      </div>
-    );
-  }
+  /* ---------- ENTRY UI ---------- */
 
   return (
-    <div className="sr-app">
-      <div className="sr-sales-master-heading">
-        <h2>Sales Master</h2>
-        <button className="sr-btn sr-btn-primary" onClick={openInvoiceSelection}>
-          ＋ New Sale
+    <main className="sr-app">
+
+      <header className="sr-entry-header">
+        <div>
+          <h1>
+            {mode === "view"
+              ? "View Sale"
+              : mode === "edit"
+              ? "Edit Sale"
+              : "Sales Entry"}
+          </h1>
+
+          <label className="sr-cash-toggle">
+            <input
+              type="checkbox"
+              checked={cash}
+              disabled={readOnly}
+              onChange={(e) => {
+                setCash(e.target.checked);
+
+                if (e.target.checked) {
+                  setCustomerId("");
+                  setAddress("");
+                }
+              }}
+            />
+            Cash Sale
+          </label>
+        </div>
+
+        <div className="sr-number-box">
+          <span>OUTWARD NO.</span>
+          <strong>{outwardNo}</strong>
+        </div>
+      </header>
+
+      <fieldset
+        className="sr-entry-fieldset"
+        disabled={readOnly}
+      >
+
+        {/* TOP FORM */}
+
+        <section className="sr-form-grid">
+
+          <label>
+            Customer Ledger *
+
+            <select
+              value={customerId}
+              disabled={cash}
+              onChange={(e) => {
+                const value = e.target.value;
+
+                setCustomerId(value);
+
+                const customer = customers.find(
+                  (item) => String(item.id) === value
+                );
+
+                setAddress(customer?.address ?? "");
+              }}
+            >
+              <option value="">
+                {cash ? "Cash Sale" : "Select Customer..."}
+              </option>
+
+              {customers.map((customer) => (
+                <option
+                  key={customer.id}
+                  value={customer.id}
+                >
+                  {customer.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Sales Ledger *
+
+            <select
+              value={salesLedger}
+              onChange={(e) =>
+                setSalesLedger(e.target.value)
+              }
+            >
+              {salesLedgers.map((ledger) => (
+                <option key={ledger} value={ledger}>
+                  {ledger}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            State of Supply *
+
+            <select
+              value={state}
+              onChange={(e) => setState(e.target.value)}
+            >
+              <option value="">Select State...</option>
+
+              {states.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Date *
+
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </label>
+
+          <label>
+            Invoice No. *
+
+            <input
+              type="text"
+              value={invoiceNo}
+              onChange={(e) => setInvoiceNo(e.target.value)}
+            />
+          </label>
+
+          <label>
+            Address / Contact
+
+            <textarea
+              rows="2"
+              readOnly
+              value={address}
+              placeholder="Auto-fills from customer ledger"
+            />
+          </label>
+
+        </section>
+
+        {/* ITEMS TABLE */}
+
+        <div className="sr-table-wrap">
+          <table className="sr-table">
+
+            <thead>
+              <tr>
+                <th>#</th>
+                {settings.show_sku && <th>SKU</th>}
+                <th>Item Name</th>
+                {settings.show_batch && <th>Batch</th>}
+                {settings.show_expiry && <th>Expiry</th>}
+                <th>Qty</th>
+                <th>Unit</th>
+                <th>Price/Unit</th>
+                <th>Tax %</th>
+                <th>Tax Amount</th>
+                <th>Amount</th>
+                {settings.show_remark && <th>Item Remark</th>}
+                <th>Action</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {rows.map((row, index) => {
+                const base =
+                  Number(row.qty || 0) *
+                  Number(row.price || 0);
+
+                const taxAmount =
+                  (base * Number(row.tax || 0)) / 100;
+
+                const amount = base + taxAmount;
+
+                const matches = itemsMaster.filter(
+                  (item) =>
+                    item.name
+                      .toLowerCase()
+                      .includes(row.name.toLowerCase())
+                );
+
+                return (
+                  <tr key={row.id}>
+
+                    <td>{index + 1}</td>
+                    {settings.show_sku && <td>{row.sku || "—"}</td>}
+
+                    <td className="sr-item-search">
+                      <input
+                        type="text"
+                        value={row.name}
+                        placeholder="Search item..."
+                        onChange={(e) =>
+                          updateRow(row.id, {
+                            name: e.target.value,
+                            itemId: null,
+                          })
+                        }
+                      />
+
+                      {!readOnly &&
+                        row.name &&
+                        !row.itemId && (
+                          <div className="sr-item-options">
+                            {matches.map((item) => (
+                              <button
+                                type="button"
+                                key={item.id}
+                                onClick={() =>
+                                  selectItem(row.id, item)
+                                }
+                              >
+                                {item.name} — ₹
+                                {money(item.price)}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                    </td>
+
+                    {settings.show_batch && <td>{row.batch || "—"}</td>}
+                    {settings.show_expiry && <td>{row.expiry || "—"}</td>}
+                    <td>
+                      <input
+                        type="number"
+                        min="0"
+                        value={row.qty}
+                        onChange={(e) =>
+                          updateRow(row.id, {
+                            qty: e.target.value,
+                          })
+                        }
+                      />
+                    </td>
+
+                    <td>{row.unit}</td>
+
+                    <td>
+                      <input
+                        type="number"
+                        min="0"
+                        value={row.price}
+                        onChange={(e) =>
+                          updateRow(row.id, {
+                            price: e.target.value,
+                          })
+                        }
+                      />
+                    </td>
+
+                    <td>
+                      <select
+                        value={row.tax}
+                        onChange={(e) =>
+                          updateRow(row.id, {
+                            tax: Number(e.target.value),
+                          })
+                        }
+                      >
+                        {taxRates.map((rate) => (
+                          <option key={rate} value={rate}>
+                            {rate}%
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+
+                    <td>{money(taxAmount)}</td>
+
+                    <td>{money(amount)}</td>
+                    {settings.show_remark && <td><input type="text" value={row.remark || ""} disabled={readOnly} placeholder="Item remark" onChange={(e) => updateRow(row.id, { remark: e.target.value })} /></td>}
+
+                    <td>
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          className="sr-text-btn sr-danger"
+                          onClick={() => removeRow(row.id)}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </td>
+
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* FOOTER */}
+
+        <section className="sr-sales-footer">
+
+          <label>
+            Sales Remark
+
+            <textarea
+              rows="2"
+              value={remark}
+              onChange={(e) => setRemark(e.target.value)}
+            />
+          </label>
+
+          <div className="sr-totals">
+            <p>
+              Total Items:
+              <strong>{totals.count}</strong>
+            </p>
+
+            <p>
+              Total Taxable:
+              <strong>₹ {money(totals.taxable)}</strong>
+            </p>
+
+            <p>
+              Total Tax:
+              <strong>₹ {money(totals.tax)}</strong>
+            </p>
+
+            <p>
+              Round Off:
+              <strong>₹ {money(totals.roundOff)}</strong>
+            </p>
+
+            <h2>
+              Net Amount: ₹ {money(totals.net)}
+            </h2>
+          </div>
+
+        </section>
+
+      </fieldset>
+
+      {error && (
+        <p className="sr-error">{error}</p>
+      )}
+
+      <footer className="sr-entry-actions">
+
+        <button
+          type="button"
+          className="sr-btn sr-btn-light"
+          onClick={onCancel}
+        >
+          {readOnly ? "Close" : "Cancel"}
         </button>
-        <label className="sr-btn sr-btn-upload">
-          ⇧ Upload E-Way JSON
-          <input
-            type="file"
-            accept=".json,application/json"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) alert(`Selected file: ${file.name}. Connect your E-Way JSON API to import it.`);
-              e.target.value = "";
+
+        {!readOnly && (
+          <button
+            type="button"
+            className="sr-btn sr-btn-primary"
+            onClick={handleSave}
+          >
+            {mode === "edit" ? "Update Sale" : "Save Sale"}
+          </button>
+        )}
+
+      </footer>
+
+    </main>
+  );
+}
+
+/* =====================================================
+   SALES MASTER LIST
+===================================================== */
+
+const initialSales = [
+  {
+    id: 1,
+    cash: false,
+    outwardNo: "S-1001",
+    customerId: 1,
+    customerName: "ABC Traders",
+    address: customers[0].address,
+    state: "Gujarat",
+    salesLedger: "Local Sales",
+    date: today(),
+    invoiceNo: "INV-001",
+    remark: "",
+    items: [
+      {
+        id: "sample-1",
+        itemId: 1,
+        name: "HP gr0012au",
+        qty: 1,
+        unit: "PCS",
+        price: 45000,
+        tax: 18,
+      },
+    ],
+    totals: {
+      count: 1,
+      taxable: 45000,
+      tax: 8100,
+      roundOff: 0,
+      net: 53100,
+    },
+  },
+];
+
+export default function SaleMaster() {
+
+  const [sales, setSales] = useState(initialSales);
+  const [settings, setSettings] = useState(DEFAULT_SALES_SETTINGS);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("http://127.0.0.1:8000/api/settings/sales-entry/")
+      .then((response) => { if (!response.ok) throw new Error("Unable to load Sales Entry settings"); return response.json(); })
+      .then((data) => { if (active && data.success && data.settings) setSettings({ ...DEFAULT_SALES_SETTINGS, ...data.settings }); })
+      .catch((error) => console.error("Sales Entry settings:", error))
+      .finally(() => { if (active) setSettingsLoaded(true); });
+    return () => { active = false; };
+  }, []);
+
+  const [deletedSales, setDeletedSales] = useState([]);
+
+  const [screen, setScreen] = useState({
+    mode: "list",
+    record: null,
+  });
+
+  const [showDeleted, setShowDeleted] = useState(false);
+
+  const [search, setSearch] = useState("");
+
+  /* ---------- SEARCH ---------- */
+
+  const visibleSales = useMemo(() => {
+
+    const source = showDeleted
+      ? deletedSales
+      : sales;
+
+    return source.filter((sale) =>
+      `${sale.invoiceNo} ${sale.customerName} ${sale.outwardNo}`
+        .toLowerCase()
+        .includes(search.toLowerCase())
+    );
+
+  }, [sales, deletedSales, showDeleted, search]);
+
+  /* ---------- NEXT OUTWARD NUMBER ---------- */
+
+  const getNextOutwardNo = () => {
+
+    const highest = [...sales, ...deletedSales].reduce(
+      (max, sale) => {
+        const number =
+          parseInt(
+            String(sale.outwardNo).replace(/\D/g, ""),
+            10
+          ) || 0;
+
+        return Math.max(max, number);
+      },
+      1000
+    );
+
+    return `S-${highest + 1}`;
+  };
+
+  const getNextInvoiceNo = () => {
+    const prefix = settings.invoice_prefix || "SAL-";
+    const highest = [...sales, ...deletedSales].reduce((max, sale) => {
+      const suffix = String(sale.invoiceNo || "").startsWith(prefix)
+        ? String(sale.invoiceNo).slice(prefix.length) : "";
+      return Math.max(max, parseInt(suffix, 10) || 0);
+    }, Number(settings.invoice_start_sequence || 10001) - 1);
+    return `${prefix}${highest + 1}`;
+  };
+
+  /* ---------- OPEN SCREENS ---------- */
+
+  const openAdd = () => {
+    setScreen({
+      mode: "add",
+      record: null,
+    });
+  };
+
+  const openEdit = (sale) => {
+    setScreen({
+      mode: "edit",
+      record: sale,
+    });
+  };
+
+  const openView = (sale) => {
+    setScreen({
+      mode: "view",
+      record: sale,
+    });
+  };
+
+  const backToList = () => {
+    setScreen({
+      mode: "list",
+      record: null,
+    });
+  };
+
+  /* ---------- SAVE SALE ---------- */
+
+  const handleSave = (payload) => {
+
+    const editingId = screen.record?.id ?? null;
+
+    const duplicate = sales.some(
+      (sale) =>
+        sale.id !== editingId &&
+        sale.customerName === payload.customerName &&
+        sale.invoiceNo.toLowerCase() ===
+          payload.invoiceNo.toLowerCase()
+    );
+
+    if (duplicate) {
+      return "This invoice number already exists for this customer.";
+    }
+
+    if (screen.mode === "edit") {
+
+      setSales((current) =>
+        current.map((sale) =>
+          sale.id === editingId
+            ? { ...payload, id: sale.id }
+            : sale
+        )
+      );
+
+    } else {
+
+      setSales((current) => [
+        ...current,
+        {
+          ...payload,
+          id: Date.now(),
+        },
+      ]);
+
+    }
+
+    backToList();
+
+    return undefined;
+  };
+
+  /* ---------- DELETE ---------- */
+
+  const deleteSale = (sale) => {
+
+    if (
+      !window.confirm(
+        `Move invoice ${sale.invoiceNo} to Deleted Sales?`
+      )
+    ) {
+      return;
+    }
+
+    setSales((current) =>
+      current.filter((item) => item.id !== sale.id)
+    );
+
+    setDeletedSales((current) => [
+      ...current,
+      sale,
+    ]);
+  };
+
+  /* ---------- RESTORE ---------- */
+
+  const restoreSale = (sale) => {
+
+    const duplicate = sales.some(
+      (item) =>
+        item.customerName === sale.customerName &&
+        item.invoiceNo.toLowerCase() ===
+          sale.invoiceNo.toLowerCase()
+    );
+
+    if (duplicate) {
+      alert("This invoice already exists in active sales.");
+      return;
+    }
+
+    setDeletedSales((current) =>
+      current.filter((item) => item.id !== sale.id)
+    );
+
+    setSales((current) => [
+      ...current,
+      sale,
+    ]);
+  };
+
+  /* ---------- PERMANENT DELETE ---------- */
+
+  const permanentlyDelete = (sale) => {
+
+    if (
+      !window.confirm(
+        `Permanently delete ${sale.invoiceNo}?`
+      )
+    ) {
+      return;
+    }
+
+    setDeletedSales((current) =>
+      current.filter((item) => item.id !== sale.id)
+    );
+  };
+
+  /* ---------- ENTRY SCREEN ---------- */
+
+  if (screen.mode !== "list") {
+    return (
+      <SalesEntry
+        key={`${screen.mode}-${screen.record?.id ?? "new"}`}
+        mode={screen.mode}
+        record={screen.record}
+        nextOutwardNo={getNextOutwardNo()}
+        nextInvoiceNo={getNextInvoiceNo()}
+        settings={settings}
+        onSave={handleSave}
+        onCancel={backToList}
+      />
+    );
+  }
+
+  /* ---------- MASTER LIST UI ---------- */
+
+  return (
+    <main className="sr-app">
+
+      <header className="sr-sales-master-heading">
+
+        <div className="sr-heading-left">
+
+          <h1>
+            {showDeleted
+              ? "Deleted Sales"
+              : "Sales Master"}
+          </h1>
+
+          {!showDeleted && (
+            <button
+              className="sr-btn sr-btn-primary"
+              onClick={openAdd}
+            >
+              + Add Sale
+            </button>
+          )}
+
+          <button
+            className="sr-btn sr-btn-outline"
+            onClick={() => {
+              setShowDeleted((current) => !current);
+              setSearch("");
             }}
-          />
-        </label>
-        <button className="sr-btn sr-btn-light sr-deleted-sales"
-          onClick={() => setShowDeleted((value) => !value)}>
-          ▣ {showDeleted ? "Active Sales" : "Deleted Sales"}
-        </button>
+          >
+            {showDeleted
+              ? "Active Sales"
+              : "Deleted Sales"}
+          </button>
+
+        </div>
+
         <input
           className="sr-sales-search"
+          type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="⌕  Search Invoice No, Customer..."
+          placeholder="Search Invoice, Customer, Outward No..."
         />
-      </div>
+
+      </header>
+
+      {/* SALES TABLE */}
 
       <div className="sr-table-wrap">
-        <table className="sr-table sr-sales-master-table">
+
+        <table className="sr-sales-master-table">
+
           <thead>
             <tr>
               <th>Date</th>
               <th>Invoice No.</th>
               <th>Customer</th>
               <th>Amount</th>
-              <th>Ref No.</th>
+              <th>Outward No.</th>
               <th>Status</th>
-              <th>Print</th>
-              <th>E-Way</th>
               <th>View</th>
-              <th>Edit</th>
-              <th>Delete</th>
+
+              {!showDeleted && <th>Edit</th>}
+
+              <th>
+                {showDeleted ? "Restore" : "Delete"}
+              </th>
             </tr>
           </thead>
-          <tbody>
-            {!showDeleted && SAMPLE_SALES.filter((sale) =>
-              [sale.invoiceNo, sale.customer, sale.inwardNo]
-                .join(" ").toLowerCase().includes(search.toLowerCase())
-            ).map((sale) => {
-              const taxable = sale.items.reduce((sum, item) => sum + calculateLine(item).taxable, 0);
-              const tax = sale.items.reduce((sum, item) => sum + calculateLine(item).tax, 0);
-              return (
-                <tr key={sale.id}>
-                  <td>{sale.invoiceDate}</td>
-                  <td><strong>{sale.invoiceNo}</strong></td>
-                  <td>{sale.customer}</td>
-                  <td>₹ {money(taxable + tax)}</td>
-                  <td>{sale.customerRef || "-"}</td>
-                  <td><span className="sr-status">Saved</span></td>
-                  <td><button className="sr-text-btn" onClick={() => alert("Connect invoice print functionality.")}>Print</button></td>
-                  <td><button className="sr-text-btn" onClick={() => alert("Connect E-Way Bill functionality.")}>E-Way</button></td>
-                  <td><button className="sr-text-btn" onClick={() => {
-                    setSelectedSale(sale);
-                    startReturn(sale);
-                    setPage("view");
-                  }}>View</button></td>
-                  <td><button className="sr-text-btn" onClick={() => startReturn(sale)}>Edit</button></td>
-                  <td><button className="sr-text-btn sr-danger" onClick={() => alert("Connect Sales Master delete API.")}>Delete</button></td>
-                </tr>
-              );
-            })}
 
-            {showDeleted && deletedReturns.filter((row) =>
-              [row.originalInvoiceNo, row.customerLedger, row.creditNoteNo]
-                .join(" ").toLowerCase().includes(search.toLowerCase())
-            ).map((row) => (
-              <tr key={row.id}>
-                <td>{row.date}</td><td>{row.originalInvoiceNo}</td><td>{row.customerLedger}</td>
-                <td>₹ {money(row.returnAmount)}</td><td>-</td><td>Deleted</td>
-                <td>-</td><td>-</td><td><button className="sr-text-btn" onClick={() => viewReturn(row)}>View</button></td>
-                <td>-</td><td><button className="sr-text-btn" onClick={() => restoreReturn(row)}>Restore</button></td>
+          <tbody>
+
+            {visibleSales.map((sale) => (
+
+              <tr key={sale.id}>
+
+                <td>{sale.date}</td>
+
+                <td>
+                  <strong>{sale.invoiceNo}</strong>
+                </td>
+
+                <td>{sale.customerName}</td>
+
+                <td>
+                  ₹ {money(sale.totals?.net)}
+                </td>
+
+                <td>{sale.outwardNo}</td>
+
+                <td>
+                  <span className="sr-status">
+                    POSTED
+                  </span>
+                </td>
+
+                <td>
+                  <button
+                    className="sr-text-btn"
+                    onClick={() => openView(sale)}
+                  >
+                    View
+                  </button>
+                </td>
+
+                {!showDeleted && (
+                  <td>
+                    <button
+                      className="sr-text-btn"
+                      onClick={() => openEdit(sale)}
+                    >
+                      Edit
+                    </button>
+                  </td>
+                )}
+
+                <td>
+
+                  {showDeleted ? (
+                    <>
+                      <button
+                        className="sr-text-btn"
+                        onClick={() => restoreSale(sale)}
+                      >
+                        Restore
+                      </button>
+
+                      <button
+                        className="sr-text-btn sr-danger"
+                        onClick={() => permanentlyDelete(sale)}
+                      >
+                        Delete Permanently
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="sr-text-btn sr-danger"
+                      onClick={() => deleteSale(sale)}
+                    >
+                      Delete
+                    </button>
+                  )}
+
+                </td>
+
               </tr>
+
             ))}
 
-            {((!showDeleted && SAMPLE_SALES.filter((sale) =>
-              [sale.invoiceNo, sale.customer, sale.inwardNo]
-                .join(" ").toLowerCase().includes(search.toLowerCase())
-            ).length === 0) || (showDeleted && deletedReturns.length === 0)) && (
+            {visibleSales.length === 0 && (
               <tr>
-                <td colSpan="11" className="sr-empty">
-                  {showDeleted ? "No deleted sales found." : "No sales found."}
+                <td
+                  colSpan={showDeleted ? 8 : 9}
+                  className="sr-empty"
+                >
+                  No sales found.
                 </td>
               </tr>
             )}
+
           </tbody>
+
         </table>
+
       </div>
 
-      <div className="sr-sales-master-hint">
-        Click <strong>New Sale</strong> to open the invoice selection screen, then choose a sales invoice and click
-        <strong> Create Return</strong> to enter the Sales Return details.
-      </div>
-    </div>
+      <p className="sr-sales-master-hint">
+        Demo data is stored in React state. Connect your Django API
+        to save real sales records.
+      </p>
+
+    </main>
   );
 }

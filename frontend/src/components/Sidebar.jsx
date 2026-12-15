@@ -70,9 +70,7 @@ function Sidebar({ onOpenPage, activePage }) {
             name: "Settings",
             icon: Settings,
             children: [
-                "Company Settings",
-                "GST Settings",
-                "User Management"
+                "Settings",
             ]
         }
     ];

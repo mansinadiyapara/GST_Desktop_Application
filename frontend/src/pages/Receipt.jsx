@@ -881,7 +881,14 @@ export default function Receipt() {
     const [sort, setSort] = useState({ key: null, dir: "asc" });
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
+    const [receiptSettings, setReceiptSettings] = useState({ receipt_prefix: "RCT-", receipt_start_sequence: 26001 });
 
+    useEffect(() => {
+        fetch("http://127.0.0.1:8000/api/settings/receipt-voucher/")
+            .then((res) => { if (!res.ok) throw new Error("Unable to load Receipt settings"); return res.json(); })
+            .then((data) => { if (data.success && data.settings) setReceiptSettings(data.settings); })
+            .catch((err) => console.error("Receipt settings:", err));
+    }, []);
 
     // How much of each invoice is already paid by active vouchers
     const paidByInvoice = (excludeId = null) => {
@@ -992,9 +999,9 @@ export default function Receipt() {
         const highest = [...receipts, ...deletedReceipts].reduce((max, item) => {
             const n = parseInt(String(item.voucherNo).replace(/\D/g, ""), 10) || 0;
             return Math.max(max, n);
-        }, 26000);
+        }, Number(receiptSettings.receipt_start_sequence || 26001) - 1);
 
-        return `RCT-${highest + 1}`;
+        return `${receiptSettings.receipt_prefix || "RCT-"}${highest + 1}`;
 
     };
 
