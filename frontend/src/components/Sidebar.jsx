@@ -70,7 +70,7 @@ function Sidebar({ onOpenPage, activePage }) {
             name: "Settings",
             icon: Settings,
             children: [
-                "Settings"
+                "Settings",
             ]
         }
     ];

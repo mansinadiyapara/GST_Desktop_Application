@@ -1,45 +1,43 @@
 import { useEffect, useState } from "react";
 import "../css/Setting.css";
 
-/* =====================================================
-   APPLICATION SETTINGS
+const API_BASE_URL = "http://127.0.0.1:8000/api/settings";
 
-   - Config-driven: add / change a setting in SECTIONS only
-   - Save Settings stores values (localStorage for now)
-   - Other pages can read the values with loadSettings()
-       import { loadSettings } from "./Setting";
-       const s = loadSettings();
-       s.purchaseEntry.inwardPrefix   // "P-"
-   ===================================================== */
+// =====================================================
+// COMPANY NAME
+// =====================================================
 
-const STORAGE_KEY = "app_settings";
-
-// Company name is NOT fixed. Order: prop -> saved login/company data.
-// TODO: replace with your real source (auth context / API) if different.
 const getCompanyName = () => {
     try {
         const direct = localStorage.getItem("companyName");
         if (direct) return direct;
 
-        const company = JSON.parse(localStorage.getItem("company") || "null");
+        const company = JSON.parse(
+            localStorage.getItem("company") || "null"
+        );
+
         if (company?.name) return company.name;
 
-        const user = JSON.parse(localStorage.getItem("user") || "null");
+        const user = JSON.parse(
+            localStorage.getItem("user") || "null"
+        );
+
         return user?.companyName || user?.company?.name || "";
     } catch {
         return "";
     }
 };
 
-// each company keeps its own settings
-const storageKeyFor = (company) => (company ? `${STORAGE_KEY}_${company}` : STORAGE_KEY);
+// =====================================================
+// DEFAULT SETTINGS
+// =====================================================
 
-// type: "check" (checkbox)  |  "text"  |  "number"
 const SECTIONS = [
     {
         id: "purchaseEntry",
         title: "Purchase Entry",
         color: "#0b5fb5",
+        endpoint: "purchase-entry/",
         items: [
             { key: "showSku", type: "check", label: "Show SKU Column", desc: "Display Item Code/SKU column in purchase grid", def: false },
             { key: "showBatch", type: "check", label: "Show Batch Column", desc: "Enable batch tracking in purchase entries", def: false },
@@ -57,6 +55,7 @@ const SECTIONS = [
         id: "purchaseReturn",
         title: "Purchase Return",
         color: "#d92d20",
+        endpoint: "purchase-return/",
         items: [
             { key: "showSku", type: "check", label: "Show SKU Column", desc: "Display Item Code/SKU in return grid", def: false },
             { key: "showBatch", type: "check", label: "Show Batch Column", desc: "Batch tracking in return entries", def: false },
@@ -69,6 +68,7 @@ const SECTIONS = [
         id: "salesEntry",
         title: "Sales Entry",
         color: "#16a34a",
+        endpoint: "sales-entry/",
         items: [
             { key: "showSku", type: "check", label: "Show SKU Column", desc: "Display Item Code/SKU in sales grid", def: false },
             { key: "showBatch", type: "check", label: "Show Batch Column", desc: "Batch tracking in sales entries", def: false },
@@ -86,6 +86,7 @@ const SECTIONS = [
         id: "salesReturn",
         title: "Sales Return / Credit Note",
         color: "#ea580c",
+        endpoint: "sales-return/",
         items: [
             { key: "showSku", type: "check", label: "Show SKU Column", desc: "Display Item Code/SKU in sales return grid", def: false },
             { key: "showBatch", type: "check", label: "Show Batch Column", desc: "Batch tracking in sales return entries", def: false },
@@ -99,6 +100,7 @@ const SECTIONS = [
         id: "receipt",
         title: "Receipt Voucher",
         color: "#059669",
+        endpoint: "receipt-voucher/",
         items: [
             { key: "receiptPrefix", type: "text", label: "Receipt Prefix", desc: "Prefix for receipt voucher numbers", def: "RCT-" },
             { key: "receiptStart", type: "number", label: "Receipt Start Sequence", desc: "Starting receipt voucher sequence", def: 26001 }
@@ -108,6 +110,7 @@ const SECTIONS = [
         id: "payment",
         title: "Payment Voucher",
         color: "#dc2626",
+        endpoint: "payment-voucher/",
         items: [
             { key: "paymentPrefix", type: "text", label: "Payment Prefix", desc: "Prefix for payment voucher numbers", def: "PMT-" },
             { key: "paymentStart", type: "number", label: "Payment Start Sequence", desc: "Starting payment voucher sequence", def: 27001 }
@@ -115,110 +118,338 @@ const SECTIONS = [
     }
 ];
 
-// Default values built from SECTIONS
+// =====================================================
+// API FIELD MAPPING
+// React camelCase -> Django snake_case
+// =====================================================
+
+const FIELD_MAP = {
+    purchaseEntry: {
+        showSku: "show_sku",
+        showBatch: "show_batch",
+        showExpiry: "show_expiry",
+        showRemark: "show_remark",
+        allowNegativeStock: "allow_negative_stock",
+        negativeStockWarning: "negative_stock_warning",
+        mergeSimilar: "merge_similar",
+        autoOpenDetails: "auto_open_details",
+        inwardPrefix: "inward_prefix",
+        inwardStart: "inward_start_sequence"
+    },
+
+    purchaseReturn: {
+        showSku: "show_sku",
+        showBatch: "show_batch",
+        showExpiry: "show_expiry",
+        showRemark: "show_remark",
+        debitNotePrefix: "debit_note_prefix"
+    },
+
+    salesEntry: {
+        showSku: "show_sku",
+        showBatch: "show_batch",
+        showExpiry: "show_expiry",
+        showRemark: "show_remark",
+        mergeSimilar: "merge_similar",
+        autoOpenDetails: "auto_open_details",
+        allowNegativeStock: "allow_negative_stock",
+        negativeStockWarning: "negative_stock_warning",
+        invoicePrefix: "invoice_prefix",
+        invoiceStart: "invoice_start_sequence"
+    },
+
+    salesReturn: {
+        showSku: "show_sku",
+        showBatch: "show_batch",
+        showExpiry: "show_expiry",
+        showRemark: "show_remark",
+        creditNotePrefix: "credit_note_prefix",
+        creditNoteStart: "credit_note_start_sequence"
+    },
+
+    receipt: {
+        receiptPrefix: "receipt_prefix",
+        receiptStart: "receipt_start_sequence"
+    },
+
+    payment: {
+        paymentPrefix: "payment_prefix",
+        paymentStart: "payment_start_sequence"
+    }
+};
+
+// =====================================================
+// DEFAULT VALUES
+// =====================================================
+
 const buildDefaults = () => {
-    const out = {};
+    const result = {};
+
     SECTIONS.forEach((section) => {
-        out[section.id] = {};
+        result[section.id] = {};
+
         section.items.forEach((item) => {
-            out[section.id][item.key] = item.def;
+            result[section.id][item.key] = item.def;
         });
     });
-    return out;
+
+    return result;
 };
 
-// Read saved settings (merged over defaults). Use this from other pages.
-export const loadSettings = (company = getCompanyName()) => {
+// =====================================================
+// LOAD SETTINGS FUNCTION
+// Other pages can use loadSettings()
+// =====================================================
 
-    const defaults = buildDefaults();
-
-    try {
-
-        const saved = JSON.parse(localStorage.getItem(storageKeyFor(company)) || "{}");
-
-        Object.keys(defaults).forEach((id) => {
-            defaults[id] = { ...defaults[id], ...(saved[id] || {}) };
-        });
-
-    } catch {
-        // storage blocked / bad JSON -> defaults
-    }
-
-    return defaults;
-
+export const loadSettings = () => {
+    return buildDefaults();
 };
+
+// =====================================================
+// CONVERT API DATA TO REACT FORMAT
+// =====================================================
+
+const convertFromAPI = (sectionId, apiData, previousValues) => {
+    const mapping = FIELD_MAP[sectionId];
+    const updatedSection = { ...previousValues[sectionId] };
+
+    Object.entries(mapping).forEach(([reactKey, apiKey]) => {
+        if (apiData[apiKey] !== undefined && apiData[apiKey] !== null) {
+            updatedSection[reactKey] = apiData[apiKey];
+        }
+    });
+
+    return updatedSection;
+};
+
+// =====================================================
+// CONVERT REACT DATA TO API FORMAT
+// =====================================================
+
+const convertToAPI = (sectionId, sectionValues) => {
+    const mapping = FIELD_MAP[sectionId];
+    const result = {};
+
+    Object.entries(mapping).forEach(([reactKey, apiKey]) => {
+        const value = sectionValues[reactKey];
+
+        result[apiKey] =
+            typeof value === "number" ? Number(value) : value;
+    });
+
+    return result;
+};
+
+// =====================================================
+// ICON
+// =====================================================
 
 const IconCheck = () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+    >
         <path d="M20 6L9 17l-5-5" />
     </svg>
 );
 
+// =====================================================
+// SETTINGS COMPONENT
+// =====================================================
 
 export default function Setting({ companyName }) {
 
-    // prop wins, otherwise read the logged-in company
     const company = companyName || getCompanyName();
 
-    const [values, setValues] = useState(() => loadSettings(company));
+    const [values, setValues] = useState(buildDefaults);
     const [saved, setSaved] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState("");
+
+    // =================================================
+    // GET ALL SETTINGS FROM DJANGO BACKEND
+    // =================================================
+
+    useEffect(() => {
+        const fetchSettings = async () => {
+            setLoading(true);
+            setError("");
+
+            try {
+                const responses = await Promise.all(
+                    SECTIONS.map(async (section) => {
+                        const response = await fetch(
+                            `${API_BASE_URL}/${section.endpoint}`
+                        );
+
+                        if (!response.ok) {
+                            throw new Error(
+                                `Unable to load ${section.title}`
+                            );
+                        }
+
+                        const data = await response.json();
+
+                        return {
+                            sectionId: section.id,
+                            settings: data.settings || data
+                        };
+                    })
+                );
+
+                setValues((previousValues) => {
+                    const updatedValues = { ...previousValues };
+
+                    responses.forEach((result) => {
+                        updatedValues[result.sectionId] = convertFromAPI(
+                            result.sectionId,
+                            result.settings,
+                            previousValues
+                        );
+                    });
+
+                    return updatedValues;
+                });
+
+            } catch (err) {
+                console.error("Settings loading error:", err);
+                setError(
+                    "Unable to load settings. Please check your backend server."
+                );
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        fetchSettings();
+    }, []);
+
+    // =================================================
+    // UPDATE INPUT VALUE
+    // =================================================
 
     const setValue = (sectionId, key, value) => {
-        setValues((cur) => ({
-            ...cur,
-            [sectionId]: { ...cur[sectionId], [key]: value }
+        setValues((current) => ({
+            ...current,
+            [sectionId]: {
+                ...current[sectionId],
+                [key]: value
+            }
         }));
+
         setSaved(false);
+        setError("");
     };
 
-    const handleSave = () => {
+    // =================================================
+    // SAVE ALL SETTINGS TO DJANGO BACKEND
+    // =================================================
 
-        // TODO: send `values` to your Settings API
+    const handleSave = async () => {
+        setSaving(true);
+        setSaved(false);
+        setError("");
+
         try {
-            localStorage.setItem(storageKeyFor(company), JSON.stringify(values));
-        } catch {
-            // ignore storage errors
+            await Promise.all(
+                SECTIONS.map(async (section) => {
+                    const payload = convertToAPI(
+                        section.id,
+                        values[section.id]
+                    );
+
+                    const response = await fetch(
+                        `${API_BASE_URL}/${section.endpoint}`,
+                        {
+                            method: "PUT",
+                            headers: {
+                                "Content-Type": "application/json"
+                            },
+                            body: JSON.stringify(payload)
+                        }
+                    );
+
+                    const data = await response.json().catch(() => ({}));
+
+                    if (!response.ok) {
+                        throw new Error(
+                            data.detail ||
+                            data.message ||
+                            `Unable to save ${section.title}`
+                        );
+                    }
+
+                    return data;
+                })
+            );
+
+            setSaved(true);
+            alert("All settings saved successfully!");
+
+        } catch (err) {
+            console.error("Settings saving error:", err);
+            setError(err.message || "Settings save failed!");
+            alert(err.message || "Settings save failed!");
+
+        } finally {
+            setSaving(false);
         }
-
-        setSaved(true);
-
     };
 
-    // hide the "saved" message after 2.5 sec
-    useEffect(() => {
-        if (!saved) return undefined;
-        const timer = setTimeout(() => setSaved(false), 2500);
-        return () => clearTimeout(timer);
-    }, [saved]);
-
+    // =================================================
+    // UI
+    // =================================================
 
     return (
-
         <main className="st-page">
-
             <div className="st-container">
 
                 <header className="st-header">
-
                     <div>
                         <h1>Application Settings</h1>
-                        {company && <p>Company: {company}</p>}
+
+                        {company && (
+                            <p>Company: {company}</p>
+                        )}
                     </div>
 
                     <div className="st-save-wrap">
 
-                        {saved && <span className="st-saved">Settings saved</span>}
+                        {saved && (
+                            <span className="st-saved">
+                                Settings saved
+                            </span>
+                        )}
 
-                        <button type="button" className="st-save" onClick={handleSave}>
+                        <button
+                            type="button"
+                            className="st-save"
+                            onClick={handleSave}
+                            disabled={saving || loading}
+                        >
                             <IconCheck />
-                            Save Settings
+                            {saving ? "Saving..." : "Save Settings"}
                         </button>
 
                     </div>
-
                 </header>
 
+                {loading && (
+                    <p>Loading settings...</p>
+                )}
+
+                {error && (
+                    <p style={{ color: "red", marginBottom: "15px" }}>
+                        {error}
+                    </p>
+                )}
 
                 {SECTIONS.map((section) => (
 
@@ -235,11 +466,17 @@ export default function Setting({ companyName }) {
                             {section.items.map((item) => {
 
                                 const value = values[section.id][item.key];
-                                const inputId = `${section.id}-${item.key}`;
+
+                                const inputId =
+                                    `${section.id}-${item.key}`;
 
                                 return (
 
-                                    <label key={item.key} className="st-row" htmlFor={inputId}>
+                                    <label
+                                        key={item.key}
+                                        className="st-row"
+                                        htmlFor={inputId}
+                                    >
 
                                         <div className="st-text">
                                             <strong>{item.label}</strong>
@@ -253,7 +490,13 @@ export default function Setting({ companyName }) {
                                                 type="checkbox"
                                                 className="st-check"
                                                 checked={!!value}
-                                                onChange={(e) => setValue(section.id, item.key, e.target.checked)}
+                                                onChange={(e) =>
+                                                    setValue(
+                                                        section.id,
+                                                        item.key,
+                                                        e.target.checked
+                                                    )
+                                                }
                                             />
 
                                         ) : (
@@ -261,14 +504,24 @@ export default function Setting({ companyName }) {
                                             <input
                                                 id={inputId}
                                                 className="st-input"
-                                                type={item.type === "number" ? "number" : "text"}
-                                                min={item.type === "number" ? 1 : undefined}
+                                                type={
+                                                    item.type === "number"
+                                                        ? "number"
+                                                        : "text"
+                                                }
+                                                min={
+                                                    item.type === "number"
+                                                        ? 1
+                                                        : undefined
+                                                }
                                                 value={value}
                                                 onChange={(e) =>
                                                     setValue(
                                                         section.id,
                                                         item.key,
-                                                        item.type === "number" ? Number(e.target.value) : e.target.value
+                                                        item.type === "number"
+                                                            ? Number(e.target.value)
+                                                            : e.target.value
                                                     )
                                                 }
                                             />
@@ -278,7 +531,6 @@ export default function Setting({ companyName }) {
                                     </label>
 
                                 );
-
                             })}
 
                         </div>
@@ -288,9 +540,6 @@ export default function Setting({ companyName }) {
                 ))}
 
             </div>
-
         </main>
-
     );
-
 }

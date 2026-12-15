@@ -226,6 +226,24 @@ function PurchaseEntry({
         setShowAddressModal(false);
     };
 
+    const [entrySettings, setEntrySettings] = useState({
+        show_sku: false, show_batch: false, show_expiry: false, show_remark: false,
+        merge_similar: false, auto_open_details: false,
+        allow_negative_stock: false, negative_stock_warning: true,
+        inward_prefix: "P-", inward_start_sequence: 1001
+    });
+
+    useEffect(() => {
+        fetch("http://127.0.0.1:8000/api/settings/purchase-entry/")
+            .then((res) => { if (!res.ok) throw new Error("Unable to load Purchase Entry settings"); return res.json(); })
+            .then((result) => {
+                if (result.success && result.settings) {
+                    setEntrySettings((current) => ({ ...current, ...result.settings }));
+                }
+            })
+            .catch((err) => console.error("Purchase Entry settings:", err));
+    }, []);
+
 
     // When party changes -> auto fill address
     const handlePartyChange = (value) => {
@@ -279,12 +297,27 @@ function PurchaseEntry({
                         name: item.name,
                         unit: item.unit,
                         price: item.price,
-                        tax: item.tax
+                        tax: item.tax,
+                        sku: item.sku || "",
+                        batch: item.batch || "",
+                        expiry: item.expiry || "",
+                        itemRemark: item.remark || ""
                     }
                     : row
             );
 
             // keep one empty row at the end
+            if (entrySettings.merge_similar) {
+                const selected = updated.find((row) => row.key === rowKey);
+                const duplicate = updated.find((row) => row.key !== rowKey && row.itemId === item.id);
+                if (duplicate && selected) {
+                    return updated
+                        .filter((row) => row.key !== rowKey)
+                        .map((row) => row.key === duplicate.key
+                            ? { ...row, qty: Number(row.qty || 0) + Number(selected.qty || 0) }
+                            : row);
+                }
+            }
             const last = updated[updated.length - 1];
             return last.itemId ? [...updated, newRow()] : updated;
 
@@ -720,6 +753,10 @@ function PurchaseEntry({
                             <tr>
                                 <th className="pe-col-no">#</th>
                                 <th>Item Name</th>
+                                {entrySettings.show_sku && <th>SKU</th>}
+                                {entrySettings.show_batch && <th>Batch</th>}
+                                {entrySettings.show_expiry && <th>Expiry</th>}
+                                {entrySettings.show_remark && <th>Item Remark</th>}
                                 <th className="pe-col-qty">Qty</th>
                                 <th className="pe-col-unit">Unit</th>
                                 <th className="pe-col-price">Price/Unit</th>
@@ -812,6 +849,10 @@ function PurchaseEntry({
 
                                         </td>
 
+                                        {entrySettings.show_sku && <td><input className="pe-num" value={row.sku || ""} onChange={(e) => updateRow(row.key, { sku: e.target.value })} /></td>}
+                                        {entrySettings.show_batch && <td><input className="pe-num" value={row.batch || ""} onChange={(e) => updateRow(row.key, { batch: e.target.value })} /></td>}
+                                        {entrySettings.show_expiry && <td><input className="pe-num" type="date" value={row.expiry || ""} onChange={(e) => updateRow(row.key, { expiry: e.target.value })} /></td>}
+                                        {entrySettings.show_remark && <td><input className="pe-num" value={row.itemRemark || ""} onChange={(e) => updateRow(row.key, { itemRemark: e.target.value })} /></td>}
 
                                         <td className="pe-col-qty">
 
@@ -1253,7 +1294,14 @@ export default function PurchaseMaster() {
     const [sort, setSort] = useState({ key: null, dir: "asc" });
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
+    const [purchaseEntryConfig, setPurchaseEntryConfig] = useState({ inward_prefix: "P-", inward_start_sequence: 1001 });
 
+    useEffect(() => {
+        fetch("http://127.0.0.1:8000/api/settings/purchase-entry/")
+            .then((res) => res.json())
+            .then((data) => { if (data.success) setPurchaseEntryConfig(data.settings); })
+            .catch((err) => console.error("Purchase settings:", err));
+    }, []);
 
     // Search, filter and sort
     const visiblePurchases = useMemo(() => {
@@ -1311,9 +1359,9 @@ export default function PurchaseMaster() {
         const highest = [...purchases, ...deletedPurchases].reduce((max, purchase) => {
             const number = parseInt(String(purchase.inwardNo).replace(/\D/g, ""), 10) || 0;
             return Math.max(max, number);
-        }, 1000);
+        }, Number(purchaseEntryConfig.inward_start_sequence || 1001) - 1);
 
-        return `P-${highest + 1}`;
+        return `${purchaseEntryConfig.inward_prefix || "P-"}${highest + 1}`;
 
     };
 
