@@ -879,7 +879,14 @@ export default function Payment() {
     const [sort, setSort] = useState({ key: null, dir: "asc" });
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
+    const [paymentSettings, setPaymentSettings] = useState({ payment_prefix: "PMT-", payment_start_sequence: 27001 });
 
+    useEffect(() => {
+        fetch("http://127.0.0.1:8000/api/settings/payment-voucher/")
+            .then((res) => { if (!res.ok) throw new Error("Unable to load Payment settings"); return res.json(); })
+            .then((data) => { if (data.success && data.settings) setPaymentSettings(data.settings); })
+            .catch((err) => console.error("Payment settings:", err));
+    }, []);
 
     // How much of each invoice is already paid by active vouchers
     const paidByInvoice = (excludeId = null) => {
@@ -990,9 +997,9 @@ export default function Payment() {
         const highest = [...payments, ...deletedPayments].reduce((max, item) => {
             const n = parseInt(String(item.voucherNo).replace(/\D/g, ""), 10) || 0;
             return Math.max(max, n);
-        }, 27000);
+        }, Number(paymentSettings.payment_start_sequence || 27001) - 1);
 
-        return `PMT-${highest + 1}`;
+        return `${paymentSettings.payment_prefix || "PMT-"}${highest + 1}`;
 
     };
 

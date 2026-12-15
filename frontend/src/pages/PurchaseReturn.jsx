@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import api from "../api/axios";
 import "../css/PurchaseReturn.css";
 
 /*
@@ -7,64 +8,26 @@ import "../css/PurchaseReturn.css";
   2. Select Purchase Invoice -> Create Return
   3. Purchase Return Entry -> Save (creates debit note)
 
-  This is a frontend demo with sample data. Replace SAMPLE_PURCHASES and
-  handleSaveReturn() with your Django REST API calls when your endpoints are ready.
+  Data comes from Django:
+    GET    purchases/                          -> invoices to pick from
+    GET    purchase-returns/?deleted=all       -> list (active + deleted)
+    POST   purchase-returns/                   -> add
+    PUT    purchase-returns/<id>/              -> edit
+    DELETE purchase-returns/<id>/              -> soft delete
+    POST   purchase-returns/<id>/restore/      -> restore
+    DELETE purchase-returns/<id>/permanent-delete/
 */
 
-const SAMPLE_PURCHASES = [
-  {
-    id: 1,
-    inwardNo: "P-1001",
-    invoiceDate: "2026-12-11",
-    invoiceNo: "123456",
-    ledger: "Cash -in delivery",
-    purchaseLedger: "Local Purchase",
-    stateOfSupply: "Jammu & Kashmir",
-    address: "Supplier address",
-    hsnCode: "1234",
-    items: [
-      {
-        id: 1,
-        itemName: "I PHONE",
-        qty: 1,
-        unit: "BOX",
-        price: 50000,
-        taxRate: 5,
-        hsnCode: "1234",
-      },
-    ],
-  },
-  {
-    id: 2,
-    inwardNo: "P-1002",
-    invoiceDate: "2026-12-10",
-    invoiceNo: "INV-2026-002",
-    ledger: "ABC Electronics",
-    purchaseLedger: "Local Purchase",
-    stateOfSupply: "Gujarat",
-    address: "Rajkot, Gujarat",
-    hsnCode: "8517",
-    items: [
-      {
-        id: 1,
-        itemName: "Samsung Mobile",
-        qty: 5,
-        unit: "PCS",
-        price: 12000,
-        taxRate: 18,
-        hsnCode: "8517",
-      },
-      {
-        id: 2,
-        itemName: "Mobile Cover",
-        qty: 10,
-        unit: "PCS",
-        price: 200,
-        taxRate: 18,
-        hsnCode: "3926",
-      },
-    ],
-  },
+// All Indian states and union territories
+const STATES = [
+  "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa",
+  "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala",
+  "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland",
+  "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura",
+  "Uttar Pradesh", "Uttarakhand", "West Bengal",
+  "Andaman and Nicobar Islands", "Chandigarh",
+  "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir",
+  "Ladakh", "Lakshadweep", "Puducherry",
 ];
 
 const money = (value) =>
@@ -73,12 +36,26 @@ const money = (value) =>
     maximumFractionDigits: 2,
   });
 
-const today = () => new Date().toISOString().slice(0, 10);
+const round2 = (value) => Number(Number(value || 0).toFixed(2));
 
-function newDebitNoteNumber(settings, count) {
+// today's date in the user's own time zone (not UTC)
+const today = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+};
+
+const asList = (data) => (Array.isArray(data) ? data : data?.results || []);
+
+// next debit note number from the highest existing one (active + deleted)
+function nextDebitNoteNumber(settings, rows) {
   const prefix = settings?.debit_note_prefix || "DN-";
   const start = Number(settings?.debit_note_start_sequence || 1001);
-  return `${prefix}${String(start + count).padStart(4, "0")}`;
+  const highest = rows.reduce((max, row) => {
+    const number = parseInt(String(row.debitNoteNo).replace(/\D/g, ""), 10);
+    return Number.isNaN(number) ? max : Math.max(max, number);
+  }, start - 1);
+  return `${prefix}${String(highest + 1).padStart(4, "0")}`;
 }
 
 function calculateLine(item) {
@@ -87,10 +64,148 @@ function calculateLine(item) {
   return { taxable, tax, total: taxable + tax };
 }
 
+const blankItem = () => ({
+  id: `new-${Date.now()}-${Math.random()}`,
+  itemName: "",
+  qty: 1,
+  unit: "PCS",
+  price: 0,
+  taxRate: 0,
+  hsnCode: "",
+  returnReason: "",
+  sku: "",
+  batch: "",
+  expiry: "",
+  itemRemark: "",
+});
+
+// a saved purchase from Django -> the shape this screen uses
+const purchaseFromApi = (purchase) => ({
+  id: purchase.id,
+  inwardNo: purchase.inwardNo,
+  invoiceDate: purchase.date,
+  invoiceNo: purchase.invoiceNo,
+  ledger: purchase.partyName,
+  purchaseLedger: purchase.purchaseLedger,
+  stateOfSupply: purchase.stateOfSupply,
+  address: purchase.address || "",
+  hsnCode: purchase.hsn || "",
+  items: (purchase.items || []).map((item, index) => ({
+    id: item.id ?? `${purchase.id}-${index}`,
+    itemName: item.name,
+    qty: Number(item.qty || 0),
+    unit: item.unit || "PCS",
+    price: Number(item.price || 0),
+    taxRate: Number(item.tax || 0),
+    hsnCode: item.hsn || "",
+  })),
+});
+
+// a saved return from Django -> a list row (with the editable form inside)
+const returnFromApi = (r) => ({
+  id: r.id,
+  date: r.return_date,
+  originalInvoiceNo: r.original_invoice_no || "Manual",
+  ledger: r.party_name,
+  returnAmount: Number(r.return_amount || 0),
+  debitNoteNo: r.debit_note_no,
+  status: r.status || "Saved",
+  deleted: r.deleted,
+  form: {
+    partyLedger: r.party_name,
+    purchaseLedger: r.purchase_ledger || "Local Purchase",
+    address: r.address || "",
+    stateOfSupply: r.state_of_supply || "",
+    returnDate: r.return_date,
+    originalInvoiceNo: r.original_invoice_no || "",
+    supplierInvoiceNo: r.supplier_invoice_no || "",
+    hsnCode: r.hsn_code || "",
+    debitNoteNo: r.debit_note_no,
+    cash: r.cash,
+    remark: r.remark || "",
+    autoRoundOff: r.auto_round_off,
+    roundOff: Number(r.round_off || 0),
+    items: (r.items || []).map((i) => ({
+      id: i.id,
+      itemName: i.item_name,
+      sku: i.sku || "",
+      batch: i.batch || "",
+      expiry: i.expiry || "",
+      itemRemark: i.item_remark || "",
+      qty: Number(i.qty),
+      unit: i.unit || "PCS",
+      price: Number(i.price),
+      taxRate: Number(i.tax_rate),
+      hsnCode: i.hsn_code || "",
+      returnReason: i.return_reason || "",
+    })),
+  },
+});
+
+// form -> payload for Django
+const returnToApi = (form, totals, roundOffValue, returnAmount) => ({
+  debit_note_no: form.debitNoteNo.trim(),
+  return_date: form.returnDate,
+  original_invoice_no: form.originalInvoiceNo || "",
+  supplier_invoice_no: form.supplierInvoiceNo || "",
+  party_name: form.partyLedger.trim(),
+  cash: form.cash,
+  purchase_ledger: form.purchaseLedger,
+  hsn_code: form.hsnCode || "",
+  address: form.address || "",
+  state_of_supply: form.stateOfSupply || "",
+  remark: form.remark || "",
+  auto_round_off: form.autoRoundOff,
+  round_off: round2(roundOffValue),
+  taxable_amount: round2(totals.taxable),
+  tax_amount: round2(totals.tax),
+  return_amount: round2(returnAmount),
+  status: "Saved",
+  items: form.items
+    .filter((item) => item.itemName.trim())
+    .map((item) => ({
+      item_name: item.itemName.trim(),
+      sku: item.sku || "",
+      batch: item.batch || "",
+      expiry: item.expiry || null,
+      item_remark: item.itemRemark || "",
+      qty: Number(item.qty || 0),
+      unit: item.unit || "PCS",
+      price: round2(item.price),
+      tax_rate: round2(item.taxRate),
+      hsn_code: item.hsnCode || "",
+      return_reason: item.returnReason || "",
+    })),
+});
+
+// readable text from a Django error response
+const errorText = (error, fallback) => {
+  const data = error.response?.data;
+  if (data && typeof data === "object") {
+    return Object.entries(data)
+      .map(([field, messages]) => {
+        const text = Array.isArray(messages)
+          ? messages.map((m) => (typeof m === "object" ? JSON.stringify(m) : m)).join(", ")
+          : typeof messages === "object"
+            ? JSON.stringify(messages)
+            : messages;
+        return field === "message" || field === "detail" ? text : `${field}: ${text}`;
+      })
+      .join(" | ");
+  }
+  return fallback;
+};
+
 export default function PurchaseReturn() {
   const [page, setPage] = useState("list");
   const [purchaseReturns, setPurchaseReturns] = useState([]);
   const [deletedReturns, setDeletedReturns] = useState([]);
+  const [purchases, setPurchases] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [saving, setSaving] = useState(false);
+
   const [showDeleted, setShowDeleted] = useState(false);
   const [selectedPurchase, setSelectedPurchase] = useState(null);
   const [search, setSearch] = useState("");
@@ -105,12 +220,47 @@ export default function PurchaseReturn() {
     debit_note_prefix: "DN-"
   });
 
+  // ---------- load from Django ----------
+
+  const fetchReturns = async () => {
+    setLoading(true);
+    setListError("");
+    try {
+      const response = await api.get("purchase-returns/?deleted=all");
+      const rows = asList(response.data).map(returnFromApi);
+      setPurchaseReturns(rows.filter((row) => !row.deleted));
+      setDeletedReturns(rows.filter((row) => row.deleted));
+    } catch (error) {
+      console.error("Fetch purchase returns error:", error.response?.data || error);
+      setListError("Unable to load purchase returns. Check that the Django API is running.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchPurchases = async () => {
+    try {
+      const response = await api.get("purchases/");
+      setPurchases(asList(response.data).map(purchaseFromApi));
+    } catch (error) {
+      console.error("Fetch purchases error:", error.response?.data || error);
+      setListError("Unable to load purchase invoices.");
+    }
+  };
+
+  useEffect(() => {
+    fetchReturns();
+    fetchPurchases();
+  }, []);
+
   useEffect(() => {
     fetch("http://127.0.0.1:8000/api/settings/purchase-return/")
       .then((res) => { if (!res.ok) throw new Error("Unable to load Purchase Return settings"); return res.json(); })
       .then((data) => { if (data.success && data.settings) setReturnSettings(data.settings); })
       .catch((err) => console.error("Purchase Return settings:", err));
   }, []);
+
+  // ---------- derived data ----------
 
   const visibleReturns = showDeleted ? deletedReturns : purchaseReturns;
 
@@ -126,7 +276,7 @@ export default function PurchaseReturn() {
 
   const filteredPurchases = useMemo(() => {
     const q = invoiceSearch.toLowerCase();
-    return SAMPLE_PURCHASES.filter((p) => {
+    return purchases.filter((p) => {
       const dateOk =
         (!fromDate || p.invoiceDate >= fromDate) &&
         (!toDate || p.invoiceDate <= toDate);
@@ -136,7 +286,7 @@ export default function PurchaseReturn() {
         .includes(q);
       return dateOk && searchOk;
     });
-  }, [invoiceSearch, fromDate, toDate]);
+  }, [purchases, invoiceSearch, fromDate, toDate]);
 
   const totals = useMemo(() => {
     if (!form) return { taxable: 0, tax: 0, total: 0, items: 0 };
@@ -153,35 +303,37 @@ export default function PurchaseReturn() {
     );
   }, [form]);
 
+  // round-off: automatic = round to the nearest rupee, otherwise the typed value
+  const roundOffValue = form
+    ? form.autoRoundOff
+      ? Math.round(totals.total) - totals.total
+      : Number(form.roundOff || 0)
+    : 0;
+  const returnAmount = totals.total + roundOffValue;
+
+  // ---------- screens ----------
+
   function openInvoiceSelection() {
     setShowDeleted(false);
     setFromDate("");
     setToDate("");
     setInvoiceSearch("");
+    fetchPurchases();
     setPage("select");
   }
 
   function startReturn(purchase) {
     setSelectedPurchase(purchase || null);
+    setFormError("");
+
     const items = purchase
       ? purchase.items.map((item) => ({
           ...item,
-          qty: item.qty,
+          id: `p-${purchase.id}-${item.id}`,
           returnReason: "",
+          sku: "", batch: "", expiry: "", itemRemark: "",
         }))
-      : [
-          {
-            id: Date.now(),
-            itemName: "",
-            qty: 1,
-            unit: "PCS",
-            price: 0,
-            taxRate: 0,
-            hsnCode: "",
-            returnReason: "",
-            sku: "", batch: "", expiry: "", itemRemark: ""
-          },
-        ];
+      : [blankItem()];
 
     setEditingId(null);
     setForm({
@@ -193,7 +345,7 @@ export default function PurchaseReturn() {
       originalInvoiceNo: purchase?.inwardNo || "",
       supplierInvoiceNo: purchase?.invoiceNo || "",
       hsnCode: purchase?.hsnCode || "",
-      debitNoteNo: newDebitNoteNumber(returnSettings, purchaseReturns.length + deletedReturns.length),
+      debitNoteNo: nextDebitNoteNumber(returnSettings, [...purchaseReturns, ...deletedReturns]),
       cash: false,
       remark: "",
       autoRoundOff: true,
@@ -217,23 +369,7 @@ export default function PurchaseReturn() {
   }
 
   function addItemRow() {
-    setForm((current) => ({
-      ...current,
-      items: [
-        ...current.items,
-        {
-          id: Date.now(),
-          itemName: "",
-          qty: 1,
-          unit: "PCS",
-          price: 0,
-          taxRate: 0,
-          hsnCode: "",
-          returnReason: "",
-          sku: "", batch: "", expiry: "", itemRemark: ""
-        },
-      ],
-    }));
+    setForm((current) => ({ ...current, items: [...current.items, blankItem()] }));
   }
 
   function removeItemRow(index) {
@@ -243,51 +379,49 @@ export default function PurchaseReturn() {
     }));
   }
 
-  function handleSaveReturn() {
+  // ---------- save / edit / view / delete (Django API) ----------
+
+  async function handleSaveReturn() {
+    if (saving) return;
+
     if (!form.partyLedger.trim()) {
-      alert("Please select or enter Party Ledger.");
+      setFormError("Please select or enter Party Ledger.");
       return;
     }
     if (!form.returnDate || !form.debitNoteNo.trim()) {
-      alert("Please enter Return Date and Debit Note Number.");
+      setFormError("Please enter Return Date and Debit Note Number.");
       return;
     }
-    if (!form.items.length || !form.items.some((item) => item.itemName.trim() && Number(item.qty) > 0)) {
-      alert("Add at least one item with return quantity greater than zero.");
+    if (!form.items.some((item) => item.itemName.trim() && Number(item.qty) > 0)) {
+      setFormError("Add at least one item with return quantity greater than zero.");
       return;
     }
 
-    const row = {
-      id: editingId || Date.now(),
-      date: form.returnDate,
-      originalInvoiceNo: form.originalInvoiceNo || "Manual",
-      ledger: form.partyLedger,
-      returnAmount: totals.total,
-      debitNoteNo: form.debitNoteNo,
-      status: "Saved",
-      form: { ...form, items: form.items.map((item) => ({ ...item })) },
-    };
+    const payload = returnToApi(form, totals, roundOffValue, returnAmount);
 
-    if (editingId) {
-      setPurchaseReturns((current) =>
-        current.map((item) => (item.id === editingId ? row : item))
+    setSaving(true);
+    setFormError("");
+    try {
+      if (editingId) {
+        await api.put(`purchase-returns/${editingId}/`, payload);
+      } else {
+        await api.post("purchase-returns/", payload);
+      }
+      await fetchReturns();
+      backToList();
+    } catch (error) {
+      console.error("Save purchase return error:", error.response?.data || error);
+      setFormError(
+        errorText(error, "Unable to save purchase return. Please check the server and try again.")
       );
-    } else {
-      setPurchaseReturns((current) => [row, ...current]);
+    } finally {
+      setSaving(false);
     }
-
-    // BACKEND INTEGRATION:
-    // await API.post("/purchase-returns/", row);
-    // For edits: await API.put(`/purchase-returns/${editingId}/`, row);
-
-    setPage("list");
-    setForm(null);
-    setSelectedPurchase(null);
-    setEditingId(null);
   }
 
   function editReturn(row) {
     setEditingId(row.id);
+    setFormError("");
     setForm({ ...row.form, items: row.form.items.map((item) => ({ ...item })) });
     setSelectedPurchase(null);
     setPage("entry");
@@ -295,20 +429,42 @@ export default function PurchaseReturn() {
 
   function viewReturn(row) {
     setEditingId(null);
+    setFormError("");
     setForm({ ...row.form, items: row.form.items.map((item) => ({ ...item })) });
     setSelectedPurchase(null);
     setPage("view");
   }
 
-  function deleteReturn(row) {
+  async function deleteReturn(row) {
     if (!window.confirm(`Move debit note ${row.debitNoteNo} to Deleted Returns?`)) return;
-    setPurchaseReturns((current) => current.filter((item) => item.id !== row.id));
-    setDeletedReturns((current) => [row, ...current]);
+    try {
+      await api.delete(`purchase-returns/${row.id}/`);
+      await fetchReturns();
+    } catch (error) {
+      console.error("Delete purchase return error:", error.response?.data || error);
+      alert("Unable to delete this purchase return.");
+    }
   }
 
-  function restoreReturn(row) {
-    setDeletedReturns((current) => current.filter((item) => item.id !== row.id));
-    setPurchaseReturns((current) => [row, ...current]);
+  async function restoreReturn(row) {
+    try {
+      await api.post(`purchase-returns/${row.id}/restore/`);
+      await fetchReturns();
+    } catch (error) {
+      console.error("Restore purchase return error:", error.response?.data || error);
+      alert("Unable to restore this purchase return.");
+    }
+  }
+
+  async function permanentlyDeleteReturn(row) {
+    if (!window.confirm(`Permanently delete debit note ${row.debitNoteNo}? This cannot be undone.`)) return;
+    try {
+      await api.delete(`purchase-returns/${row.id}/permanent-delete/`);
+      await fetchReturns();
+    } catch (error) {
+      console.error("Permanent delete error:", error.response?.data || error);
+      alert("Unable to permanently delete this purchase return.");
+    }
   }
 
   function backToList() {
@@ -316,7 +472,22 @@ export default function PurchaseReturn() {
     setForm(null);
     setSelectedPurchase(null);
     setEditingId(null);
+    setFormError("");
   }
+
+  // F2 = Save (entry screen only)
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === "F2" && page === "entry") {
+        event.preventDefault();
+        handleSaveReturn();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  // ---------- SELECT PURCHASE INVOICE ----------
 
   if (page === "select") {
     return (
@@ -373,6 +544,8 @@ export default function PurchaseReturn() {
     );
   }
 
+  // ---------- ENTRY / VIEW ----------
+
   if (page === "entry" || page === "view") {
     const readOnly = page === "view";
     return (
@@ -392,7 +565,11 @@ export default function PurchaseReturn() {
         <div className="pr-form-grid">
           <label>Party Ledger *
             <input list="pr-ledgers" value={form.partyLedger} disabled={readOnly} onChange={(e) => updateForm("partyLedger", e.target.value)} placeholder="Select party ledger" />
-            <datalist id="pr-ledgers"><option value="Cash -in delivery" /><option value="ABC Electronics" /><option value="Local Supplier" /></datalist>
+            <datalist id="pr-ledgers">
+              {[...new Set(purchases.map((p) => p.ledger).filter(Boolean))].map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
           </label>
           <label>Purchase Ledger *
             <select value={form.purchaseLedger} disabled={readOnly} onChange={(e) => updateForm("purchaseLedger", e.target.value)}>
@@ -407,7 +584,8 @@ export default function PurchaseReturn() {
           </label>
           <label>State of Supply *
             <select value={form.stateOfSupply} disabled={readOnly} onChange={(e) => updateForm("stateOfSupply", e.target.value)}>
-              {["Gujarat", "Maharashtra", "Rajasthan", "Jammu & Kashmir", "Delhi", "Karnataka"].map((state) => <option key={state}>{state}</option>)}
+              <option value="">Select State...</option>
+              {STATES.map((state) => <option key={state} value={state}>{state}</option>)}
             </select>
           </label>
           <label>Return Date *
@@ -416,8 +594,8 @@ export default function PurchaseReturn() {
           <label>Original Invoice No. *
             <select value={form.originalInvoiceNo} disabled={readOnly} onChange={(e) => updateForm("originalInvoiceNo", e.target.value)}>
               <option value="">Select Original Invoice</option>
-              {SAMPLE_PURCHASES.map((p) => <option key={p.id} value={p.inwardNo}>{p.inwardNo} - {p.invoiceNo}</option>)}
-              {form.originalInvoiceNo && !SAMPLE_PURCHASES.some((p) => p.inwardNo === form.originalInvoiceNo) && <option value={form.originalInvoiceNo}>{form.originalInvoiceNo}</option>}
+              {purchases.map((p) => <option key={p.id} value={p.inwardNo}>{p.inwardNo} - {p.invoiceNo}</option>)}
+              {form.originalInvoiceNo && !purchases.some((p) => p.inwardNo === form.originalInvoiceNo) && <option value={form.originalInvoiceNo}>{form.originalInvoiceNo}</option>}
             </select>
           </label>
         </div>
@@ -438,10 +616,10 @@ export default function PurchaseReturn() {
                     {returnSettings.show_batch && <td><input className="pr-cell-input" value={item.batch || ""} disabled={readOnly} onChange={(e) => updateItem(index, "batch", e.target.value)} /></td>}
                     {returnSettings.show_expiry && <td><input className="pr-cell-input" type="date" value={item.expiry || ""} disabled={readOnly} onChange={(e) => updateItem(index, "expiry", e.target.value)} /></td>}
                     {returnSettings.show_remark && <td><input className="pr-cell-input" value={item.itemRemark || ""} disabled={readOnly} onChange={(e) => updateItem(index, "itemRemark", e.target.value)} /></td>}
-                    <td><input className="pr-cell-input pr-number" type="number" min="0" max={selectedPurchase?.items.find((x) => x.itemName === item.itemName)?.qty || undefined} value={item.qty} disabled={readOnly} onChange={(e) => updateItem(index, "qty", e.target.value)} /></td>
+                    <td><input className="pr-cell-input pr-number" type="number" min="0" step="0.001" max={selectedPurchase?.items.find((x) => x.itemName === item.itemName)?.qty || undefined} value={item.qty} disabled={readOnly} onChange={(e) => updateItem(index, "qty", e.target.value)} /></td>
                     <td><input className="pr-cell-input pr-unit" value={item.unit} disabled={readOnly} onChange={(e) => updateItem(index, "unit", e.target.value)} /></td>
-                    <td><input className="pr-cell-input pr-number" type="number" min="0" value={item.price} disabled={readOnly} onChange={(e) => updateItem(index, "price", e.target.value)} /></td>
-                    <td><select className="pr-cell-input" value={item.taxRate} disabled={readOnly} onChange={(e) => updateItem(index, "taxRate", e.target.value)}>{[0, 5, 12, 18, 28].map((rate) => <option key={rate} value={rate}>{rate}%</option>)}</select></td>
+                    <td><input className="pr-cell-input pr-number" type="number" min="0" step="0.01" value={item.price} disabled={readOnly} onChange={(e) => updateItem(index, "price", e.target.value)} /></td>
+                    <td><select className="pr-cell-input" value={item.taxRate} disabled={readOnly} onChange={(e) => updateItem(index, "taxRate", Number(e.target.value))}>{[0, 5, 12, 18, 28].map((rate) => <option key={rate} value={rate}>{rate}%</option>)}</select></td>
                     <td className="pr-muted-number">{money(line.tax)}</td>
                     <td className="pr-red-number">{money(line.total)}</td>
                     {!readOnly && <td><button className="pr-icon-btn" title="Remove item" onClick={() => removeItemRow(index)}>×</button></td>}
@@ -464,21 +642,37 @@ export default function PurchaseReturn() {
             <div><span>Total Tax:</span><strong>{money(totals.tax)}</strong></div>
             <div className="pr-round-row">
               <label><input type="checkbox" checked={form.autoRoundOff} disabled={readOnly} onChange={(e) => updateForm("autoRoundOff", e.target.checked)} /> Auto Round-Off:</label>
-              <input type="number" step="0.01" value={form.roundOff} disabled={readOnly || form.autoRoundOff} onChange={(e) => updateForm("roundOff", e.target.value)} />
+              <input
+                type="number"
+                step="0.01"
+                value={form.autoRoundOff ? roundOffValue.toFixed(2) : form.roundOff}
+                disabled={readOnly || form.autoRoundOff}
+                onChange={(e) => updateForm("roundOff", e.target.value)}
+              />
             </div>
-            <div className="pr-grand-total"><span>Return Amount:</span><strong>− ₹ {money(totals.total + (form.autoRoundOff ? 0 : Number(form.roundOff || 0)))}</strong></div>
+            <div className="pr-grand-total"><span>Return Amount:</span><strong>− ₹ {money(returnAmount)}</strong></div>
             <small>Includes ₹{money(totals.tax)} tax</small>
           </div>
         </div>
 
+        {formError && (
+          <p className="pr-error" style={{ color: "#dc2626", margin: "8px 0" }}>{formError}</p>
+        )}
+
         <div className="pr-footer-actions">
           <button className="pr-btn pr-btn-light" onClick={backToList}>Back / Cancel</button>
-          {!readOnly && <button className="pr-btn pr-btn-primary pr-save" onClick={handleSaveReturn}>Save (F2)</button>}
+          {!readOnly && (
+            <button className="pr-btn pr-btn-primary pr-save" onClick={handleSaveReturn} disabled={saving}>
+              {saving ? "Saving..." : "Save (F2)"}
+            </button>
+          )}
           {readOnly && <button className="pr-btn pr-btn-primary" onClick={backToList}>Close</button>}
         </div>
       </div>
     );
   }
+
+  // ---------- LIST ----------
 
   return (
     <div className="pr-app">
@@ -491,27 +685,44 @@ export default function PurchaseReturn() {
         <input className="pr-list-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search Debit Note, Ledger..." />
       </div>
 
+      {listError && (
+        <p className="pr-error" style={{ color: "#dc2626", margin: "8px 0" }}>{listError}</p>
+      )}
+
       <div className="pr-table-wrap">
-        <table className="pr-table">
-          <thead>
-            <tr><th>Date</th><th>Orig. Inv No.</th><th>Ledger</th><th>Return Amount</th><th>Debit Note No.</th><th>Status</th><th>View</th><th>Edit</th><th>Delete</th></tr>
-          </thead>
-          <tbody>
-            {filteredReturns.map((row) => (
-              <tr key={row.id}>
-                <td>{row.date}</td><td>{row.originalInvoiceNo}</td><td>{row.ledger}</td>
-                <td className="pr-red-number">− ₹ {money(row.returnAmount)}</td><td>{row.debitNoteNo}</td>
-                <td><span className="pr-status">{row.status}</span></td>
-                <td><button className="pr-text-btn" onClick={() => viewReturn(row)}>View</button></td>
-                <td><button className="pr-text-btn" onClick={() => editReturn(row)}>Edit</button></td>
-                <td><button className="pr-text-btn pr-danger" onClick={() => showDeleted ? restoreReturn(row) : deleteReturn(row)}>{showDeleted ? "Restore" : "Delete"}</button></td>
-              </tr>
-            ))}
-            {filteredReturns.length === 0 && (
-              <tr><td colSpan="9" className="pr-empty">{showDeleted ? "No deleted purchase returns found." : "No purchase returns found."}</td></tr>
-            )}
-          </tbody>
-        </table>
+        {loading ? (
+          <p className="pr-empty">Loading purchase returns...</p>
+        ) : (
+          <table className="pr-table">
+            <thead>
+              <tr><th>Date</th><th>Orig. Inv No.</th><th>Ledger</th><th>Return Amount</th><th>Debit Note No.</th><th>Status</th><th>View</th><th>Edit</th><th>{showDeleted ? "Restore" : "Delete"}</th></tr>
+            </thead>
+            <tbody>
+              {filteredReturns.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.date}</td><td>{row.originalInvoiceNo}</td><td>{row.ledger}</td>
+                  <td className="pr-red-number">− ₹ {money(row.returnAmount)}</td><td>{row.debitNoteNo}</td>
+                  <td><span className="pr-status">{row.status}</span></td>
+                  <td><button className="pr-text-btn" onClick={() => viewReturn(row)}>View</button></td>
+                  <td>{!showDeleted && <button className="pr-text-btn" onClick={() => editReturn(row)}>Edit</button>}</td>
+                  <td>
+                    {showDeleted ? (
+                      <>
+                        <button className="pr-text-btn" onClick={() => restoreReturn(row)}>Restore</button>
+                        <button className="pr-text-btn pr-danger" onClick={() => permanentlyDeleteReturn(row)}>Delete Forever</button>
+                      </>
+                    ) : (
+                      <button className="pr-text-btn pr-danger" onClick={() => deleteReturn(row)}>Delete</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {filteredReturns.length === 0 && (
+                <tr><td colSpan="9" className="pr-empty">{showDeleted ? "No deleted purchase returns found." : "No purchase returns found."}</td></tr>
+              )}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );
