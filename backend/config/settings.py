@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     'item',
     'ledger',
     'accounts',
+    'purchase',
 ]
 
 AUTH_USER_MODEL = "accounts.User"

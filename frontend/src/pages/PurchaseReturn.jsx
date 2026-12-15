@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import "../css/PurchaseReturn.css";
 
 /*
@@ -75,8 +75,10 @@ const money = (value) =>
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-function newDebitNoteNumber(count) {
-  return `DN-${String(1001 + count).padStart(4, "0")}`;
+function newDebitNoteNumber(settings, count) {
+  const prefix = settings?.debit_note_prefix || "DN-";
+  const start = Number(settings?.debit_note_start_sequence || 1001);
+  return `${prefix}${String(start + count).padStart(4, "0")}`;
 }
 
 function calculateLine(item) {
@@ -98,6 +100,17 @@ export default function PurchaseReturn() {
   const [editingId, setEditingId] = useState(null);
 
   const [form, setForm] = useState(null);
+  const [returnSettings, setReturnSettings] = useState({
+    show_sku: false, show_batch: false, show_expiry: false, show_remark: false,
+    debit_note_prefix: "DN-"
+  });
+
+  useEffect(() => {
+    fetch("http://127.0.0.1:8000/api/settings/purchase-return/")
+      .then((res) => { if (!res.ok) throw new Error("Unable to load Purchase Return settings"); return res.json(); })
+      .then((data) => { if (data.success && data.settings) setReturnSettings(data.settings); })
+      .catch((err) => console.error("Purchase Return settings:", err));
+  }, []);
 
   const visibleReturns = showDeleted ? deletedReturns : purchaseReturns;
 
@@ -166,6 +179,7 @@ export default function PurchaseReturn() {
             taxRate: 0,
             hsnCode: "",
             returnReason: "",
+            sku: "", batch: "", expiry: "", itemRemark: ""
           },
         ];
 
@@ -179,7 +193,7 @@ export default function PurchaseReturn() {
       originalInvoiceNo: purchase?.inwardNo || "",
       supplierInvoiceNo: purchase?.invoiceNo || "",
       hsnCode: purchase?.hsnCode || "",
-      debitNoteNo: newDebitNoteNumber(purchaseReturns.length + deletedReturns.length),
+      debitNoteNo: newDebitNoteNumber(returnSettings, purchaseReturns.length + deletedReturns.length),
       cash: false,
       remark: "",
       autoRoundOff: true,
@@ -216,6 +230,7 @@ export default function PurchaseReturn() {
           taxRate: 0,
           hsnCode: "",
           returnReason: "",
+          sku: "", batch: "", expiry: "", itemRemark: ""
         },
       ],
     }));
@@ -410,7 +425,7 @@ export default function PurchaseReturn() {
         <div className="pr-table-wrap pr-items-wrap">
           <table className="pr-table pr-items-table">
             <thead>
-              <tr><th>#</th><th>Item Name</th><th>Qty</th><th>Unit</th><th>Price/Unit</th><th>Tax %</th><th>Tax Amt</th><th>Amount</th>{!readOnly && <th>Remove</th>}</tr>
+              <tr><th>#</th><th>Item Name</th>{returnSettings.show_sku && <th>SKU</th>}{returnSettings.show_batch && <th>Batch</th>}{returnSettings.show_expiry && <th>Expiry</th>}{returnSettings.show_remark && <th>Item Remark</th>}<th>Qty</th><th>Unit</th><th>Price/Unit</th><th>Tax %</th><th>Tax Amt</th><th>Amount</th>{!readOnly && <th>Remove</th>}</tr>
             </thead>
             <tbody>
               {form.items.map((item, index) => {
@@ -419,6 +434,10 @@ export default function PurchaseReturn() {
                   <tr key={item.id}>
                     <td>{index + 1}</td>
                     <td><input className="pr-cell-input pr-item-name" value={item.itemName} disabled={readOnly} onChange={(e) => updateItem(index, "itemName", e.target.value)} placeholder="Search Item..." /></td>
+                    {returnSettings.show_sku && <td><input className="pr-cell-input" value={item.sku || ""} disabled={readOnly} onChange={(e) => updateItem(index, "sku", e.target.value)} /></td>}
+                    {returnSettings.show_batch && <td><input className="pr-cell-input" value={item.batch || ""} disabled={readOnly} onChange={(e) => updateItem(index, "batch", e.target.value)} /></td>}
+                    {returnSettings.show_expiry && <td><input className="pr-cell-input" type="date" value={item.expiry || ""} disabled={readOnly} onChange={(e) => updateItem(index, "expiry", e.target.value)} /></td>}
+                    {returnSettings.show_remark && <td><input className="pr-cell-input" value={item.itemRemark || ""} disabled={readOnly} onChange={(e) => updateItem(index, "itemRemark", e.target.value)} /></td>}
                     <td><input className="pr-cell-input pr-number" type="number" min="0" max={selectedPurchase?.items.find((x) => x.itemName === item.itemName)?.qty || undefined} value={item.qty} disabled={readOnly} onChange={(e) => updateItem(index, "qty", e.target.value)} /></td>
                     <td><input className="pr-cell-input pr-unit" value={item.unit} disabled={readOnly} onChange={(e) => updateItem(index, "unit", e.target.value)} /></td>
                     <td><input className="pr-cell-input pr-number" type="number" min="0" value={item.price} disabled={readOnly} onChange={(e) => updateItem(index, "price", e.target.value)} /></td>
