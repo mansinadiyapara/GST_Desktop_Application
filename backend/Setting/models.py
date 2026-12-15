@@ -1,0 +1,88 @@
+from django.db import models
+
+# Create your models here.
+
+class PurchaseEntrySettings(models.Model):
+    show_sku = models.BooleanField(default=False)
+    show_batch = models.BooleanField(default=False)
+    show_expiry = models.BooleanField(default=False)
+    show_remark = models.BooleanField(default=False)
+
+    allow_negative_stock = models.BooleanField(default=False)
+    negative_stock_warning = models.BooleanField(default=True)
+
+    merge_similar = models.BooleanField(default=False)
+    auto_open_details = models.BooleanField(default=False)
+
+    inward_prefix = models.CharField(max_length=20, default="P-")
+    inward_start_sequence = models.PositiveIntegerField(default=1001)
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Purchase Entry Settings"
+
+
+class PurchaseReturnSettings(models.Model):
+    show_sku = models.BooleanField(default=False)
+    show_batch = models.BooleanField(default=False)
+    show_expiry = models.BooleanField(default=False)
+    show_remark = models.BooleanField(default=False)
+
+    debit_note_prefix = models.CharField(max_length=20, default="DN-")
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Purchase Return Settings"
+
+class SalesEntrySettings(models.Model):
+    show_sku = models.BooleanField(default=False)
+    show_batch = models.BooleanField(default=False)
+    show_expiry = models.BooleanField(default=False)
+    show_remark = models.BooleanField(default=False)
+
+    merge_similar = models.BooleanField(default=False)
+    auto_open_details = models.BooleanField(default=False)
+
+    allow_negative_stock = models.BooleanField(default=False)
+    negative_stock_warning = models.BooleanField(default=True)
+
+    invoice_prefix = models.CharField(max_length=20, default="SAL-")
+    invoice_start_sequence = models.PositiveIntegerField(default=10001)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Sales Entry Settings"
+
+
+class SalesReturnSettings(models.Model):
+    show_sku = models.BooleanField(default=False)
+    show_batch = models.BooleanField(default=False)
+    show_expiry = models.BooleanField(default=False)
+    show_remark = models.BooleanField(default=False)
+
+    credit_note_prefix = models.CharField(max_length=20, default="CN-")
+    credit_note_start_sequence = models.PositiveIntegerField(default=1001)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Sales Return Settings"
+
+
+class ReceiptVoucherSettings(models.Model):
+    receipt_prefix = models.CharField(max_length=20, default="RCT-")
+    receipt_start_sequence = models.PositiveIntegerField(default=26001)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Receipt Voucher Settings"
+
+
+class PaymentVoucherSettings(models.Model):
+    payment_prefix = models.CharField(max_length=20, default="PMT-")
+    payment_start_sequence = models.PositiveIntegerField(default=27001)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Payment Voucher Settings"
