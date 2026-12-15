@@ -19,6 +19,7 @@ import ExpenseMaster from "./pages/ExpenseMaster";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/login";
 import Signup from "./pages/Signup";
+import Settings from "./pages/Setting";
 
 import {
     loginApi,
@@ -187,6 +188,8 @@ function App() {
                             <Receipt />
                         ) : activeTab === "Expense Master" ? (
                             <ExpenseMaster />
+                        ) : activeTab === "Settings" ? (
+                            <Settings />
                         ) : (
                             <div className="module-content">
                                 <h2>{activeTab}</h2>

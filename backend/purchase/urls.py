@@ -1,16 +1,16 @@
+# purchase/urls.py   (replace the whole file)
 
+from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from django.urls import path
+
+from .return_views import PurchaseReturnViewSet
 from .views import PurchaseViewSet, purchase_lookups
 
 router = DefaultRouter()
-
-router.register(
-    r"purchases",
-    PurchaseViewSet,
-    basename="purchase"
-)
+router.register("purchases", PurchaseViewSet, basename="purchase")
+router.register("purchase-returns", PurchaseReturnViewSet, basename="purchase-return")
 
 urlpatterns = [
     path("purchase-lookups/", purchase_lookups),
-] + router.urls
+    path("", include(router.urls)),
+]
