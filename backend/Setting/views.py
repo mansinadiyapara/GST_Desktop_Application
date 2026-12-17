@@ -6,18 +6,27 @@ from rest_framework.response import Response
 from rest_framework import status
 from .serializers import PurchaseEntrySettingsSerializer, PurchaseReturnSettingsSerializer, SalesEntrySettingsSerializer,SalesReturnSettingsSerializer,ReceiptVoucherSettingsSerializer, PaymentVoucherSettingsSerializer
 from .models import PurchaseEntrySettings, PurchaseReturnSettings,SalesEntrySettings,SalesReturnSettings,ReceiptVoucherSettings, PaymentVoucherSettings
+from rest_framework.exceptions import ValidationError
+from company.scoping import current_company
+
+
+def company_settings(model):
+    """Return the opened company's settings, creating them if needed."""
+    if current_company.get() is None:
+        raise ValidationError({"detail": "Open a company first"})
+    return model.objects.first() or model.objects.create()
 
 class PurchaseEntrySettingsAPI(APIView):
 
     def get(self, request):
-        settings, created = PurchaseEntrySettings.objects.get_or_create(pk=1)
+        settings = company_settings(PurchaseEntrySettings)
 
         serializer = PurchaseEntrySettingsSerializer(settings)
 
         return Response({"success": True, "settings": serializer.data }, status=status.HTTP_200_OK)
 
     def put(self, request):
-        settings, created = PurchaseEntrySettings.objects.get_or_create(pk=1)
+        settings = company_settings(PurchaseEntrySettings)
 
         serializer = PurchaseEntrySettingsSerializer(settings, data=request.data, partial=True )
 
@@ -32,14 +41,14 @@ class PurchaseEntrySettingsAPI(APIView):
 class PurchaseReturnSettingsAPI(APIView):
 
     def get(self, request):
-        settings, created = PurchaseReturnSettings.objects.get_or_create(pk=1)
+        settings = company_settings(PurchaseReturnSettings)
 
         serializer = PurchaseReturnSettingsSerializer(settings)
 
         return Response({"success": True, "settings": serializer.data }, status=status.HTTP_200_OK)
 
     def put(self, request):
-        settings, created = PurchaseReturnSettings.objects.get_or_create(pk=1)
+        settings = company_settings(PurchaseReturnSettings)
 
         serializer = PurchaseReturnSettingsSerializer( settings, data=request.data, partial=True )
 
@@ -55,14 +64,14 @@ class PurchaseReturnSettingsAPI(APIView):
 class SalesEntrySettingsAPI(APIView):
 
     def get(self, request):
-        settings, created = SalesEntrySettings.objects.get_or_create(pk=1)
+        settings = company_settings(SalesEntrySettings)
 
         serializer = SalesEntrySettingsSerializer(settings)
 
         return Response({"success": True, "settings": serializer.data }, status=status.HTTP_200_OK)
 
     def put(self, request):
-        settings, created = SalesEntrySettings.objects.get_or_create(pk=1)
+        settings = company_settings(SalesEntrySettings)
 
         serializer = SalesEntrySettingsSerializer(settings,data=request.data, partial=True )
 
@@ -76,14 +85,14 @@ class SalesEntrySettingsAPI(APIView):
 class SalesReturnSettingsAPI(APIView):
 
     def get(self, request):
-        settings, created = SalesReturnSettings.objects.get_or_create(pk=1)
+        settings = company_settings(SalesReturnSettings)
 
         serializer = SalesReturnSettingsSerializer(settings)
 
         return Response({"success": True,"settings": serializer.data}, status=status.HTTP_200_OK)
 
     def put(self, request):
-        settings, created = SalesReturnSettings.objects.get_or_create(pk=1)
+        settings = company_settings(SalesReturnSettings)
 
         serializer = SalesReturnSettingsSerializer(settings,data=request.data,partial=True)
 
@@ -97,14 +106,14 @@ class SalesReturnSettingsAPI(APIView):
 class ReceiptVoucherSettingsAPI(APIView):
 
     def get(self, request):
-        settings, created = ReceiptVoucherSettings.objects.get_or_create(pk=1)
+        settings = company_settings(ReceiptVoucherSettings)
 
         serializer = ReceiptVoucherSettingsSerializer(settings)
 
         return Response({"success": True,"settings": serializer.data}, status=status.HTTP_200_OK)
 
     def put(self, request):
-        settings, created = ReceiptVoucherSettings.objects.get_or_create(pk=1)
+        settings = company_settings(ReceiptVoucherSettings)
 
         serializer = ReceiptVoucherSettingsSerializer(settings,data=request.data,partial=True)
 
@@ -118,14 +127,14 @@ class ReceiptVoucherSettingsAPI(APIView):
 class PaymentVoucherSettingsAPI(APIView):
 
     def get(self, request):
-        settings, created = PaymentVoucherSettings.objects.get_or_create(pk=1)
+        settings = company_settings(PaymentVoucherSettings)
 
         serializer = PaymentVoucherSettingsSerializer(settings)
 
         return Response({"success": True,"settings": serializer.data}, status=status.HTTP_200_OK)
 
     def put(self, request):
-        settings, created = PaymentVoucherSettings.objects.get_or_create(pk=1)
+        settings = company_settings(PaymentVoucherSettings)
 
         serializer = PaymentVoucherSettingsSerializer(settings,data=request.data,partial=True)
 

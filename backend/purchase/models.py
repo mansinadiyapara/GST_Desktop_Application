@@ -1,11 +1,11 @@
-
 from django.db import models
+from company.scoping import CompanyModel
 
 
-class Purchase(models.Model):
+class Purchase(CompanyModel):
 
     # Invoice details
-    inward_no = models.CharField(max_length=50, unique=True)
+    inward_no = models.CharField(max_length=50)
     invoice_no = models.CharField(max_length=100)
     date = models.DateField()
 
@@ -53,6 +53,10 @@ class Purchase(models.Model):
 
     class Meta:
         ordering = ["-date", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["company", "inward_no"],
+                                    name="uniq_company_purchase_inward_no"),
+        ]
 
     def __str__(self):
         return f"{self.inward_no} - {self.party_name}"
@@ -98,16 +102,8 @@ class PurchaseItem(models.Model):
         return self.name
 
 
-# =====================================================
-#  ADD THIS TO THE BOTTOM OF  purchase/models.py
-#  (keep your existing Purchase / PurchaseItem models above it)
-# =====================================================
-
-from django.db import models
-
-
-class PurchaseReturn(models.Model):
-    debit_note_no = models.CharField(max_length=50, unique=True)
+class PurchaseReturn(CompanyModel):
+    debit_note_no = models.CharField(max_length=50)
     return_date = models.DateField()
 
     # the purchase this return is against (text, so it also works for manual returns)
@@ -140,6 +136,10 @@ class PurchaseReturn(models.Model):
 
     class Meta:
         ordering = ["-return_date", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["company", "debit_note_no"],
+                                    name="uniq_company_purchasereturn_debit_note_no"),
+        ]
 
     def __str__(self):
         return self.debit_note_no

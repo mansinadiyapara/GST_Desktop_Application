@@ -30,7 +30,6 @@ const COMPANY_STATE = "Gujarat";
 const saleLedgers = [
     "Local Sales",
     "Interstate Sales",
-    "Export Sales"
 ];
 
 // All Indian states and union territories
@@ -113,6 +112,9 @@ const formatCurrency = (amount) =>
 
 const round2 = (value) => Number(Number(value || 0).toFixed(2));
 const round3 = (value) => Number(Number(value || 0).toFixed(3));
+
+// show a return amount with a minus sign (display only; zero stays 0.00)
+const minus = (value) => money(0 - round2(value));
 
 const asList = (data) => (Array.isArray(data) ? data : data?.results || []);
 
@@ -694,11 +696,11 @@ function ReturnEntry({
         if (!stateOfSupply || totals.tax <= 0) return "";
 
         if (stateOfSupply !== COMPANY_STATE) {
-            return `Includes ₹${money(totals.tax)} IGST`;
+            return `Includes -₹${money(totals.tax)} IGST`;
         }
 
         const half = totals.tax / 2;
-        return `Includes ₹${money(half)} CGST + ₹${money(half)} SGST`;
+        return `Includes -₹${money(half)} CGST + -₹${money(half)} SGST`;
 
     }, [stateOfSupply, totals.tax]);
 
@@ -1241,12 +1243,12 @@ function ReturnEntry({
 
 
                                         <td className="sre-col-taxamt sre-muted">
-                                            {money(taxAmt)}
+                                            {minus(taxAmt)}
                                         </td>
 
 
                                         <td className="sre-col-amount sre-amount">
-                                            {row.itemId ? money(amount) : money(0)}
+                                            {row.itemId ? minus(amount) : money(0)}
                                         </td>
                                         {settings.show_remark && <td><input type="text" value={row.remark || ""} disabled={readOnly} placeholder="Item remark" onChange={(e) => updateRow(row.key, { remark: e.target.value })} /></td>}
 
@@ -1295,7 +1297,7 @@ function ReturnEntry({
 
                             <div className="sre-total-right">
                                 <span>Total Taxable:</span>
-                                <strong>{money(totals.taxable)}</strong>
+                                <strong>{minus(totals.taxable)}</strong>
                             </div>
 
                         </div>
@@ -1305,7 +1307,7 @@ function ReturnEntry({
 
                             <div className="sre-total-right">
                                 <span>Total Tax:</span>
-                                <strong>{money(totals.tax)}</strong>
+                                <strong>{minus(totals.tax)}</strong>
                             </div>
 
                         </div>
@@ -1329,7 +1331,7 @@ function ReturnEntry({
                                 type="text"
                                 readOnly
                                 className="sre-roundoff"
-                                value={money(autoRound ? totals.roundOff : 0)}
+                                value={minus(autoRound ? totals.roundOff : 0)}
                             />
 
                         </div>
@@ -1339,7 +1341,7 @@ function ReturnEntry({
 
                             <span>Credit Amount:</span>
 
-                            <strong>₹ {money(totals.net)}</strong>
+                            <strong>-₹ {money(totals.net)}</strong>
 
                         </div>
 
@@ -1890,7 +1892,7 @@ export default function SaleReturn() {
                                 </td>
 
                                 <td className="srm-amount-col srm-return-amount">
-                                    {formatCurrency(item.totals.net)}
+                                    {formatCurrency(0 - item.totals.net)}
                                 </td>
 
                                 <td className="srm-muted">{item.origInvoiceNo || item.origInwardNo}</td>

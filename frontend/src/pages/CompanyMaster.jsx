@@ -6,6 +6,7 @@ import {
     ArrowLeft, X, Check, Building2
 } from "lucide-react";
 
+import { useCompany } from "../context/CompanyContext";
 import "../css/CompanyMaster.css";
 
 
@@ -29,6 +30,8 @@ const emptyCompany = {
 };
 
 function CompanyMaster() {
+
+    const { openedCompany, setOpenedCompany } = useCompany();
 
     const [companies, setCompanies] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -251,10 +254,18 @@ function CompanyMaster() {
             if (editingId !== null) {
 
                 // Update existing company
-                await api.put(
+                const response = await api.put(
                     `companies/${editingId}/`,
                     formData
                 );
+
+                // Keep the header name up to date
+                if (openedCompany?.id === editingId) {
+                    setOpenedCompany({
+                        id: editingId,
+                        companyName: response.data.companyName
+                    });
+                }
 
                 alert("Company updated successfully!");
 
@@ -314,6 +325,11 @@ function CompanyMaster() {
 
             await api.delete(`companies/${company.id}/`);
 
+            // A deleted company cannot stay opened
+            if (openedCompany?.id === company.id) {
+                setOpenedCompany(null);
+            }
+
             alert("Company moved to Deleted Companies.");
 
             await fetchCompanies();
@@ -364,6 +380,14 @@ function CompanyMaster() {
             console.error("Error permanently deleting company:", error);
             alert("Unable to permanently delete company.");
         }
+    };
+
+    // Open company (shown in the header)
+    const openCompany = (company) => {
+        setOpenedCompany({
+            id: company.id,
+            companyName: company.companyName
+        });
     };
 
     const backToList = () => {
@@ -882,10 +906,18 @@ function CompanyMaster() {
                                         <button className="restore-btn" onClick={() => onRestore(company)}>
                                             <Check size={14}/> Restore
                                         </button>
-                                    ) : (
+                                    ) : openedCompany?.id === company.id ? (
                                         <span className="opened-label">
                                             <Check size={14}/> Opened
                                         </span>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            className="open-btn"
+                                            onClick={() => openCompany(company)}
+                                        >
+                                            Open
+                                        </button>
                                     )}
                                 </td>
 
@@ -953,20 +985,20 @@ function CompanyMaster() {
 
                 </div>
 
-                <SearchInput search={search} setSearch={setSearch}/>
+                {SearchInput({ search, setSearch })}
 
             </div>
 
             {loading ? (
                 <p>Loading companies...</p>
             ) : (
-                <CompanyTable
-                    companies={filteredCompanies}
-                    deleted={false}
-                    onView={openView}
-                    onEdit={openEdit}
-                    onDelete={deleteCompany}
-                />
+                CompanyTable({
+                    companies: filteredCompanies,
+                    deleted: false,
+                    onView: openView,
+                    onEdit: openEdit,
+                    onDelete: deleteCompany
+                })
             )}
 
             <div className="record-footer">

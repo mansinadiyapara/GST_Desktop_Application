@@ -1,8 +1,8 @@
 from django.db import models
+from company.scoping import CompanyModel
 
-# Create your models here.
 
-class PurchaseEntrySettings(models.Model):
+class PurchaseEntrySettings(CompanyModel):
     show_sku = models.BooleanField(default=False)
     show_batch = models.BooleanField(default=False)
     show_expiry = models.BooleanField(default=False)
@@ -16,27 +16,26 @@ class PurchaseEntrySettings(models.Model):
 
     inward_prefix = models.CharField(max_length=20, default="P-")
     inward_start_sequence = models.PositiveIntegerField(default=1001)
-
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return "Purchase Entry Settings"
 
 
-class PurchaseReturnSettings(models.Model):
+class PurchaseReturnSettings(CompanyModel):
     show_sku = models.BooleanField(default=False)
     show_batch = models.BooleanField(default=False)
     show_expiry = models.BooleanField(default=False)
     show_remark = models.BooleanField(default=False)
 
     debit_note_prefix = models.CharField(max_length=20, default="DN-")
-
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return "Purchase Return Settings"
 
-class SalesEntrySettings(models.Model):
+
+class SalesEntrySettings(CompanyModel):
     show_sku = models.BooleanField(default=False)
     show_batch = models.BooleanField(default=False)
     show_expiry = models.BooleanField(default=False)
@@ -56,7 +55,7 @@ class SalesEntrySettings(models.Model):
         return "Sales Entry Settings"
 
 
-class SalesReturnSettings(models.Model):
+class SalesReturnSettings(CompanyModel):
     show_sku = models.BooleanField(default=False)
     show_batch = models.BooleanField(default=False)
     show_expiry = models.BooleanField(default=False)
@@ -70,7 +69,7 @@ class SalesReturnSettings(models.Model):
         return "Sales Return Settings"
 
 
-class ReceiptVoucherSettings(models.Model):
+class ReceiptVoucherSettings(CompanyModel):
     receipt_prefix = models.CharField(max_length=20, default="RCT-")
     receipt_start_sequence = models.PositiveIntegerField(default=26001)
     updated_at = models.DateTimeField(auto_now=True)
@@ -79,7 +78,7 @@ class ReceiptVoucherSettings(models.Model):
         return "Receipt Voucher Settings"
 
 
-class PaymentVoucherSettings(models.Model):
+class PaymentVoucherSettings(CompanyModel):
     payment_prefix = models.CharField(max_length=20, default="PMT-")
     payment_start_sequence = models.PositiveIntegerField(default=27001)
     updated_at = models.DateTimeField(auto_now=True)

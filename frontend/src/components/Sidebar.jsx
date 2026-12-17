@@ -28,13 +28,6 @@ function Sidebar({ onOpenPage, activePage }) {
 
     const menuItems = [
         {
-            name: "Company",
-            icon: Building2,
-            children: [
-                "Company Master"
-            ]
-        },
-        {
             name: "Inventory",
             icon: Package,
             children: [

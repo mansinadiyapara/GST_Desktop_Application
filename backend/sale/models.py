@@ -1,15 +1,14 @@
-# sale/models.py   (replace the whole file)
-
 from django.db import models
+from company.scoping import CompanyModel
 
 
 # =====================================================
 #  SALES (invoices)
 # =====================================================
 
-class Sale(models.Model):
-    invoice_ref = models.CharField(max_length=50, unique=True)      # e.g. S-1001
-    invoice_no = models.CharField(max_length=50, unique=True)       # e.g. SAL-10001
+class Sale(CompanyModel):
+    invoice_ref = models.CharField(max_length=50)      # e.g. S-1001
+    invoice_no = models.CharField(max_length=50)       # e.g. SAL-10001
     invoice_date = models.DateField()
 
     customer_name = models.CharField(max_length=200)
@@ -38,6 +37,12 @@ class Sale(models.Model):
 
     class Meta:
         ordering = ["-invoice_date", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["company", "invoice_ref"],
+                                    name="uniq_company_sale_invoice_ref"),
+            models.UniqueConstraint(fields=["company", "invoice_no"],
+                                    name="uniq_company_sale_invoice_no"),
+        ]
 
     def __str__(self):
         return self.invoice_no
@@ -63,8 +68,8 @@ class SaleItem(models.Model):
 #  SALES RETURNS (credit notes)
 # =====================================================
 
-class SalesReturn(models.Model):
-    credit_note_no = models.CharField(max_length=50, unique=True)
+class SalesReturn(CompanyModel):
+    credit_note_no = models.CharField(max_length=50)
     return_date = models.DateField()
 
     # the sale this return is against (text, so manual returns also work)
@@ -96,6 +101,10 @@ class SalesReturn(models.Model):
 
     class Meta:
         ordering = ["-return_date", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["company", "credit_note_no"],
+                                    name="uniq_company_salesreturn_credit_note_no"),
+        ]
 
     def __str__(self):
         return self.credit_note_no

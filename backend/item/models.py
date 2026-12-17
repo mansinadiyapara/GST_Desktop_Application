@@ -1,6 +1,8 @@
 from django.db import models
+from company.scoping import CompanyModel
 
-class ItemGroup(models.Model):
+
+class ItemGroup(CompanyModel):
     group_name = models.CharField(max_length=100)
     parent = models.ForeignKey("self", null=True, blank=True,
                                on_delete=models.SET_NULL, related_name="children")
@@ -10,7 +12,7 @@ class ItemGroup(models.Model):
     is_deleted = models.BooleanField(default=False)
 
 
-class Item(models.Model):
+class Item(CompanyModel):
     name = models.CharField(max_length=200)
     short_name = models.CharField(max_length=100, blank=True)
     sku = models.CharField(max_length=100, blank=True)

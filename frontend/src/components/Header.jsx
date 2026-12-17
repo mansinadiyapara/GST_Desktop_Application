@@ -2,21 +2,33 @@ import { useState, useEffect, useRef } from "react";
 import {
     Building2,
     ChevronDown,
+    ChevronUp,
     Phone,
     CircleHelp,
     LogOut
 } from "lucide-react";
 
-function Header({ user, onLogout }) {
+import { useCompany } from "../context/CompanyContext";
+import "../css/Header.css";
+
+function Header({ user, onLogout, onOpenCompanyMaster }) {
+
+    const { openedCompany } = useCompany();
 
     const [menuOpen, setMenuOpen] = useState(false);
-    const profileRef = useRef(null);
+    const [companyOpen, setCompanyOpen] = useState(false);
 
-    // Close the menu when clicking outside it
+    const profileRef = useRef(null);
+    const companyRef = useRef(null);
+
+    // Close the menus when clicking outside them
     useEffect(() => {
         const handleClickOutside = (e) => {
             if (profileRef.current && !profileRef.current.contains(e.target)) {
                 setMenuOpen(false);
+            }
+            if (companyRef.current && !companyRef.current.contains(e.target)) {
+                setCompanyOpen(false);
             }
         };
         document.addEventListener("mousedown", handleClickOutside);
@@ -38,14 +50,38 @@ function Header({ user, onLogout }) {
         <header className="header">
 
             {/* Company Selection */}
-            <div className="company-select">
-                <Building2 size={16} />
+            <div className="company-wrap" ref={companyRef}>
 
-                <span>My Company</span>
+                <button
+                    type="button"
+                    className="company-select"
+                    onClick={() => setCompanyOpen((open) => !open)}
+                >
+                    <Building2 size={16} />
 
-                <span className="online-dot"></span>
+                    <span>{openedCompany?.companyName || "My Company"}</span>
 
-                <ChevronDown size={14} />
+                    {openedCompany && <span className="online-dot"></span>}
+
+                    {companyOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+
+                {companyOpen && (
+                    <div className="company-menu">
+                        <button
+                            type="button"
+                            className="company-menu-item"
+                            onClick={() => {
+                                setCompanyOpen(false);
+                                onOpenCompanyMaster?.();
+                            }}
+                        >
+                            <Building2 size={16} />
+                            <span>Open Company Master</span>
+                        </button>
+                    </div>
+                )}
+
             </div>
 
             {/* Customer Support */}
