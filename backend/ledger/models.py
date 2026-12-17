@@ -1,6 +1,8 @@
 from django.db import models
+from company.scoping import CompanyModel
 
-class LedgerGroup(models.Model):
+
+class LedgerGroup(CompanyModel):
     name = models.CharField(max_length=100)
     parent = models.ForeignKey("self", null=True, blank=True,
                                on_delete=models.PROTECT, related_name="children")
@@ -10,7 +12,8 @@ class LedgerGroup(models.Model):
     def __str__(self):
         return self.name
 
-class Ledger(models.Model):
+
+class Ledger(CompanyModel):
     group = models.ForeignKey(LedgerGroup, on_delete=models.PROTECT, related_name="ledgers")
     short_code = models.CharField(max_length=50, blank=True)
     name = models.CharField(max_length=200)

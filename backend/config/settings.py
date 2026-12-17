@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 from pathlib import Path
+from corsheaders.defaults import default_headers
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -46,6 +47,9 @@ INSTALLED_APPS = [
     'purchase',
     'sale',
     'Setting',
+    "Payment",
+    "Receipt",
+    "Expense",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -59,7 +63,10 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'company.scoping.CompanyMiddleware',
 ]
+
+CORS_ALLOW_HEADERS = [*default_headers, "x-company-id"]
 
 ROOT_URLCONF = 'config.urls'
 

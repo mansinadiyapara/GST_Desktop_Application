@@ -1,0 +1,123 @@
+.header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    height: 56px;
+    padding: 0 16px;
+    background: #fff;
+    border-bottom: 1px solid #e5e7eb;
+    box-sizing: border-box;
+}
+
+.company-wrap,
+.profile-wrap {
+    position: relative;
+}
+
+.company-select {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 6px;
+    color: #1d4ed8;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.online-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #22c55e;
+}
+
+.company-menu,
+.profile-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    z-index: 1000;
+}
+
+.company-menu {
+    left: 0;
+    min-width: 240px;
+    padding: 4px 0;
+}
+
+.profile-menu {
+    right: 0;
+    min-width: 200px;
+}
+
+.company-menu-item,
+.profile-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 11px 18px;
+    border: none;
+    background: none;
+    color: #374151;
+    font: inherit;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.company-menu-item:hover,
+.profile-menu-item:hover {
+    background: #f3f4f6;
+}
+
+.support,
+.header-right,
+.help,
+.profile {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #374151;
+    font-size: 14px;
+}
+
+.header-right {
+    gap: 20px;
+}
+
+.help,
+.profile {
+    cursor: pointer;
+}
+
+.profile-icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #2563eb;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.profile-menu-info {
+    display: flex;
+    flex-direction: column;
+    padding: 12px 18px;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+.profile-menu-info small {
+    color: #6b7280;
+}

@@ -1,5 +1,5 @@
 from django.db import models
-
+from django.conf import settings
 
 class Company(models.Model):
 
@@ -9,7 +9,6 @@ class Company(models.Model):
         ('Unregistered', 'Unregistered'),
         ('SEZ', 'SEZ'),
     ]
-
     company_name = models.CharField(max_length=255)
     address = models.TextField(blank=True)
     pincode = models.CharField(max_length=10, blank=True)

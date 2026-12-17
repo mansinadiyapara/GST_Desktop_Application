@@ -724,7 +724,7 @@ export default function SaleMaster() {
           </label>
           <label>Sales Ledger *
             <select value={form.salesLedger} disabled={readOnly} onChange={(e) => updateForm("salesLedger", e.target.value)}>
-              <option>Local Sales</option><option>Interstate Sales</option><option>Export Sales</option>
+              <option>Local Sales</option><option>Interstate Sales</option>
             </select>
           </label>
           <label>Place of Supply *
