@@ -22,6 +22,7 @@ const ledgerGroups = [
     "Loans"
 ];
 
+<<<<<<< Updated upstream
 // Initial demo ledger
 const initialLedgers = [
     {
@@ -34,6 +35,43 @@ const initialLedgers = [
         status: "Active"
     }
 ];
+=======
+// Django data -> format used in this component
+
+const fromApi = (l) => ({
+    id: l.id,
+    group: l.group_name,
+    shortCode: l.short_code,
+    name: l.name,
+
+    // Opening Balance
+    openingBalance: Number(l.opening_balance || 0),
+    balanceType: l.balance_type || "Dr",
+
+    // Closing Balance
+    closingBalance: Number(
+        l.closing_balance ?? l.opening_balance ?? 0
+    ),
+    closingBalanceType:
+        l.closing_balance_type || l.balance_type || "Dr",
+
+    // Transactions
+    totalDebit: Number(l.total_debit || 0),
+    totalCredit: Number(l.total_credit || 0),
+
+    status: l.status,
+    deleted: l.is_deleted
+});
+
+
+// helper to send JSON to Django
+const sendJson = (url, body = {}) =>
+    fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    });
+>>>>>>> Stashed changes
 
 const emptyForm = {
     group: "",
@@ -110,7 +148,7 @@ const IconClose = () => (
 const sortableColumns = {
     name: (l) => l.name,
     group: (l) => l.group,
-    openingBalance: (l) => l.openingBalance,
+    openingBalance: (l) => l.closingBalance,
     status: (l) => l.status
 };
 
@@ -135,6 +173,156 @@ export default function LedgerMaster() {
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
 
+<<<<<<< Updated upstream
+=======
+    // Dropdown options for Under Group
+    const ledgerGroups = groupList.map((g) => g.name);
+
+
+    /* ---------- LOAD DATA FROM DJANGO ---------- */
+
+   
+
+        const loadLedgers = async () => {
+            try {
+                const res = await fetch(`${API}ledgers/`);
+
+                if (!res.ok) {
+                    throw new Error("Cannot load ledgers");
+                }
+
+                const rawData = await res.json();
+
+                const data = await Promise.all(
+                    rawData.map(async (ledger) => {
+
+                        if (ledger.is_deleted) {
+                            return fromApi(ledger);
+                        }
+
+                        try {
+                            // Payment Ledger API
+                            const paymentRes = await fetch(
+                                `http://127.0.0.1:8000/payment/ledger/${ledger.id}/`
+                            );
+
+                            // Receipt Ledger API
+                            const receiptRes = await fetch(
+                                `http://127.0.0.1:8000/receipt/ledger/${ledger.id}/`
+                            );
+
+                            if (!paymentRes.ok || !receiptRes.ok) {
+                                throw new Error("Ledger API failed");
+                            }
+
+                            const payment = await paymentRes.json();
+                            const receipt = await receiptRes.json();
+
+                            if (!payment.success || !receipt.success) {
+                                throw new Error("Invalid ledger response");
+                            }
+
+                            // Payment totals
+                            const paymentDebit = Number(
+                                payment.totalDebit || 0
+                            );
+
+                            const paymentCredit = Number(
+                                payment.totalCredit || 0
+                            );
+
+                            // Receipt totals
+                            const receiptDebit = Number(
+                                receipt.totalDebit || 0
+                            );
+
+                            const receiptCredit = Number(
+                                receipt.totalCredit || 0
+                            );
+
+                            // Combine Payment + Receipt
+                            const totalDebit =
+                                paymentDebit + receiptDebit;
+
+                            const totalCredit =
+                                paymentCredit + receiptCredit;
+
+                            // Opening balance with Dr / Cr sign
+                            const openingAmount = Number(
+                                ledger.opening_balance || 0
+                            );
+
+                            const openingSigned =
+                                ledger.balance_type === "Cr"
+                                    ? -openingAmount
+                                    : openingAmount;
+
+                            // Calculate final balance
+                            const closingSigned =
+                                openingSigned + totalDebit - totalCredit;
+
+                            const closingBalance =
+                                Math.abs(closingSigned);
+
+                            const closingBalanceType =
+                                closingSigned > 0
+                                    ? "Dr"
+                                    : closingSigned < 0
+                                    ? "Cr"
+                                    : "";
+
+                            return fromApi({
+                                ...ledger,
+
+                                closing_balance: closingBalance,
+                                closing_balance_type: closingBalanceType,
+
+                                total_debit: totalDebit,
+                                total_credit: totalCredit
+                            });
+
+                        } catch (error) {
+                            console.error(
+                                "Ledger calculation error:",
+                                ledger.id,
+                                error
+                            );
+
+                            return fromApi(ledger);
+                        }
+                    })
+                );
+
+                setLedgers(data.filter((l) => !l.deleted));
+                setDeletedLedgers(data.filter((l) => l.deleted));
+
+            } catch (error) {
+                console.error(error);
+                setError("Cannot connect to server.");
+            }
+        };
+
+
+        const loadGroups = async () => {
+        try {
+            const res = await fetch(`${API}ledger-groups/`);
+            const data = await res.json();
+            setGroupList(
+                data
+                    .filter((g) => !g.is_deleted)
+                    .map((g) => ({ id: g.id, name: g.name }))
+            );
+        } catch {
+            setError("Cannot load ledger groups.");
+        }
+    };
+
+    useEffect(() => {
+        loadLedgers();
+        loadGroups();
+    }, []);
+
+>>>>>>> Stashed changes
 
     // Filter + sort ledgers
     const visibleLedgers = useMemo(() => {
@@ -407,13 +595,11 @@ export default function LedgerMaster() {
 
     };
 
-
-    // Opening balance with Dr/Cr
-    const getOpeningBalance = (ledger) => {
-
-        return `${formatCurrency(ledger.openingBalance)} ${ledger.balanceType}`;
-
+    // Show balance with Dr / Cr type
+    const formatBalance = (amount, type) => {
+        return `${formatCurrency(amount)} ${type || ""}`;
     };
+
 
 
     // Header cell with filter + sort icons (like Item Groups)
@@ -544,7 +730,7 @@ export default function LedgerMaster() {
 
                                 {renderSortableTh("Under Group", "group")}
 
-                                {renderSortableTh("Opening Bal.", "openingBalance", "lm-balance-col")}
+                                {renderSortableTh("Closing Bal.", "openingBalance", "lm-balance-col")}
 
                                 {renderSortableTh("Status", "status")}
 
@@ -587,7 +773,10 @@ export default function LedgerMaster() {
 
 
                                     <td className="lm-balance-cell">
-                                        {getOpeningBalance(ledger)}
+                                        {formatBalance(
+                                            ledger.closingBalance,
+                                            ledger.closingBalanceType
+                                        )}
                                     </td>
 
 
@@ -926,8 +1115,9 @@ export default function LedgerMaster() {
 
             {/* VIEW LEDGER MODAL */}
 
-            {viewingLedger && (
+            {/* VIEW LEDGER MODAL */}
 
+            {viewingLedger && (
                 <div
                     className="lm-modal-backdrop"
                     onClick={() => setViewingLedger(null)}
@@ -937,6 +1127,8 @@ export default function LedgerMaster() {
                         className="lm-view-modal"
                         onClick={(e) => e.stopPropagation()}
                     >
+
+                        {/* MODAL HEADER */}
 
                         <div className="lm-panel-header">
 
@@ -952,49 +1144,110 @@ export default function LedgerMaster() {
                         </div>
 
 
+                        {/* LEDGER DETAILS */}
+
                         <div className="lm-detail-list">
+
+                            {/* Ledger Name */}
 
                             <div>
                                 <span>Ledger Name</span>
-                                <strong>{viewingLedger.name}</strong>
+                                <strong>
+                                    {viewingLedger.name}
+                                </strong>
                             </div>
+
+
+                            {/* Under Group */}
 
                             <div>
                                 <span>Under Group</span>
-                                <strong>{viewingLedger.group}</strong>
+                                <strong>
+                                    {viewingLedger.group}
+                                </strong>
                             </div>
+
+
+                            {/* Short Code */}
 
                             <div>
                                 <span>Short Code</span>
-                                <strong>{viewingLedger.shortCode || "—"}</strong>
+                                <strong>
+                                    {viewingLedger.shortCode || "—"}
+                                </strong>
                             </div>
+
+
+                            {/* OPENING BALANCE */}
 
                             <div>
                                 <span>Opening Balance</span>
-                                <strong>{formatCurrency(viewingLedger.openingBalance)}</strong>
+
+                                <strong>
+                                    {formatBalance(
+                                        viewingLedger.openingBalance,
+                                        viewingLedger.balanceType
+                                    )}
+                                </strong>
                             </div>
 
-                            <div>
-                                <span>Balance Type</span>
-                                <strong>{viewingLedger.balanceType}</strong>
-                            </div>
+
+                            {/* TOTAL DEBIT */}
 
                             <div>
-                                <span>Opening Balance with Type</span>
-                                <strong>{getOpeningBalance(viewingLedger)}</strong>
+                                <span>Total Debit</span>
+
+                                <strong>
+                                    {formatCurrency(
+                                        viewingLedger.totalDebit
+                                    )}
+                                </strong>
                             </div>
+
+
+                            {/* TOTAL CREDIT */}
+
+                            <div>
+                                <span>Total Credit</span>
+
+                                <strong>
+                                    {formatCurrency(
+                                        viewingLedger.totalCredit
+                                    )}
+                                </strong>
+                            </div>
+
+
+                            {/* CLOSING BALANCE */}
+
+                            <div>
+                                <span>Closing Balance</span>
+
+                                <strong>
+                                    {formatBalance(
+                                        viewingLedger.closingBalance,
+                                        viewingLedger.closingBalanceType
+                                    )}
+                                </strong>
+                            </div>
+
+
+                            {/* STATUS */}
 
                             <div>
                                 <span>Status</span>
 
-                                <span className={`lm-status ${viewingLedger.status.toLowerCase()}`}>
+                                <span
+                                    className={`lm-status ${viewingLedger.status.toLowerCase()}`}
+                                >
                                     {viewingLedger.status.toUpperCase()}
                                 </span>
-
                             </div>
 
                         </div>
 
+
+                        {/* DONE BUTTON */}
 
                         <button
                             className="lm-btn lm-btn-primary lm-modal-done"
@@ -1006,7 +1259,6 @@ export default function LedgerMaster() {
                     </section>
 
                 </div>
-
             )}
 
         </main>

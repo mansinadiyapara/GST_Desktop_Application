@@ -10,34 +10,44 @@ import "../css/Receipt.css";
    - Alt+A = Auto-Allocate, F2 = Save
    ===================================================== */
 
-// Demo data - replace with your API calls later
-const ledgers = [
-    { id: 1, name: "Patel Traders" },
-    { id: 2, name: "Shree Computers" },
-    { id: 3, name: "Global Traders" },
-    { id: 4, name: "Sharma Electronics" }
-];
+const API = "http://127.0.0.1:8000/receipt";
 
-const bankLedgers = ["Cash in Hand", "HDFC Bank", "SBI Bank", "ICICI Bank"];
+const request = async (url, options = {}) => {
+    try {
+        const res = await fetch(`${API}${url}`, {
+            headers: {
+                "Content-Type": "application/json",
+            },
+            ...options,
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+            console.error("API Error:", url, data);
+            throw new Error(data.message || `HTTP Error ${res.status}`);
+        }
+
+        if (data.success === false) {
+            throw new Error(data.message || "Request failed");
+        }
+
+        return data;
+
+    } catch (error) {
+        console.error("Receipt API Error:", error);
+        throw error;
+    }
+};
 
 const receiptModes = ["Bank Transfer", "Cash", "Cheque", "UPI", "Card"];
 
-const receiptAgainst = ["Sales Invoices", "Advance Receipt"];
+const againstOptions = ["Sales Invoices", "Advance Receipt", "Debit Notes" ];
 
-// Sales invoices that can be received (replace with your Sales API data)
-const demoInvoices = [
-    {
-        id: 1,
-        date: "2026-12-11",
-        invoiceNo: "S-1001",
-        partyId: 4,
-        partyName: "Sharma Electronics",
-        remark: "",
-        total: 52500
-    }
-];
-
-const todayISO = () => new Date().toISOString().slice(0, 10);
+const todayISO = () => {
+    const d = new Date();
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
 
 const newMode = () => ({
     key: Date.now() + Math.random(),
@@ -45,7 +55,8 @@ const newMode = () => ({
     amount: "",
     ref: "",
     date: todayISO(),
-    bank: ""
+    bank: "",
+    ledgerId: ""
 });
 
 const num = (value) => Number(value || 0);
@@ -143,6 +154,8 @@ function ReceiptEntry({
     data = null,
     voucherNo = "RCT-26001",
     invoices,           // [{...invoice, pending}]  pending already excludes other vouchers
+    ledgers,
+    bankLedgers,
     onSave,
     onCancel
 }) {
@@ -158,7 +171,7 @@ function ReceiptEntry({
 
     const [against, setAgainst] = useState(data?.against ?? "Sales Invoices");
     const [partyId, setPartyId] = useState(data?.partyId ? String(data.partyId) : "");
-    const [bankLedger, setBankLedger] = useState(data?.bankLedger ?? "");
+    const [bankLedger, setBankLedger] = useState(data?.bankLedgerId ? String(data.bankLedgerId) : "");
     const [date, setDate] = useState(data?.date ?? todayISO());
     const [remark, setRemark] = useState(data?.remark ?? "");
 
@@ -186,10 +199,10 @@ function ReceiptEntry({
     // invoices shown in knock-off table
     const showInvoices = useMemo(() => {
 
-        if (against !== "Sales Invoices" || !partyId) return [];
+        if (against !== "Sales Invoices") return [];
 
         return invoices.filter(
-            (inv) => inv.pending > 0 && String(inv.partyId) === partyId
+            (inv) => inv.pending > 0 && (!partyId || String(inv.partyId) === partyId)
         );
 
     }, [invoices, against, partyId]);
@@ -211,13 +224,18 @@ function ReceiptEntry({
 
         if (readOnly) return;
 
+        if (!partyId) {
+            setError("Please select Customer / Ledger first.");
+            return;
+        }
+
         let left = totalReceived;
         const next = {};
 
         [...showInvoices]
             .sort((a, b) => a.date.localeCompare(b.date))
             .forEach((inv) => {
-                const amount = Math.min(left, inv.pending);
+                const amount = Math.round(Math.min(left, inv.pending) * 100) / 100;
                 if (amount > 0) {
                     next[inv.id] = String(amount);
                     left -= amount;
@@ -259,9 +277,11 @@ function ReceiptEntry({
 
 
     // Save (insert / update)
-    const handleSave = () => {
+    const [saving, setSaving] = useState(false);
 
-        if (readOnly) return;
+    const handleSave = async () => {
+
+        if (readOnly || saving) return;
 
         if (!partyId) {
             setError("Please select Customer / Ledger.");
@@ -307,7 +327,7 @@ function ReceiptEntry({
             against,
             partyId: Number(partyId),
             partyName: party?.name ?? "",
-            bankLedger,
+            bankLedgerId: Number(bankLedger),
             date,
             remark,
             modes: modes.filter((m) => num(m.amount) > 0),
@@ -323,18 +343,11 @@ function ReceiptEntry({
             unallocated
         };
 
-        if (onSave) {
-
-            const message = onSave(payload);
-            if (message) setError(message);
-
-        } else {
-
-            // TODO: send payload to your Receipt API
-            console.log("Receipt:", payload);
-            alert("Receipt saved successfully.");
-            resetForm();
-
+        setSaving(true);
+        const message = await onSave(payload);
+        if (message) {
+            setError(message);
+            setSaving(false);
         }
 
     };
@@ -439,13 +452,12 @@ function ReceiptEntry({
 
                         <select
                             value={against}
-                            onChange={(e) => {
-                                setAgainst(e.target.value);
-                                setSettle({});
-                            }}
+                            onChange={(e) => setAgainst(e.target.value)}
                         >
-                            {receiptAgainst.map((name) => (
-                                <option key={name} value={name}>{name}</option>
+                            {againstOptions.map((item) => (
+                                <option key={item} value={item}>
+                                    {item}
+                                </option>
                             ))}
                         </select>
 
@@ -483,8 +495,8 @@ function ReceiptEntry({
                         >
                             <option value="">Select Bank/Cash...</option>
 
-                            {bankLedgers.map((name) => (
-                                <option key={name} value={name}>{name}</option>
+                            {bankLedgers.map((l) => (
+                                <option key={l.id} value={l.id}>{l.name}</option>
                             ))}
                         </select>
 
@@ -647,6 +659,7 @@ function ReceiptEntry({
                                 <tr>
                                     <th className="rc-col-no">#</th>
                                     <th>Receipt Mode</th>
+                                    <th>Dr Ledger</th>
                                     <th className="rc-right rc-amount-th">Amount</th>
                                     <th>Inst / Ref No.</th>
                                     <th>Inst Date</th>
@@ -673,6 +686,21 @@ function ReceiptEntry({
                                             >
                                                 {receiptModes.map((name) => (
                                                     <option key={name} value={name}>{name}</option>
+                                                ))}
+                                            </select>
+
+                                        </td>
+
+                                        <td>
+
+                                            <select
+                                                className="rc-cell"
+                                                value={m.ledgerId}
+                                                onChange={(e) => updateMode(m.key, { ledgerId: e.target.value })}
+                                            >
+                                                <option value="">Same as above</option>
+                                                {bankLedgers.map((l) => (
+                                                    <option key={l.id} value={l.id}>{l.name}</option>
                                                 ))}
                                             </select>
 
@@ -836,7 +864,7 @@ function ReceiptEntry({
                             <button
                                 type="button"
                                 className="rc-btn rc-btn-primary"
-                                disabled={totalReceived <= 0}
+                                disabled={totalReceived <= 0 || saving}
                                 onClick={handleSave}
                             >
                                 {mode === "edit" ? "Update (F2)" : "Save (F2)"}
@@ -871,6 +899,38 @@ export default function Receipt() {
 
     const [receipts, setReceipts] = useState([]);
     const [deletedReceipts, setDeletedReceipts] = useState([]);
+    const [masters, setMasters] = useState({ ledgers: [], bankLedgers: [], invoices: [] });
+
+    const loadData = async () => {
+        try {
+            const [m, active, deleted] = await Promise.all([
+                request("/masters/"),
+                request("/"),
+                request("/?deleted=1"),
+            ]);
+
+            console.log("MASTER DATA:", m);
+            console.log("ACTIVE RECEIPTS:", active);
+            console.log("DELETED RECEIPTS:", deleted);
+
+            setMasters({
+                ledgers: m.ledgers || [],
+                bankLedgers: m.bankLedgers || [],
+                invoices: m.invoices || [],
+            });
+
+            setReceipts(active.receipts || []);
+            setDeletedReceipts(deleted.receipts || []);
+
+        } catch (error) {
+            console.error("Load Data Failed:", error);
+            alert(error.message);
+        }
+    };
+
+    useEffect(() => {
+        loadData().catch((err) => alert(err.message));
+    }, []);
 
     // screen: { name: "list" | "entry", mode, record }
     const [screen, setScreen] = useState({ name: "list", mode: "add", record: null });
@@ -912,7 +972,7 @@ export default function Receipt() {
 
         const paid = paidByInvoice(excludeId);
 
-        return demoInvoices.map((inv) => ({
+        return masters.invoices.map((inv) => ({
             ...inv,
             pending: Math.max(0, inv.total - (paid[inv.id] || 0))
         }));
@@ -933,7 +993,7 @@ export default function Receipt() {
         let overdue = 0;
         let partial = 0;
 
-        demoInvoices.forEach((inv) => {
+        masters.invoices.forEach((inv) => {
             const done = paid[inv.id] || 0;
             const pending = Math.max(0, inv.total - done);
             overdue += pending;
@@ -947,7 +1007,7 @@ export default function Receipt() {
             totalReceived: receipts.reduce((sum, p) => sum + p.totalReceived, 0)
         };
 
-    }, [receipts]);
+    }, [receipts, masters]);
 
 
     const visibleReceipts = useMemo(() => {
@@ -1014,30 +1074,20 @@ export default function Receipt() {
 
 
     // INSERT / UPDATE
-    const handleSave = (payload) => {
+    const handleSave = async (payload) => {
 
-        const editingId = screen.record?.id ?? null;
+        const editing = screen.mode === "edit";
 
-        const duplicate = [...receipts, ...deletedReceipts].some(
-            (item) =>
-                item.id !== editingId &&
-                item.voucherNo.toLowerCase() === payload.voucherNo.toLowerCase()
-        );
-
-        if (duplicate) return "This Voucher No. already exists.";
-
-        if (screen.mode === "edit") {
-
-            setReceipts((cur) =>
-                cur.map((item) => (item.id === editingId ? { ...payload, id: item.id } : item))
-            );
-
-        } else {
-
-            setReceipts((cur) => [...cur, { ...payload, id: Date.now() }]);
-
+        try {
+            await request(editing ? `/${screen.record.id}/` : "/", {
+                method: editing ? "PUT" : "POST",
+                body: JSON.stringify(payload)
+            });
+        } catch (err) {
+            return err.message;
         }
 
+        await loadData().catch((err) => alert(err.message));
         goList();
 
         return undefined;
@@ -1046,28 +1096,25 @@ export default function Receipt() {
 
 
     // DELETE / RESTORE
+    const runAction = async (url, method) => {
+        try {
+            await request(url, { method });
+            await loadData();
+        } catch (err) {
+            alert(err.message);
+        }
+    };
+
     const deleteReceipt = (item) => {
-
         if (!window.confirm(`Move voucher "${item.voucherNo}" to Deleted Receipts?`)) return;
-
-        setReceipts((cur) => cur.filter((p) => p.id !== item.id));
-        setDeletedReceipts((cur) => [...cur, item]);
-
+        runAction(`/${item.id}/`, "DELETE");
     };
 
-    const restoreReceipt = (item) => {
-
-        setDeletedReceipts((cur) => cur.filter((p) => p.id !== item.id));
-        setReceipts((cur) => [...cur, item]);
-
-    };
+    const restoreReceipt = (item) => runAction(`/${item.id}/restore/`, "POST");
 
     const permanentlyDelete = (item) => {
-
         if (!window.confirm(`Permanently delete voucher "${item.voucherNo}"?`)) return;
-
-        setDeletedReceipts((cur) => cur.filter((p) => p.id !== item.id));
-
+        runAction(`/${item.id}/?permanent=1`, "DELETE");
     };
 
     const toggleDeleted = () => {
@@ -1147,6 +1194,8 @@ export default function Receipt() {
                 data={screen.record}
                 voucherNo={getNextNo()}
                 invoices={invoicesWithPending(screen.record?.id ?? null)}
+                ledgers={masters.ledgers}
+                bankLedgers={masters.bankLedgers}
                 onSave={handleSave}
                 onCancel={goList}
             />

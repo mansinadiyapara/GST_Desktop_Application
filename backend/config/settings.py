@@ -44,6 +44,9 @@ INSTALLED_APPS = [
     'ledger',
     'accounts',
     'Setting',
+    "Payment",
+    "Receipt",
+    "Expense",
 ]
 
 MIDDLEWARE = [
