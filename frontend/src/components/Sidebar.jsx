@@ -54,6 +54,7 @@ function Sidebar({ onOpenPage, activePage }) {
                 "Sales Master",
                 "Sales Return",
                 "Payment",
+                "Payment Ledger",
                 "Receipt",
                 "Expense Master"
             ]

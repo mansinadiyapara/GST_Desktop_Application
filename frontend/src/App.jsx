@@ -14,6 +14,7 @@ import PurchaseReturn from "./pages/PurchaseReturn";
 import SaleMaster from "./pages/SaleMaster";
 import SaleReturn from "./pages/SaleReturn";
 import Payment from "./pages/Payment";
+import PaymentLedger from "./pages/PaymentLedger";
 import Receipt from "./pages/Receipt";
 import ExpenseMaster from "./pages/ExpenseMaster";
 import Dashboard from "./pages/Dashboard";
@@ -184,6 +185,8 @@ function App() {
                             <SaleReturn />
                         ) : activeTab === "Payment" ? (
                             <Payment />
+                        ) : activeTab === "Payment Ledger" ? (
+                            <PaymentLedger />
                         ) : activeTab === "Receipt" ? (
                             <Receipt />
                         ) : activeTab === "Expense Master" ? (
