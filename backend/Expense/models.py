@@ -1,10 +1,9 @@
 from django.db import models
 from ledger.models import Ledger
+from company.scoping import CompanyModel
 
-# Create your models here.
 
-
-class Expense(models.Model):
+class Expense(CompanyModel):
     voucher_no = models.CharField(max_length=30, unique=True)
     date = models.DateField()
     paid_to = models.CharField(max_length=200, blank=True)
@@ -21,7 +20,7 @@ class Expense(models.Model):
         ordering = ["-date", "-id"]
 
 
-class ExpenseLine(models.Model):
+class ExpenseLine(CompanyModel):
     expense = models.ForeignKey(Expense, on_delete=models.CASCADE, related_name="lines")
     ledger = models.ForeignKey(Ledger, on_delete=models.PROTECT, related_name="expense_lines")
     description = models.CharField(max_length=255, blank=True)
@@ -30,7 +29,7 @@ class ExpenseLine(models.Model):
     tax = models.DecimalField(max_digits=14, decimal_places=2, default=0)
 
 
-class ExpensePayment(models.Model):
+class ExpensePayment(CompanyModel):
     expense = models.ForeignKey(Expense, on_delete=models.CASCADE, related_name="payments")
     ledger = models.ForeignKey(Ledger, on_delete=models.PROTECT, related_name="expense_payments")
     mode = models.CharField(max_length=30)
@@ -39,7 +38,7 @@ class ExpensePayment(models.Model):
     date = models.DateField()
 
 
-class LedgerEntry(models.Model):
+class LedgerEntry(CompanyModel):
     ledger = models.ForeignKey(Ledger, on_delete=models.PROTECT, related_name="expense_ledger_entries")
     expense = models.ForeignKey(Expense, on_delete=models.CASCADE, related_name="entries")
     date = models.DateField()

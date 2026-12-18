@@ -47,7 +47,7 @@ class CompanyMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        value = request.headers.get("X-Company-ID", "")
+        value = request.headers.get("X-Company-ID", "1")
         token = current_company.set(int(value) if value.isdigit() else None)
         try:
             return self.get_response(request)

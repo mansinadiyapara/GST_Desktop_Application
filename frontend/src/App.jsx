@@ -21,7 +21,7 @@ import Setting from "./pages/Setting";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/login";
 import Signup from "./pages/Signup";
-
+import api from "./api/axios";   // use your actual path
 import {
     loginApi,
     signupApi,
@@ -49,10 +49,16 @@ function App() {
     const isLoggedIn = !!user;
 
     const handleLogin = async (form) => {
-        // loginApi throws an Error on failure; the Login form shows err.message
-        const data = await loginApi(form);   // { access, refresh, user }
-        saveSession(data);
-        setUser(data.user);
+        try {
+            const { data } = await api.post("auth/login/", form);
+            localStorage.setItem("access", data.access);
+            localStorage.setItem("refresh", data.refresh);
+            localStorage.setItem("user", JSON.stringify(data.user));
+
+            setUser(data.user);   // this opens the dashboard
+        } catch (err) {
+            throw new Error(err.response?.data?.message || "Cannot sign in.");
+        }
     };
 
     const handleSignup = async (form) => {
