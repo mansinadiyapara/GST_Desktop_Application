@@ -16,4 +16,5 @@ urlpatterns = [
     path("api/ledgers/trash/<int:id>/", views.trash_ledger),
     path("api/ledgers/restore/<int:id>/", views.restore_ledger),
     path("api/ledgers/delete/<int:id>/", views.delete_ledger),
+    path("api/ledger-statement/<int:ledger_id>/",views.ledger_statement,name="ledger_statement" ),
 ]

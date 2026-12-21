@@ -78,8 +78,10 @@ def masters(request):
     # 2. All Party / Ledger (Cr Side)
     party_rows = [
         {
-            "id": ledger.pk,
-            "name": ledger_name(ledger)
+            "id": ledger.id,
+            "name": ledger.name,
+            "group": ledger.group.name,
+            "balance_type": ledger.balance_type,
         }
         for ledger in parties()
     ]
@@ -121,8 +123,7 @@ def masters(request):
             "outstanding": str(invoice_outstanding(inv)),
         })
 
-    return JsonResponse({"success": True, "paymentAgainst": payment_against, "ledgers": party_rows, "bankLedgers": bank_rows, "allLedgers": ledger_rows, "invoices": invoices })
-
+    return JsonResponse({"success": True, "ledgers": party_rows, "bankLedgers": bank_rows, "allLedgers": ledger_rows, "invoices": invoices })
 
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
