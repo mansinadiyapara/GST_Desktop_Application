@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-
+import api from "./api/axios";
 import SubAdmins from "./pages/SubAdmins";
 import TitleBar from "./components/TitleBar";
 import Header from "./components/Header";
@@ -21,7 +21,7 @@ import ExpenseMaster from "./pages/ExpenseMaster";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/login";
 import Signup from "./pages/Signup";
-import Settings from "./pages/Setting";
+import Setting from "./pages/Setting";
 
 import {
     loginApi,
@@ -59,12 +59,10 @@ function App() {
     }, []);
 
     const handleLogin = async (form) => {
-<<<<<<< Updated upstream
         // loginApi throws an Error on failure; the Login form shows err.message
         const data = await loginApi(form);   // { access, refresh, user }
         saveSession(data);
         setUser(data.user);
-=======
         try {
             const { data } = await api.post("auth/login/", form);
             saveSession(data);
@@ -73,7 +71,6 @@ function App() {
         } catch (err) {
             throw new Error(err.response?.data?.message || "Cannot sign in.");
         }
->>>>>>> Stashed changes
     };
 
     const handleSignup = async (form) => {
@@ -211,15 +208,10 @@ function App() {
                             <Receipt />
                         ) : activeTab === "Expense Master" ? (
                             <ExpenseMaster />
-<<<<<<< Updated upstream
-                        ) : activeTab === "Settings" ? (
-                            <Settings />
-=======
                         ) : activeTab === "Setting" || activeTab === "Settings" ? (
                             <Setting />
                         ) : activeTab === "Sub Admins" ? (
                             <SubAdmins />
->>>>>>> Stashed changes
                         ) : (
                             <div className="module-content">
                                 <h2>{activeTab}</h2>

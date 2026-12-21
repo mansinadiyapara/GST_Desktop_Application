@@ -14,9 +14,6 @@ api.interceptors.request.use((config) => {
     return config;
 });
 
-<<<<<<< Updated upstream
-export default api;
-=======
 api.interceptors.response.use(
     (res) => res,
     (err) => {
@@ -33,4 +30,3 @@ api.interceptors.response.use(
 );
 
 export default api;
->>>>>>> Stashed changes

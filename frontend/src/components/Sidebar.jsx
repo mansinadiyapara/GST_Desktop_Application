@@ -81,10 +81,7 @@ function Sidebar({ onOpenPage, activePage }) {
             icon: Settings,
             children: [
                 "Settings",
-<<<<<<< Updated upstream
-=======
                 "Sub Admins"
->>>>>>> Stashed changes
             ]
         }
     ];
