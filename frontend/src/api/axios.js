@@ -5,9 +5,27 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
+    const token = localStorage.getItem("access");
+    if (token) config.headers.Authorization = `Bearer ${token}`;
+
     const company = JSON.parse(localStorage.getItem("openedCompany") || "null");
     if (company) config.headers["X-Company-ID"] = company.id;
     return config;
 });
+
+api.interceptors.response.use(
+    (res) => res,
+    (err) => {
+        const url = err.config?.url || "";
+        const isAuthCall = url.includes("auth/login") || url.includes("auth/signup");
+        if (err.response?.status === 401 && !isAuthCall) {
+            localStorage.removeItem("access");
+            localStorage.removeItem("refresh");
+            localStorage.removeItem("user");
+            window.location.reload();          // App shows the Login page again
+        }
+        return Promise.reject(err);
+    }
+);
 
 export default api;

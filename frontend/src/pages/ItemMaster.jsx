@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import "../css/ItemMaster.css";
+import { authFetch } from "../api/auth";
+import { canSeeField } from "../api/permissions";
 
 const API = "http://127.0.0.1:8000/api/";
 
@@ -26,11 +28,10 @@ const fromApi = (i) => ({
     deleted: i.is_deleted
 });
 
-// helper to send JSON to Django
+// helper to send JSON to Django (adds login token + company header)
 const sendJson = (url, body = {}) =>
-    fetch(url, {
+    authFetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)
     });
 
@@ -133,14 +134,20 @@ const IconClose = () => (
 const sortableColumns = {
     name: (i) => i.name,
     sku: (i) => i.sku || "",
-    group: (i) => i.group,
-    uom: (i) => i.uom,
-    salesPrice: (i) => i.salesPrice,
-    openingQty: (i) => i.openingQty,
-    status: (i) => i.status
+    group: (i) => i.group || "",
+    uom: (i) => i.uom || "",
+    salesPrice: (i) => i.salesPrice ?? 0,
+    openingQty: (i) => i.openingQty ?? 0,
+    status: (i) => i.status || ""
 };
 
 export default function ItemMaster() {
+
+    // can the logged-in user see this item field?
+    // keys: short_name, sku, group, uom, hsn, gst_rate, sales_price, purchase_price,
+    // sales_tax_inclusive, purchase_tax_inclusive, opening_qty, valuation_rate,
+    // reorder_level, maintain_batch, maintain_expiry, status
+    const show = (field) => canSeeField("item", field);
 
     const [items, setItems] = useState([]);
     const [deletedItems, setDeletedItems] = useState([]);
@@ -165,12 +172,23 @@ export default function ItemMaster() {
     // Dropdown options for Item Group
     const itemGroups = groupList.map((g) => g.groupName);
 
+    // which form sections have anything to show
+    const showPricing =
+        show("hsn") || show("gst_rate") || show("sales_price") || show("purchase_price");
+    const showPriceCards = show("sales_price") || show("purchase_price");
+    const showStock =
+        show("opening_qty") || show("valuation_rate") || show("reorder_level") ||
+        show("maintain_batch") || show("maintain_expiry");
+    const showStockNumbers =
+        show("opening_qty") || show("valuation_rate") || show("reorder_level");
+    const showControls = show("maintain_batch") || show("maintain_expiry");
+
 
     /* ---------- LOAD DATA FROM DJANGO ---------- */
 
     const loadItems = async () => {
         try {
-            const res = await fetch(`${API}items/`);
+            const res = await authFetch(`${API}items/`);
             const data = (await res.json()).map(fromApi);
             setItems(data.filter((i) => !i.deleted));
             setDeletedItems(data.filter((i) => i.deleted));
@@ -181,7 +199,7 @@ export default function ItemMaster() {
 
     const loadGroups = async () => {
         try {
-            const res = await fetch(`${API}groups/`);
+            const res = await authFetch(`${API}groups/`);
             const data = await res.json();
             setGroupList(
                 data
@@ -204,13 +222,14 @@ export default function ItemMaster() {
 
         const source = showDeleted ? deletedItems : items;
 
+        // search only in the fields this user is allowed to see
         let rows = source.filter((item) =>
             [
                 item.name,
-                item.shortName,
-                item.sku,
-                item.group,
-                item.hsn
+                show("short_name") ? item.shortName : "",
+                show("sku") ? item.sku : "",
+                show("group") ? item.group : "",
+                show("hsn") ? item.hsn : ""
             ]
                 .join(" ")
                 .toLowerCase()
@@ -286,10 +305,16 @@ export default function ItemMaster() {
     // Open Edit Item form
     const openEdit = (item) => {
 
+        // hidden fields arrive as undefined, keep the empty defaults for them
+        const present = Object.fromEntries(
+            Object.entries(item).filter(([, v]) => v !== undefined && v !== null)
+        );
+
         setEditingId(item.id);
 
         setForm({
-            ...item,
+            ...emptyForm,
+            ...present,
             salesPrice: String(item.salesPrice ?? ""),
             purchasePrice: String(item.purchasePrice ?? ""),
             openingQty: String(item.openingQty ?? "0"),
@@ -310,49 +335,55 @@ export default function ItemMaster() {
         event.preventDefault();
 
         const name = form.name.trim();
-        const sku = form.sku.trim();
+        const sku = (form.sku || "").trim();
 
         if (!name) {
             setError("Please enter Item Name.");
             return;
         }
 
-        if (!form.group) {
+        if (show("group") && !form.group) {
             setError("Please select Item Group.");
             return;
         }
 
-        if (!form.uom) {
+        if (show("uom") && !form.uom) {
             setError("Please select UOM.");
             return;
         }
 
         if (
-            form.salesPrice === "" ||
-            Number(form.salesPrice) < 0 ||
-            form.purchasePrice === "" ||
-            Number(form.purchasePrice) < 0
+            show("sales_price") &&
+            (form.salesPrice === "" || Number(form.salesPrice) < 0)
         ) {
-            setError("Please enter valid sales and purchase prices.");
+            setError("Please enter a valid sales price.");
             return;
         }
 
-        if (!/^\d{4,8}$/.test(form.hsn.trim())) {
+        if (
+            show("purchase_price") &&
+            (form.purchasePrice === "" || Number(form.purchasePrice) < 0)
+        ) {
+            setError("Please enter a valid purchase price.");
+            return;
+        }
+
+        if (show("hsn") && !/^\d{4,8}$/.test((form.hsn || "").trim())) {
             setError("Enter a valid HSN code (4 to 8 digits).");
             return;
         }
 
         if (
-            Number(form.openingQty) < 0 ||
-            Number(form.valuationRate || 0) < 0 ||
-            Number(form.reorderLevel || 0) < 0
+            (show("opening_qty") && Number(form.openingQty) < 0) ||
+            (show("valuation_rate") && Number(form.valuationRate || 0) < 0) ||
+            (show("reorder_level") && Number(form.reorderLevel || 0) < 0)
         ) {
             setError("Stock and rate values cannot be negative.");
             return;
         }
 
         // Check duplicate SKU
-        const duplicateSKU = sku && items.some(
+        const duplicateSKU = show("sku") && sku && items.some(
             (item) =>
                 (item.sku || "").toLowerCase() === sku.toLowerCase() &&
                 item.id !== editingId
@@ -380,21 +411,21 @@ export default function ItemMaster() {
             (g) => g.groupName === form.group
         );
 
-        if (!selectedGroup) {
+        if (show("group") && !selectedGroup) {
             setError("Please select a valid Item Group.");
             return;
         }
 
         const payload = {
             name,
-            short_name: form.shortName.trim(),
+            short_name: (form.shortName || "").trim(),
             sku,
-            group: selectedGroup.id,
+            group: selectedGroup?.id,
             uom: form.uom,
-            hsn: form.hsn.trim(),
+            hsn: (form.hsn || "").trim(),
             gst_rate: form.gstRate,
-            sales_price: Number(form.salesPrice),
-            purchase_price: Number(form.purchasePrice),
+            sales_price: Number(form.salesPrice || 0),
+            purchase_price: Number(form.purchasePrice || 0),
             sales_tax_inclusive: form.salesTaxInclusive,
             purchase_tax_inclusive: form.purchaseTaxInclusive,
             opening_qty: Number(form.openingQty || 0),
@@ -405,6 +436,11 @@ export default function ItemMaster() {
             status: form.status
         };
 
+        // never send a field this user cannot see (it would overwrite the real value)
+        Object.keys(payload).forEach((key) => {
+            if (key !== "name" && !show(key)) delete payload[key];
+        });
+
         try {
             const url = editingId
                 ? `${API}items/update/${editingId}/`
@@ -414,7 +450,7 @@ export default function ItemMaster() {
 
             if (!res.ok) {
                 const data = await res.json();
-                setError(data.error || "Something went wrong.");
+                setError(data.error || data.message || "Something went wrong.");
                 return;
             }
 
@@ -622,12 +658,12 @@ export default function ItemMaster() {
 
                             <tr>
                                 {renderSortableTh("Item Name", "name")}
-                                {renderSortableTh("SKU", "sku")}
-                                {renderSortableTh("Item Group", "group")}
-                                {renderSortableTh("UOM", "uom")}
-                                {renderSortableTh("Sales Price", "salesPrice")}
-                                {renderSortableTh("Stock", "openingQty")}
-                                {renderSortableTh("Status", "status")}
+                                {show("sku") && renderSortableTh("SKU", "sku")}
+                                {show("group") && renderSortableTh("Item Group", "group")}
+                                {show("uom") && renderSortableTh("UOM", "uom")}
+                                {show("sales_price") && renderSortableTh("Sales Price", "salesPrice")}
+                                {show("opening_qty") && renderSortableTh("Stock", "openingQty")}
+                                {show("status") && renderSortableTh("Status", "status")}
 
                                 <th className="item-action-col">View</th>
 
@@ -658,25 +694,31 @@ export default function ItemMaster() {
                                         </button>
                                     </td>
 
-                                    <td>{item.sku || "—"}</td>
+                                    {show("sku") && <td>{item.sku || "—"}</td>}
 
-                                    <td>{item.group}</td>
+                                    {show("group") && <td>{item.group}</td>}
 
-                                    <td>{item.uom}</td>
+                                    {show("uom") && <td>{item.uom}</td>}
 
-                                    <td className="item-price">
-                                        {formatPrice(item.salesPrice)}
-                                    </td>
+                                    {show("sales_price") && (
+                                        <td className="item-price">
+                                            {formatPrice(item.salesPrice)}
+                                        </td>
+                                    )}
 
-                                    <td className="item-stock">
-                                        {item.openingQty}
-                                    </td>
+                                    {show("opening_qty") && (
+                                        <td className="item-stock">
+                                            {item.openingQty}
+                                        </td>
+                                    )}
 
-                                    <td>
-                                        <span className={`item-status ${item.status.toLowerCase()}`}>
-                                            {item.status.toUpperCase()}
-                                        </span>
-                                    </td>
+                                    {show("status") && (
+                                        <td>
+                                            <span className={`item-status ${(item.status || "").toLowerCase()}`}>
+                                                {(item.status || "").toUpperCase()}
+                                            </span>
+                                        </td>
+                                    )}
 
 
                                     <td className="item-action-col">
@@ -755,7 +797,7 @@ export default function ItemMaster() {
                                 <tr>
 
                                     <td
-                                        colSpan={showDeleted ? 9 : 10}
+                                        colSpan={12}
                                         className="item-empty"
                                     >
                                         No items found.
@@ -786,9 +828,11 @@ export default function ItemMaster() {
                             {editingId ? "Edit Item" : "Add New Item"}
                         </h2>
 
-                        <span className={`item-status ${form.status.toLowerCase()}`}>
-                            {form.status.toUpperCase()}
-                        </span>
+                        {show("status") && (
+                            <span className={`item-status ${form.status.toLowerCase()}`}>
+                                {form.status.toUpperCase()}
+                            </span>
+                        )}
 
                         <button
                             type="button"
@@ -826,276 +870,338 @@ export default function ItemMaster() {
                                     />
                                 </div>
 
-                                <div className="item-field">
-                                    <label>Short Name</label>
+                                {show("short_name") && (
+                                    <div className="item-field">
+                                        <label>Short Name</label>
 
-                                    <input
-                                        type="text"
-                                        value={form.shortName}
-                                        onChange={(e) => updateField("shortName", e.target.value)}
-                                        placeholder="For POS print"
-                                    />
-                                </div>
-
-                            </div>
-
-
-                            <div className="item-form-grid three-columns">
-
-                                <div className="item-field">
-                                    <label>Alias / SKU</label>
-
-                                    <input
-                                        type="text"
-                                        value={form.sku}
-                                        onChange={(e) => updateField("sku", e.target.value)}
-                                        placeholder="BARCODE / SKU"
-                                    />
-                                </div>
-
-
-                                <div className="item-field">
-                                    <label>Item Group *</label>
-
-                                    <select
-                                        value={form.group}
-                                        onChange={(e) => updateField("group", e.target.value)}
-                                    >
-                                        <option value="">-- Select Group --</option>
-
-                                        {itemGroups.map((group) => (
-                                            <option key={group} value={group}>
-                                                {group}
-                                            </option>
-                                        ))}
-
-                                    </select>
-                                </div>
-
-
-                                <div className="item-field">
-                                    <label>UOM (Unit) *</label>
-
-                                    <select
-                                        value={form.uom}
-                                        onChange={(e) => updateField("uom", e.target.value)}
-                                    >
-                                        <option value="">-- Select UOM --</option>
-
-                                        {uomOptions.map((uom) => (
-                                            <option key={uom} value={uom}>
-                                                {uom}
-                                            </option>
-                                        ))}
-
-                                    </select>
-                                </div>
+                                        <input
+                                            type="text"
+                                            value={form.shortName}
+                                            onChange={(e) => updateField("shortName", e.target.value)}
+                                            placeholder="For POS print"
+                                        />
+                                    </div>
+                                )}
 
                             </div>
+
+
+                            {(show("sku") || show("group") || show("uom")) && (
+
+                                <div className="item-form-grid three-columns">
+
+                                    {show("sku") && (
+                                        <div className="item-field">
+                                            <label>Alias / SKU</label>
+
+                                            <input
+                                                type="text"
+                                                value={form.sku}
+                                                onChange={(e) => updateField("sku", e.target.value)}
+                                                placeholder="BARCODE / SKU"
+                                            />
+                                        </div>
+                                    )}
+
+
+                                    {show("group") && (
+                                        <div className="item-field">
+                                            <label>Item Group *</label>
+
+                                            <select
+                                                value={form.group}
+                                                onChange={(e) => updateField("group", e.target.value)}
+                                            >
+                                                <option value="">-- Select Group --</option>
+
+                                                {itemGroups.map((group) => (
+                                                    <option key={group} value={group}>
+                                                        {group}
+                                                    </option>
+                                                ))}
+
+                                            </select>
+                                        </div>
+                                    )}
+
+
+                                    {show("uom") && (
+                                        <div className="item-field">
+                                            <label>UOM (Unit) *</label>
+
+                                            <select
+                                                value={form.uom}
+                                                onChange={(e) => updateField("uom", e.target.value)}
+                                            >
+                                                <option value="">-- Select UOM --</option>
+
+                                                {uomOptions.map((uom) => (
+                                                    <option key={uom} value={uom}>
+                                                        {uom}
+                                                    </option>
+                                                ))}
+
+                                            </select>
+                                        </div>
+                                    )}
+
+                                </div>
+
+                            )}
 
                         </div>
 
 
                         {/* TAX AND PRICING */}
 
-                        <div className="item-form-section">
+                        {showPricing && (
 
-                            <h3>TAX & PRICING</h3>
+                            <div className="item-form-section">
 
-                            <div className="item-form-grid two-columns">
+                                <h3>TAX & PRICING</h3>
 
-                                <div className="item-field">
-                                    <label>HSN Code *</label>
+                                {(show("hsn") || show("gst_rate")) && (
 
-                                    <input
-                                        type="text"
-                                        maxLength="8"
-                                        value={form.hsn}
-                                        onChange={(e) => updateField("hsn", e.target.value.replace(/\D/g, ""))}
-                                        placeholder="Enter HSN Code"
-                                    />
-                                </div>
+                                    <div className="item-form-grid two-columns">
+
+                                        {show("hsn") && (
+                                            <div className="item-field">
+                                                <label>HSN Code *</label>
+
+                                                <input
+                                                    type="text"
+                                                    maxLength="8"
+                                                    value={form.hsn}
+                                                    onChange={(e) => updateField("hsn", e.target.value.replace(/\D/g, ""))}
+                                                    placeholder="Enter HSN Code"
+                                                />
+                                            </div>
+                                        )}
 
 
-                                <div className="item-field">
-                                    <label>GST Rate %</label>
+                                        {show("gst_rate") && (
+                                            <div className="item-field">
+                                                <label>GST Rate %</label>
 
-                                    <select
-                                        value={form.gstRate}
-                                        onChange={(e) => updateField("gstRate", e.target.value)}
-                                    >
-                                        <option value="0">0%</option>
-                                        <option value="0.25">0.25%</option>
-                                        <option value="3">3%</option>
-                                        <option value="5">5%</option>
-                                        <option value="12">12%</option>
-                                        <option value="18">18%</option>
-                                        <option value="28">28%</option>
-                                    </select>
-                                </div>
+                                                <select
+                                                    value={form.gstRate}
+                                                    onChange={(e) => updateField("gstRate", e.target.value)}
+                                                >
+                                                    <option value="0">0%</option>
+                                                    <option value="0.25">0.25%</option>
+                                                    <option value="3">3%</option>
+                                                    <option value="5">5%</option>
+                                                    <option value="12">12%</option>
+                                                    <option value="18">18%</option>
+                                                    <option value="28">28%</option>
+                                                </select>
+                                            </div>
+                                        )}
+
+                                    </div>
+
+                                )}
+
+
+                                {showPriceCards && (
+
+                                    <div className="item-form-grid two-columns price-cards">
+
+                                        {show("sales_price") && (
+                                            <div className="price-card">
+
+                                                <label>Min. Sales Price</label>
+
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.01"
+                                                    value={form.salesPrice}
+                                                    onChange={(e) => updateField("salesPrice", e.target.value)}
+                                                    placeholder="0.00"
+                                                />
+
+                                                {show("sales_tax_inclusive") && (
+                                                    <label className="item-checkbox">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={form.salesTaxInclusive}
+                                                            onChange={(e) => updateField("salesTaxInclusive", e.target.checked)}
+                                                        />
+                                                        Sales Price is Tax Inclusive
+                                                    </label>
+                                                )}
+
+                                            </div>
+                                        )}
+
+
+                                        {show("purchase_price") && (
+                                            <div className="price-card">
+
+                                                <label>Purchase Price</label>
+
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.01"
+                                                    value={form.purchasePrice}
+                                                    onChange={(e) => updateField("purchasePrice", e.target.value)}
+                                                    placeholder="0.00"
+                                                />
+
+                                                {show("purchase_tax_inclusive") && (
+                                                    <label className="item-checkbox">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={form.purchaseTaxInclusive}
+                                                            onChange={(e) => updateField("purchaseTaxInclusive", e.target.checked)}
+                                                        />
+                                                        Purchase Price is Tax Inclusive
+                                                    </label>
+                                                )}
+
+                                            </div>
+                                        )}
+
+                                    </div>
+
+                                )}
 
                             </div>
 
-
-                            <div className="item-form-grid two-columns price-cards">
-
-                                <div className="price-card">
-
-                                    <label>Min. Sales Price</label>
-
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        value={form.salesPrice}
-                                        onChange={(e) => updateField("salesPrice", e.target.value)}
-                                        placeholder="0.00"
-                                    />
-
-                                    <label className="item-checkbox">
-                                        <input
-                                            type="checkbox"
-                                            checked={form.salesTaxInclusive}
-                                            onChange={(e) => updateField("salesTaxInclusive", e.target.checked)}
-                                        />
-                                        Sales Price is Tax Inclusive
-                                    </label>
-
-                                </div>
-
-
-                                <div className="price-card">
-
-                                    <label>Purchase Price</label>
-
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        value={form.purchasePrice}
-                                        onChange={(e) => updateField("purchasePrice", e.target.value)}
-                                        placeholder="0.00"
-                                    />
-
-                                    <label className="item-checkbox">
-                                        <input
-                                            type="checkbox"
-                                            checked={form.purchaseTaxInclusive}
-                                            onChange={(e) => updateField("purchaseTaxInclusive", e.target.checked)}
-                                        />
-                                        Purchase Price is Tax Inclusive
-                                    </label>
-
-                                </div>
-
-                            </div>
-
-                        </div>
+                        )}
 
 
                         {/* OPENING STOCK */}
 
-                        <div className="item-form-section">
+                        {showStock && (
 
-                            <h3>OPENING STOCK & CONTROLS</h3>
+                            <div className="item-form-section">
 
-                            <div className="item-form-grid three-columns">
+                                <h3>OPENING STOCK & CONTROLS</h3>
 
-                                <div className="item-field">
-                                    <label>Opening Qty</label>
+                                {showStockNumbers && (
 
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="0.001"
-                                        value={form.openingQty}
-                                        onChange={(e) => updateField("openingQty", e.target.value)}
-                                        placeholder="0"
-                                    />
-                                </div>
+                                    <div className="item-form-grid three-columns">
 
+                                        {show("opening_qty") && (
+                                            <div className="item-field">
+                                                <label>Opening Qty</label>
 
-                                <div className="item-field">
-                                    <label>Valuation Rate</label>
-
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        value={form.valuationRate}
-                                        onChange={(e) => updateField("valuationRate", e.target.value)}
-                                        placeholder="Cost Price"
-                                    />
-                                </div>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.001"
+                                                    value={form.openingQty}
+                                                    onChange={(e) => updateField("openingQty", e.target.value)}
+                                                    placeholder="0"
+                                                />
+                                            </div>
+                                        )}
 
 
-                                <div className="item-field">
-                                    <label>Reorder Level</label>
+                                        {show("valuation_rate") && (
+                                            <div className="item-field">
+                                                <label>Valuation Rate</label>
 
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="0.001"
-                                        value={form.reorderLevel}
-                                        onChange={(e) => updateField("reorderLevel", e.target.value)}
-                                        placeholder="Alert at"
-                                    />
-                                </div>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.01"
+                                                    value={form.valuationRate}
+                                                    onChange={(e) => updateField("valuationRate", e.target.value)}
+                                                    placeholder="Cost Price"
+                                                />
+                                            </div>
+                                        )}
+
+
+                                        {show("reorder_level") && (
+                                            <div className="item-field">
+                                                <label>Reorder Level</label>
+
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.001"
+                                                    value={form.reorderLevel}
+                                                    onChange={(e) => updateField("reorderLevel", e.target.value)}
+                                                    placeholder="Alert at"
+                                                />
+                                            </div>
+                                        )}
+
+                                    </div>
+
+                                )}
+
+
+                                {showControls && (
+
+                                    <div className="item-control-box">
+
+                                        {show("maintain_batch") && (
+                                            <label className="item-checkbox">
+
+                                                <input
+                                                    type="checkbox"
+                                                    checked={form.maintainBatch}
+                                                    onChange={(e) => updateField("maintainBatch", e.target.checked)}
+                                                />
+
+                                                Maintain Batch
+
+                                            </label>
+                                        )}
+
+
+                                        {show("maintain_expiry") && (
+                                            <label className="item-checkbox">
+
+                                                <input
+                                                    type="checkbox"
+                                                    checked={form.maintainExpiry}
+                                                    onChange={(e) => updateField("maintainExpiry", e.target.checked)}
+                                                />
+
+                                                Maintain Expiry
+
+                                            </label>
+                                        )}
+
+                                    </div>
+
+                                )}
 
                             </div>
 
-
-                            <div className="item-control-box">
-
-                                <label className="item-checkbox">
-
-                                    <input
-                                        type="checkbox"
-                                        checked={form.maintainBatch}
-                                        onChange={(e) => updateField("maintainBatch", e.target.checked)}
-                                    />
-
-                                    Maintain Batch
-
-                                </label>
-
-
-                                <label className="item-checkbox">
-
-                                    <input
-                                        type="checkbox"
-                                        checked={form.maintainExpiry}
-                                        onChange={(e) => updateField("maintainExpiry", e.target.checked)}
-                                    />
-
-                                    Maintain Expiry
-
-                                </label>
-
-                            </div>
-
-                        </div>
+                        )}
 
 
                         {/* STATUS */}
 
-                        <div className="item-form-section">
+                        {show("status") && (
 
-                            <div className="item-field">
+                            <div className="item-form-section">
 
-                                <label>Item Status</label>
+                                <div className="item-field">
 
-                                <select
-                                    value={form.status}
-                                    onChange={(e) => updateField("status", e.target.value)}
-                                >
-                                    <option value="Active">Active</option>
-                                    <option value="Inactive">Inactive</option>
-                                </select>
+                                    <label>Item Status</label>
+
+                                    <select
+                                        value={form.status}
+                                        onChange={(e) => updateField("status", e.target.value)}
+                                    >
+                                        <option value="Active">Active</option>
+                                        <option value="Inactive">Inactive</option>
+                                    </select>
+
+                                </div>
 
                             </div>
 
-                        </div>
+                        )}
 
 
                         {/* ERROR */}
@@ -1166,28 +1272,30 @@ export default function ItemMaster() {
                         <div className="item-detail-grid">
 
                             <div><span>Item Name</span><strong>{viewingItem.name}</strong></div>
-                            <div><span>Short Name</span><strong>{viewingItem.shortName || "—"}</strong></div>
-                            <div><span>SKU</span><strong>{viewingItem.sku || "—"}</strong></div>
-                            <div><span>Item Group</span><strong>{viewingItem.group}</strong></div>
-                            <div><span>UOM</span><strong>{viewingItem.uom}</strong></div>
-                            <div><span>HSN Code</span><strong>{viewingItem.hsn}</strong></div>
-                            <div><span>GST Rate</span><strong>{viewingItem.gstRate}%</strong></div>
-                            <div><span>Sales Price</span><strong>{formatPrice(viewingItem.salesPrice)}</strong></div>
-                            <div><span>Purchase Price</span><strong>{formatPrice(viewingItem.purchasePrice)}</strong></div>
-                            <div><span>Opening Qty</span><strong>{viewingItem.openingQty}</strong></div>
-                            <div><span>Valuation Rate</span><strong>{formatPrice(viewingItem.valuationRate)}</strong></div>
-                            <div><span>Reorder Level</span><strong>{viewingItem.reorderLevel}</strong></div>
-                            <div><span>Maintain Batch</span><strong>{viewingItem.maintainBatch ? "Yes" : "No"}</strong></div>
-                            <div><span>Maintain Expiry</span><strong>{viewingItem.maintainExpiry ? "Yes" : "No"}</strong></div>
+                            {show("short_name") && <div><span>Short Name</span><strong>{viewingItem.shortName || "—"}</strong></div>}
+                            {show("sku") && <div><span>SKU</span><strong>{viewingItem.sku || "—"}</strong></div>}
+                            {show("group") && <div><span>Item Group</span><strong>{viewingItem.group}</strong></div>}
+                            {show("uom") && <div><span>UOM</span><strong>{viewingItem.uom}</strong></div>}
+                            {show("hsn") && <div><span>HSN Code</span><strong>{viewingItem.hsn}</strong></div>}
+                            {show("gst_rate") && <div><span>GST Rate</span><strong>{viewingItem.gstRate}%</strong></div>}
+                            {show("sales_price") && <div><span>Sales Price</span><strong>{formatPrice(viewingItem.salesPrice)}</strong></div>}
+                            {show("purchase_price") && <div><span>Purchase Price</span><strong>{formatPrice(viewingItem.purchasePrice)}</strong></div>}
+                            {show("opening_qty") && <div><span>Opening Qty</span><strong>{viewingItem.openingQty}</strong></div>}
+                            {show("valuation_rate") && <div><span>Valuation Rate</span><strong>{formatPrice(viewingItem.valuationRate)}</strong></div>}
+                            {show("reorder_level") && <div><span>Reorder Level</span><strong>{viewingItem.reorderLevel}</strong></div>}
+                            {show("maintain_batch") && <div><span>Maintain Batch</span><strong>{viewingItem.maintainBatch ? "Yes" : "No"}</strong></div>}
+                            {show("maintain_expiry") && <div><span>Maintain Expiry</span><strong>{viewingItem.maintainExpiry ? "Yes" : "No"}</strong></div>}
 
-                            <div>
-                                <span>Status</span>
-                                <strong>
-                                    <span className={`item-status ${viewingItem.status.toLowerCase()}`}>
-                                        {viewingItem.status.toUpperCase()}
-                                    </span>
-                                </strong>
-                            </div>
+                            {show("status") && (
+                                <div>
+                                    <span>Status</span>
+                                    <strong>
+                                        <span className={`item-status ${(viewingItem.status || "").toLowerCase()}`}>
+                                            {(viewingItem.status || "").toUpperCase()}
+                                        </span>
+                                    </strong>
+                                </div>
+                            )}
 
                         </div>
 

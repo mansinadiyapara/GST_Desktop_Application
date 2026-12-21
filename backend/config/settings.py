@@ -64,6 +64,7 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'company.scoping.CompanyMiddleware',
+    'accounts.middleware.AccessMiddleware',
 ]
 
 CORS_ALLOW_HEADERS = [*default_headers, "x-company-id"]
@@ -153,9 +154,13 @@ CORS_ALLOWED_ORIGINS = [
 ]
 
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": (
+    "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
-    ),
+    ],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+        "accounts.access.CompanyAccess",
+    ],
 }
 
 MEDIA_URL = '/media/'
