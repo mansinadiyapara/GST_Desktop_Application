@@ -34,19 +34,37 @@ def serialize(e):
 
 
 def named(rows):
-    return [{"id": l.pk, "name": l.name} for l in rows]
+    return [
+        {
+            "id": l.pk,
+            "name": l.name,
+            "groupName": l.group.name if l.group else ""
+        }
+        for l in rows
+    ]
 
 
 @require_http_methods(["GET"])
 def masters(request):
     banks = list(services.bank_ledgers())
     categories = services.expense_ledgers()
-    skip = {l.pk for l in banks + categories}
-    return JsonResponse({
-        "success": True, "expenseLedgers": named(categories), "bankLedgers": named(banks),
-        "vendors": named(l for l in services.active_ledgers() if l.pk not in skip),
-        "nextVoucherNo": services.next_voucher_no()})
 
+    skip = {l.pk for l in banks + categories}
+
+    return JsonResponse({
+        "success": True,
+
+        "expenseLedgers": named(categories),
+
+        "bankLedgers": named(banks),
+
+        "vendors": named(
+            l for l in services.active_ledgers()
+            if l.pk not in skip
+        ),
+
+        "nextVoucherNo": services.next_voucher_no()
+    })
 
 def save(request, expense=None, status=200):
     try:

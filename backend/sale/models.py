@@ -1,11 +1,6 @@
 from django.db import models
 from company.scoping import CompanyModel
 
-
-# =====================================================
-#  SALES (invoices)
-# =====================================================
-
 class Sale(CompanyModel):
     invoice_ref = models.CharField(max_length=50)      # e.g. S-1001
     invoice_no = models.CharField(max_length=50)       # e.g. SAL-10001
@@ -62,11 +57,7 @@ class SaleItem(models.Model):
 
     def __str__(self):
         return f"{self.sale.invoice_no} - {self.item_name}"
-
-
-# =====================================================
-#  SALES RETURNS (credit notes)
-# =====================================================
+    
 
 class SalesReturn(CompanyModel):
     credit_note_no = models.CharField(max_length=50)
