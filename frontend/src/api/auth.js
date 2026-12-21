@@ -34,14 +34,15 @@ export function getStoredUser() {
   }
 }
 
-// use this for every protected API call (item groups, etc.)
-export function authFetch(url, options = {}) {
-  return fetch(url, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${localStorage.getItem("access")}`,
-      ...options.headers,
-    },
-  });
-}
+  export function authFetch(url, options = {}) {
+    const company = JSON.parse(localStorage.getItem("openedCompany") || "null");
+    return fetch(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${localStorage.getItem("access")}`,
+        ...(company ? { "X-Company-ID": company.id } : {}),
+        ...options.headers,
+      },
+    });
+  }

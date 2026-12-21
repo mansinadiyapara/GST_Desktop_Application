@@ -1,9 +1,9 @@
 
 from rest_framework import serializers
 from .models import Company
+from accounts.access import FieldAccessMixin
 
-
-class CompanySerializer(serializers.ModelSerializer):
+class CompanySerializer(FieldAccessMixin, serializers.ModelSerializer):
 
     # Convert Django snake_case fields to React camelCase
 
