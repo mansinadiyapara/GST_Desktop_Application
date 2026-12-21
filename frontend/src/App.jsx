@@ -1,5 +1,6 @@
-import { useState } from "react";
-
+import { useState, useEffect } from "react";
+import api from "./api/axios";
+import SubAdmins from "./pages/SubAdmins";
 import TitleBar from "./components/TitleBar";
 import Header from "./components/Header";
 import Sidebar from "./components/Sidebar";
@@ -20,7 +21,7 @@ import ExpenseMaster from "./pages/ExpenseMaster";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/login";
 import Signup from "./pages/Signup";
-import Settings from "./pages/Setting";
+import Setting from "./pages/Setting";
 
 import {
     loginApi,
@@ -47,11 +48,29 @@ function App() {
 
     const isLoggedIn = !!user;
 
+    useEffect(() => {
+        if (!localStorage.getItem("access")) return;
+        api.get("auth/me/")
+            .then(({ data }) => {
+                localStorage.setItem("user", JSON.stringify(data));
+                setUser(data);
+            })
+            .catch(() => {});   // 401 is handled in axios.js
+    }, []);
+
     const handleLogin = async (form) => {
         // loginApi throws an Error on failure; the Login form shows err.message
         const data = await loginApi(form);   // { access, refresh, user }
         saveSession(data);
         setUser(data.user);
+        try {
+            const { data } = await api.post("auth/login/", form);
+            saveSession(data);
+            localStorage.removeItem("openedCompany");
+            setUser(data.user);   // this opens the dashboard
+        } catch (err) {
+            throw new Error(err.response?.data?.message || "Cannot sign in.");
+        }
     };
 
     const handleSignup = async (form) => {
@@ -64,10 +83,8 @@ function App() {
 
     const handleLogout = () => {
         clearSession();
-        setUser(null);
-        setAuthPage("login");
-        setTabs(["Dashboard"]);
-        setActiveTab("Dashboard");
+        localStorage.removeItem("openedCompany");
+        window.location.reload();
     };
 
     // Open Module
@@ -191,8 +208,10 @@ function App() {
                             <Receipt />
                         ) : activeTab === "Expense Master" ? (
                             <ExpenseMaster />
-                        ) : activeTab === "Settings" ? (
-                            <Settings />
+                        ) : activeTab === "Setting" || activeTab === "Settings" ? (
+                            <Setting />
+                        ) : activeTab === "Sub Admins" ? (
+                            <SubAdmins />
                         ) : (
                             <div className="module-content">
                                 <h2>{activeTab}</h2>

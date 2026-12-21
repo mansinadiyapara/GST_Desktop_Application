@@ -12,6 +12,10 @@ class SignupSerializer(serializers.ModelSerializer):
         return User.objects.create_user(**validated_data)  # hashes password
 
 class UserSerializer(serializers.ModelSerializer):
+    is_main_admin = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = User
-        fields = ["id", "first_name", "last_name", "username", "email", "phone"]
+        fields = ["id", "username", "email", "first_name", "last_name",
+                  "phone", "module_permissions", "field_permissions",
+                  "is_main_admin"]

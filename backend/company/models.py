@@ -9,6 +9,9 @@ class Company(models.Model):
         ('Unregistered', 'Unregistered'),
         ('SEZ', 'SEZ'),
     ]
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True,
+                                   on_delete=models.PROTECT,
+                                   related_name="created_companies")
     company_name = models.CharField(max_length=255)
     address = models.TextField(blank=True)
     pincode = models.CharField(max_length=10, blank=True)

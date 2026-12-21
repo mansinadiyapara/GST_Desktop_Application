@@ -1,5 +1,5 @@
 import { useState } from "react";
-
+import { can } from "../api/permissions";
 import {
     Package,
     BookOpen,
@@ -15,6 +15,23 @@ import {
 function Sidebar({ onOpenPage, activePage }) {
 
     const [collapsed, setCollapsed] = useState(false);
+
+    const PAGE_MODULE = {
+        "Item Groups": "item_group",
+        "Item Master": "item",
+        "Ledger Groups": "ledger_group",
+        "Ledger Master": "ledger",
+        "Purchase Master": "purchase",
+        "Purchase Return": "purchase_return",
+        "Sales Master": "sales",
+        "Sales Return": "sales_return",
+        "Payment": "payment",
+        "Payment Ledger": "payment",
+        "Receipt": "receipt",
+        "Expense Master": "expense",
+        "Settings": "settings",
+        "Sub Admins": "users",
+    };
 
     const [search, setSearch] = useState("");
 
@@ -59,12 +76,12 @@ function Sidebar({ onOpenPage, activePage }) {
                 "Expense Master"
             ]
         },
-
         {
             name: "Settings",
             icon: Settings,
             children: [
                 "Settings",
+                "Sub Admins"
             ]
         }
     ];
@@ -76,15 +93,26 @@ function Sidebar({ onOpenPage, activePage }) {
         });
     };
 
-    const filteredMenus = menuItems.map((item) => ({
-        ...item,
-        children: item.children.filter((child) =>
-            child.toLowerCase().includes(search.toLowerCase())
-        )
-    })).filter((item) =>
-        item.name.toLowerCase().includes(search.toLowerCase()) ||
-        item.children.length > 0
-    );
+    const visibleMenus = menuItems
+        .map((item) => ({
+            ...item,
+            children: item.children.filter(
+                (child) => !PAGE_MODULE[child] || can(PAGE_MODULE[child], "view")
+            )
+        }))
+        .filter((item) => item.children.length > 0);
+
+    const filteredMenus = visibleMenus
+        .map((item) => ({
+            ...item,
+            children: item.children.filter((child) =>
+                child.toLowerCase().includes(search.toLowerCase())
+            )
+        }))
+        .filter((item) =>
+            item.name.toLowerCase().includes(search.toLowerCase()) ||
+            item.children.length > 0
+        );
 
     return (
 

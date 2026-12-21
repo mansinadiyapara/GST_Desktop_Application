@@ -1,0 +1,516 @@
+import { useEffect, useState } from "react";
+import api from "../api/axios";
+import { can, canSeeField } from "../api/permissions";
+import "../css/SubAdmins.css";
+
+// same sections as the sidebar: [module key, label]
+const GROUPS = [
+    {
+        name: "Company",
+        modules: [["company", "Company Master"]],
+    },
+    {
+        name: "Inventory",
+        modules: [
+            ["item_group", "Item Groups"],
+            ["item", "Item Master"],
+        ],
+    },
+    {
+        name: "Accounts",
+        modules: [
+            ["ledger_group", "Ledger Groups"],
+            ["ledger", "Ledger Master"],
+        ],
+    },
+    {
+        name: "Transactions",
+        modules: [
+            ["purchase", "Purchase Master"],
+            ["purchase_return", "Purchase Return"],
+            ["sales", "Sales Master"],
+            ["sales_return", "Sales Return"],
+            ["payment", "Payment / Payment Ledger"],
+            ["receipt", "Receipt"],
+            ["expense", "Expense Master"],
+        ],
+    },
+    {
+        name: "Settings",
+        modules: [
+            ["settings", "Settings"],
+            ["users", "Sub Admins"],
+        ],
+    },
+];
+
+const MODULES = GROUPS.flatMap((g) => g.modules);
+const ACTIONS = ["view", "add", "edit", "delete"];
+
+const FIELDS = [
+    ["username", "Username"],
+    ["email", "Email"],
+    ["first_name", "First name"],
+    ["last_name", "Last name"],
+    ["phone", "Phone"],
+];
+
+const empty = {
+    username: "", email: "", first_name: "", last_name: "",
+    phone: "", password: "", companies: [],
+    module_permissions: {}, field_permissions: {},
+};
+
+export default function SubAdmins() {
+    const [list, setList] = useState([]);
+    const [companies, setCompanies] = useState([]);
+    const [fieldOptions, setFieldOptions] = useState({});   // {module: [{key,label,required}]}
+    const [form, setForm] = useState(empty);
+    const [editId, setEditId] = useState(null);
+    const [error, setError] = useState("");
+
+    const load = () => api.get("users/").then((r) => setList(r.data));
+
+    useEffect(() => {
+        load();
+        api.get("companies/").then((r) => setCompanies(r.data));
+        api.get("users/field-options/")
+            .then((r) => setFieldOptions(r.data))
+            .catch(() => setFieldOptions({}));
+    }, []);
+
+    const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+
+    // ---------- module permissions ----------
+    const perms = form.module_permissions;
+    const has = (m, a) => (perms[m] || []).includes(a);
+
+    // true when at least one action (view/add/edit/delete) is ticked for the module
+    const hasAny = (m) => (perms[m] || []).length > 0;
+
+    // actions of a module that the logged-in user may give to others
+    const giveable = (m) => ACTIONS.filter((a) => can(m, a));
+
+    const rowFull = (m) =>
+        giveable(m).length > 0 && giveable(m).every((a) => has(m, a));
+
+    const togglePerm = (module, action) => {
+        const cur = perms[module] || [];
+        const next = cur.includes(action)
+            ? cur.filter((a) => a !== action)
+            : [...cur, action];
+        set("module_permissions", { ...perms, [module]: next });
+    };
+
+    const toggleRow = (m) => {
+        set("module_permissions", { ...perms, [m]: rowFull(m) ? [] : giveable(m) });
+    };
+
+    const groupKeys = (g) => g.modules.map(([m]) => m).filter((m) => giveable(m).length > 0);
+    const groupFull = (g) => groupKeys(g).length > 0 && groupKeys(g).every(rowFull);
+
+    const toggleGroup = (g) => {
+        const full = groupFull(g);
+        const next = { ...perms };
+        groupKeys(g).forEach((m) => {
+            next[m] = full ? [] : giveable(m);
+        });
+        set("module_permissions", next);
+    };
+
+    const columnModules = (a) => MODULES.map(([m]) => m).filter((m) => can(m, a));
+    const columnFull = (a) =>
+        columnModules(a).length > 0 && columnModules(a).every((m) => has(m, a));
+
+    const toggleColumn = (a) => {
+        const full = columnFull(a);
+        const next = { ...perms };
+        columnModules(a).forEach((m) => {
+            const cur = next[m] || [];
+            next[m] = full
+                ? cur.filter((x) => x !== a)
+                : [...new Set([...cur, a])];
+        });
+        set("module_permissions", next);
+    };
+
+    const allKeys = MODULES.map(([m]) => m).filter((m) => giveable(m).length > 0);
+    const allFull = allKeys.length > 0 && allKeys.every(rowFull);
+    const toggleAll = () => {
+        const next = {};
+        if (!allFull) allKeys.forEach((m) => (next[m] = giveable(m)));
+        set("module_permissions", next);
+    };
+
+    // ---------- field permissions ----------
+    // only the ticked fields are visible to the sub admin
+    const fp = form.field_permissions || {};
+    const allFieldKeys = (m) => (fieldOptions[m] || []).map((o) => o.key);
+
+    // a field is ON only when it is in the module's list
+    const fieldOn = (m, f) => (fp[m] || []).includes(f);
+
+    // fields the logged-in user may hand out
+    const givableFields = (m) => allFieldKeys(m).filter((f) => canSeeField(m, f));
+
+    const toggleField = (m, f) => {
+        const cur = fp[m] || [];
+        const next = cur.includes(f) ? cur.filter((x) => x !== f) : [...cur, f];
+        set("field_permissions", { ...fp, [m]: next });
+    };
+
+    const fieldsAllOn = (m) =>
+        givableFields(m).length > 0 && givableFields(m).every((f) => fieldOn(m, f));
+
+    const toggleFieldsAll = (m) => {
+        set("field_permissions", {
+            ...fp,
+            [m]: fieldsAllOn(m) ? [] : givableFields(m),
+        });
+    };
+
+    // ---------- companies ----------
+    const toggleCompany = (id) =>
+        set(
+            "companies",
+            form.companies.includes(id)
+                ? form.companies.filter((c) => c !== id)
+                : [...form.companies, id]
+        );
+
+    // ---------- save / edit / delete ----------
+    const reset = () => {
+        setEditId(null);
+        setForm(empty);
+        setError("");
+    };
+
+    const save = async () => {
+        setError("");
+        const body = { ...form };
+        if (editId && !body.password) delete body.password;
+
+        // send a field list only for modules that have field options,
+        // and only with keys the backend knows about
+        const cleanFp = {};
+        Object.keys(body.module_permissions || {}).forEach((m) => {
+            const valid = allFieldKeys(m);
+            if (valid.length === 0) return;                       // e.g. company: nothing to send
+            if ((body.module_permissions[m] || []).length === 0) return;
+            cleanFp[m] = ((body.field_permissions || {})[m] || []).filter((k) =>
+                valid.includes(k)
+            );
+        });
+        body.field_permissions = cleanFp;
+
+        try {
+            if (editId) await api.patch(`users/${editId}/`, body);
+            else await api.post("users/", body);
+            reset();
+            load();
+        } catch (e) {
+            const d = e.response?.data || {};
+            const text = d.message || d.detail ||
+                Object.entries(d)
+                    .map(([field, msg]) => `${field}: ${[].concat(msg).join(" ")}`)
+                    .join(" | ");
+            setError(text || "Failed to save.");
+        }
+    };
+
+    const edit = (u) => {
+        // old records may have no saved field list for a module (it used to mean
+        // "all fields visible"), so open those with every field ticked.
+        // modules without field options, and stale keys, are dropped.
+        const savedFp = u.field_permissions || {};
+        const nextFp = {};
+        Object.keys(u.module_permissions || {}).forEach((m) => {
+            const valid = allFieldKeys(m);
+            if (valid.length === 0) return;
+            if ((u.module_permissions[m] || []).length === 0) return;
+            nextFp[m] = savedFp[m] === undefined
+                ? valid
+                : savedFp[m].filter((k) => valid.includes(k));
+        });
+
+        setEditId(u.id);
+        setForm({
+            ...empty,
+            ...u,
+            password: "",
+            companies: u.companies || [],
+            module_permissions: u.module_permissions || {},
+            field_permissions: nextFp,
+        });
+        window.scrollTo?.(0, 0);
+    };
+
+    const remove = async (u) => {
+        if (window.confirm(`Deactivate ${u.username} and everyone under them?`)) {
+            await api.delete(`users/${u.id}/`);
+            load();
+        }
+    };
+
+    return (
+        <div className="sa-page">
+            <h2 className="sa-title">Sub Admins</h2>
+
+            {error && <div className="sa-error">{error}</div>}
+
+            {/* ---------- FORM ---------- */}
+            {can("users", editId ? "edit" : "add") && (
+                <section className="sa-card">
+                    <h3 className="sa-card-title">
+                        {editId ? "Edit Sub Admin" : "New Sub Admin"}
+                    </h3>
+
+                    <div className="sa-form-grid">
+                        {FIELDS.map(([key, label]) => (
+                            <div className="sa-field" key={key}>
+                                <label>{label}</label>
+                                <input
+                                    value={form[key] || ""}
+                                    onChange={(e) => set(key, e.target.value)}
+                                />
+                            </div>
+                        ))}
+                        <div className="sa-field">
+                            <label>{editId ? "New password (optional)" : "Password"}</label>
+                            <input
+                                type="password"
+                                value={form.password}
+                                onChange={(e) => set("password", e.target.value)}
+                            />
+                        </div>
+                    </div>
+
+                    <div className="sa-section-title">Companies this user can open</div>
+                    <div className="sa-company-list">
+                        {companies.length === 0 && (
+                            <span className="sa-empty">No companies yet.</span>
+                        )}
+                        {companies.map((c) => (
+                            <label
+                                key={c.id}
+                                className={`sa-chip ${form.companies.includes(c.id) ? "active" : ""}`}
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={form.companies.includes(c.id)}
+                                    onChange={() => toggleCompany(c.id)}
+                                />
+                                {c.companyName}
+                            </label>
+                        ))}
+                    </div>
+
+                    <div className="sa-section-title">
+                        Permissions{" "}
+                        <button type="button" className="sa-btn small" onClick={toggleAll}>
+                            {allFull ? "Clear All" : "Select All"}
+                        </button>
+                    </div>
+
+                    <div className="sa-table-wrap">
+                        <table className="sa-table sa-perm-table">
+                            <thead>
+                                <tr>
+                                    <th>Module</th>
+                                    <th>All</th>
+                                    {ACTIONS.map((a) => (
+                                        <th key={a}>
+                                            <label className="sa-col-head">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={columnFull(a)}
+                                                    onChange={() => toggleColumn(a)}
+                                                />
+                                                {a}
+                                            </label>
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {GROUPS.map((g) => (
+                                    <GroupRows
+                                        key={g.name}
+                                        group={g}
+                                        groupFull={groupFull(g)}
+                                        groupDisabled={groupKeys(g).length === 0}
+                                        onToggleGroup={() => toggleGroup(g)}
+                                        has={has}
+                                        hasAny={hasAny}
+                                        rowFull={rowFull}
+                                        onToggleRow={toggleRow}
+                                        onTogglePerm={togglePerm}
+                                        fieldOptions={fieldOptions}
+                                        fieldOn={fieldOn}
+                                        fieldsAllOn={fieldsAllOn}
+                                        onToggleField={toggleField}
+                                        onToggleFieldsAll={toggleFieldsAll}
+                                    />
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <p className="sa-note">
+                        * Required field. If you hide it, this user can still view
+                        records but cannot add new ones.
+                    </p>
+
+                    <div className="sa-actions">
+                        <button className="sa-btn primary" onClick={save}>
+                            {editId ? "Update" : "Create"} Sub Admin
+                        </button>
+                        {editId && (
+                            <button className="sa-btn" onClick={reset}>
+                                Cancel
+                            </button>
+                        )}
+                    </div>
+                </section>
+            )}
+
+            {/* ---------- LIST ---------- */}
+            <section className="sa-card">
+                <h3 className="sa-card-title">Your Sub Admins</h3>
+                <div className="sa-table-wrap">
+                    <table className="sa-table">
+                        <thead>
+                            <tr>
+                                <th>Username</th>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Status</th>
+                                <th />
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {list.length === 0 && (
+                                <tr>
+                                    <td colSpan={5} className="sa-empty">
+                                        No sub admins yet.
+                                    </td>
+                                </tr>
+                            )}
+                            {list.map((u) => (
+                                <tr key={u.id}>
+                                    <td>{u.username}</td>
+                                    <td>{`${u.first_name || ""} ${u.last_name || ""}`.trim() || "-"}</td>
+                                    <td>{u.email}</td>
+                                    <td>
+                                        <span className={`sa-badge ${u.is_active ? "active" : "inactive"}`}>
+                                            {u.is_active ? "Active" : "Inactive"}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div className="sa-row-actions">
+                                            {can("users", "edit") && (
+                                                <button className="sa-btn small" onClick={() => edit(u)}>
+                                                    Edit
+                                                </button>
+                                            )}
+                                            {can("users", "delete") && (
+                                                <button className="sa-btn small danger" onClick={() => remove(u)}>
+                                                    Deactivate
+                                                </button>
+                                            )}
+                                        </div>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+    );
+}
+
+// one section heading row, then for each page: its permission row
+// and (only when the page has a permission ticked) a row listing every field
+function GroupRows({
+    group, groupFull, groupDisabled, onToggleGroup,
+    has, hasAny, rowFull, onToggleRow, onTogglePerm,
+    fieldOptions, fieldOn, fieldsAllOn, onToggleField, onToggleFieldsAll,
+}) {
+    return (
+        <>
+            <tr className="sa-group-row">
+                <td colSpan={2}>
+                    <label className="sa-col-head">
+                        <input
+                            type="checkbox"
+                            disabled={groupDisabled}
+                            checked={groupFull}
+                            onChange={onToggleGroup}
+                        />
+                        {group.name}
+                    </label>
+                </td>
+                <td colSpan={4} />
+            </tr>
+
+            {group.modules.map(([key, label]) => {
+                const options = fieldOptions[key] || [];
+                return [
+                    <tr key={key}>
+                        <td className="sa-indent">{label}</td>
+                        <td>
+                            <input
+                                type="checkbox"
+                                disabled={!ACTIONS.some((a) => can(key, a))}
+                                checked={rowFull(key)}
+                                onChange={() => onToggleRow(key)}
+                            />
+                        </td>
+                        {ACTIONS.map((a) => (
+                            <td key={a}>
+                                {/* you can only give what you have */}
+                                <input
+                                    type="checkbox"
+                                    disabled={!can(key, a)}
+                                    checked={has(key, a)}
+                                    onChange={() => onTogglePerm(key, a)}
+                                />
+                            </td>
+                        ))}
+                    </tr>,
+
+                    options.length > 0 && hasAny(key) && (
+                        <tr key={`${key}-fields`} className="sa-fields-row">
+                            <td colSpan={6}>
+                                <span className="sa-fields-title">
+                                    Fields visible in {label}:
+                                </span>
+                                <button
+                                    type="button"
+                                    className="sa-btn small"
+                                    onClick={() => onToggleFieldsAll(key)}
+                                >
+                                    {fieldsAllOn(key) ? "Hide all" : "Show all"}
+                                </button>
+                                <div className="sa-fields-list">
+                                    {options.map((o) => (
+                                        <label key={o.key} className="sa-chip small">
+                                            <input
+                                                type="checkbox"
+                                                disabled={!canSeeField(key, o.key)}
+                                                checked={fieldOn(key, o.key)}
+                                                onChange={() => onToggleField(key, o.key)}
+                                            />
+                                            {o.label}{o.required ? " *" : ""}
+                                        </label>
+                                    ))}
+                                </div>
+                            </td>
+                        </tr>
+                    ),
+                ];
+            })}
+        </>
+    );
+}
