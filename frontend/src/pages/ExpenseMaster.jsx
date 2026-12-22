@@ -13,10 +13,25 @@ import "../css/ExpenseMaster.css";
 
 const API = "http://127.0.0.1:8000/expense";
 
+// Login token and opened company
+const authHeaders = () => {
+    const token = localStorage.getItem("access");
+    const company = JSON.parse(localStorage.getItem("openedCompany") || "null");
+
+    return {
+        ...(token && { Authorization: `Bearer ${token}` }),
+        ...(company && { "X-Company-ID": String(company.id) })
+    };
+};
+
 const request = async (url, options = {}) => {
     const res = await fetch(`${API}${url}`, {
-        headers: { "Content-Type": "application/json" },
-        ...options
+        ...options,
+        headers: {
+            "Content-Type": "application/json",
+            ...authHeaders(),
+            ...options.headers
+        }
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) throw new Error(data.message || "Server error");
