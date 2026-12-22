@@ -2,9 +2,9 @@ from django.db import models
 from decimal import Decimal
 from ledger.models import Ledger
 from purchase.models import Purchase
+from company.scoping import CompanyModel
 
-
-class Payment(models.Model):
+class Payment(CompanyModel):
     AGAINST_CHOICES = [
         ("Purchase Invoices", "Purchase Invoices"),
         ("Advance Payment", "Advance Payment"),
@@ -30,7 +30,7 @@ class Payment(models.Model):
         return self.voucher_no
 
 
-class PaymentMode(models.Model):
+class PaymentMode(CompanyModel):
     MODE_CHOICES = [
         ("Bank Transfer", "Bank Transfer"),
         ("Cash", "Cash"),
@@ -50,7 +50,7 @@ class PaymentMode(models.Model):
         return f"{self.mode} - {self.amount}"
 
 
-class PaymentAllocation(models.Model):
+class PaymentAllocation(CompanyModel):
     payment = models.ForeignKey(Payment, on_delete=models.CASCADE,related_name="allocations")
     invoice = models.ForeignKey(Purchase, on_delete=models.PROTECT,related_name="payment_allocations")
     amount = models.DecimalField(max_digits=14, decimal_places=2)
@@ -59,7 +59,7 @@ class PaymentAllocation(models.Model):
         return f"{self.payment.voucher_no} - {self.amount}"
 
 
-class LedgerEntry(models.Model):
+class LedgerEntry(CompanyModel):
     ledger = models.ForeignKey(Ledger, on_delete=models.PROTECT,related_name="payment_ledger_entries")
     payment = models.ForeignKey(Payment, on_delete=models.CASCADE,related_name="entries")
     date = models.DateField()

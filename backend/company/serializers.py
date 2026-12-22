@@ -17,6 +17,12 @@ class CompanySerializer(FieldAccessMixin, serializers.ModelSerializer):
         required=False
     )
 
+    gstin = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True
+    )
+
     stateCode = serializers.CharField(
         source="state_code",
         required=False,

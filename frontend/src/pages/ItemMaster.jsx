@@ -1,7 +1,9 @@
+
 import { useEffect, useMemo, useState } from "react";
 import "../css/ItemMaster.css";
 import { authFetch } from "../api/auth";
 import { canSeeField } from "../api/permissions";
+import { useCompany } from "../context/CompanyContext";
 
 const API = "http://127.0.0.1:8000/api/";
 
@@ -14,7 +16,7 @@ const fromApi = (i) => ({
     group: i.group_name,
     uom: i.uom,
     hsn: i.hsn,
-    gstRate: i.gst_rate,
+    gstRate: String(i.gst_rate ?? "18"),
     salesPrice: i.sales_price,
     purchasePrice: i.purchase_price,
     salesTaxInclusive: i.sales_tax_inclusive,
@@ -24,11 +26,11 @@ const fromApi = (i) => ({
     reorderLevel: i.reorder_level,
     maintainBatch: i.maintain_batch,
     maintainExpiry: i.maintain_expiry,
-    status: i.status,
+    status: i.status || "Active",
     deleted: i.is_deleted
 });
 
-// helper to send JSON to Django (adds login token + company header)
+// Helper to send JSON to Django
 const sendJson = (url, body = {}) =>
     authFetch(url, {
         method: "POST",
@@ -68,7 +70,7 @@ const emptyForm = {
     status: "Active"
 };
 
-/* ---------- SVG ICONS (no extra library needed) ---------- */
+/* ---------- SVG ICONS ---------- */
 
 const svgProps = {
     width: 17,
@@ -82,7 +84,9 @@ const svgProps = {
 };
 
 const IconPlus = () => (
-    <svg {...svgProps}><path d="M12 5v14M5 12h14" /></svg>
+    <svg {...svgProps}>
+        <path d="M12 5v14M5 12h14" />
+    </svg>
 );
 
 const IconTrash = () => (
@@ -95,7 +99,10 @@ const IconTrash = () => (
 );
 
 const IconSearch = () => (
-    <svg {...svgProps}><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
+    <svg {...svgProps}>
+        <circle cx="11" cy="11" r="7" />
+        <path d="M21 21l-4.3-4.3" />
+    </svg>
 );
 
 const IconEye = () => (
@@ -119,15 +126,22 @@ const IconFilter = () => (
 );
 
 const IconChevronUp = () => (
-    <svg {...svgProps} width={14} height={14}><path d="M18 15l-6-6-6 6" /></svg>
+    <svg {...svgProps} width={14} height={14}>
+        <path d="M18 15l-6-6-6 6" />
+    </svg>
 );
 
 const IconRestore = () => (
-    <svg {...svgProps}><path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8" /><path d="M3 3v5h5" /></svg>
+    <svg {...svgProps}>
+        <path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8" />
+        <path d="M3 3v5h5" />
+    </svg>
 );
 
 const IconClose = () => (
-    <svg {...svgProps}><path d="M18 6L6 18M6 6l12 12" /></svg>
+    <svg {...svgProps}>
+        <path d="M18 6L6 18M6 6l12 12" />
+    </svg>
 );
 
 // Columns that support sort + filter
@@ -143,15 +157,28 @@ const sortableColumns = {
 
 export default function ItemMaster() {
 
+    // Selected company information
+    const { openedCompany } = useCompany();
+
+    // Registration Type from Company Master
+    const registrationType =
+        openedCompany?.registrationType || "Regular";
+
+    // GST rates based on Registration Type
+    const gstRateOptions = useMemo(() => {
+        if (registrationType === "Composition") {
+            return ["1", "2", "3", "4", "5"];
+        }
+
+        return ["0", "5", "12", "18", "28"];
+    }, [registrationType]);
+
     // can the logged-in user see this item field?
-    // keys: short_name, sku, group, uom, hsn, gst_rate, sales_price, purchase_price,
-    // sales_tax_inclusive, purchase_tax_inclusive, opening_qty, valuation_rate,
-    // reorder_level, maintain_batch, maintain_expiry, status
     const show = (field) => canSeeField("item", field);
 
     const [items, setItems] = useState([]);
     const [deletedItems, setDeletedItems] = useState([]);
-    const [groupList, setGroupList] = useState([]);   // item groups from Django
+    const [groupList, setGroupList] = useState([]);
 
     const [panelOpen, setPanelOpen] = useState(false);
     const [showDeleted, setShowDeleted] = useState(false);
@@ -162,7 +189,7 @@ export default function ItemMaster() {
     const [search, setSearch] = useState("");
     const [error, setError] = useState("");
 
-    const [form, setForm] = useState(emptyForm);
+    const [form, setForm] = useState({ ...emptyForm });
 
     // Column sort / filter state
     const [sort, setSort] = useState({ key: null, dir: "asc" });
@@ -174,39 +201,90 @@ export default function ItemMaster() {
 
     // which form sections have anything to show
     const showPricing =
-        show("hsn") || show("gst_rate") || show("sales_price") || show("purchase_price");
-    const showPriceCards = show("sales_price") || show("purchase_price");
-    const showStock =
-        show("opening_qty") || show("valuation_rate") || show("reorder_level") ||
-        show("maintain_batch") || show("maintain_expiry");
-    const showStockNumbers =
-        show("opening_qty") || show("valuation_rate") || show("reorder_level");
-    const showControls = show("maintain_batch") || show("maintain_expiry");
+        show("hsn") ||
+        show("gst_rate") ||
+        show("sales_price") ||
+        show("purchase_price");
 
+    const showPriceCards =
+        show("sales_price") || show("purchase_price");
+
+    const showStock =
+        show("opening_qty") ||
+        show("valuation_rate") ||
+        show("reorder_level") ||
+        show("maintain_batch") ||
+        show("maintain_expiry");
+
+    const showStockNumbers =
+        show("opening_qty") ||
+        show("valuation_rate") ||
+        show("reorder_level");
+
+    const showControls =
+        show("maintain_batch") || show("maintain_expiry");
+
+    /* ---------- REGISTRATION TYPE CHANGE ---------- */
+
+    useEffect(() => {
+        setForm((prev) => {
+            const currentRate = String(prev.gstRate);
+
+            if (!gstRateOptions.includes(currentRate)) {
+                return {
+                    ...prev,
+                    gstRate:
+                        registrationType === "Composition" ? "1" : "0"
+                };
+            }
+
+            return prev;
+        });
+    }, [registrationType, gstRateOptions]);
 
     /* ---------- LOAD DATA FROM DJANGO ---------- */
 
     const loadItems = async () => {
         try {
             const res = await authFetch(`${API}items/`);
-            const data = (await res.json()).map(fromApi);
+
+            if (!res.ok) {
+                throw new Error("Unable to load items.");
+            }
+
+            const responseData = await res.json();
+            const data = responseData.map(fromApi);
+
             setItems(data.filter((i) => !i.deleted));
             setDeletedItems(data.filter((i) => i.deleted));
-        } catch {
-            setError("Cannot connect to server.");
+
+        } catch (err) {
+            console.error("Load Items Error:", err);
+            setError("Cannot load items from server.");
         }
     };
 
     const loadGroups = async () => {
         try {
             const res = await authFetch(`${API}groups/`);
+
+            if (!res.ok) {
+                throw new Error("Unable to load item groups.");
+            }
+
             const data = await res.json();
+
             setGroupList(
                 data
                     .filter((g) => !g.is_deleted)
-                    .map((g) => ({ id: g.id, groupName: g.group_name }))
+                    .map((g) => ({
+                        id: g.id,
+                        groupName: g.group_name
+                    }))
             );
-        } catch {
+
+        } catch (err) {
+            console.error("Load Groups Error:", err);
             setError("Cannot load item groups.");
         }
     };
@@ -216,13 +294,11 @@ export default function ItemMaster() {
         loadGroups();
     }, []);
 
-
     // Search, filter and sort items
     const visibleItems = useMemo(() => {
 
         const source = showDeleted ? deletedItems : items;
 
-        // search only in the fields this user is allowed to see
         let rows = source.filter((item) =>
             [
                 item.name,
@@ -236,9 +312,10 @@ export default function ItemMaster() {
                 .includes(search.toLowerCase())
         );
 
-        // column filters
+        // Column filters
         Object.entries(columnFilters).forEach(([key, text]) => {
-            if (!text) return;
+            if (!text || !sortableColumns[key]) return;
+
             rows = rows.filter((item) =>
                 String(sortableColumns[key](item))
                     .toLowerCase()
@@ -246,75 +323,103 @@ export default function ItemMaster() {
             );
         });
 
-        // sorting
+        // Sorting
         if (sort.key) {
             const getValue = sortableColumns[sort.key];
+
             rows = [...rows].sort((a, b) => {
                 const x = getValue(a);
                 const y = getValue(b);
-                const result = typeof x === "number"
-                    ? x - y
-                    : String(x).localeCompare(String(y));
+
+                const result =
+                    typeof x === "number"
+                        ? x - y
+                        : String(x).localeCompare(String(y));
+
                 return sort.dir === "asc" ? result : -result;
             });
         }
 
         return rows;
 
-    }, [items, deletedItems, search, showDeleted, columnFilters, sort]);
-
+    }, [
+        items,
+        deletedItems,
+        search,
+        showDeleted,
+        columnFilters,
+        sort
+    ]);
 
     // Toggle sort on a column
     const toggleSort = (key) => {
         setSort((current) =>
             current.key === key
-                ? { key, dir: current.dir === "asc" ? "desc" : "asc" }
-                : { key, dir: "asc" }
+                ? {
+                    key,
+                    dir: current.dir === "asc" ? "desc" : "asc"
+                }
+                : {
+                    key,
+                    dir: "asc"
+                }
         );
     };
 
     // Update a column filter
     const updateColumnFilter = (key, value) => {
-        setColumnFilters((current) => ({ ...current, [key]: value }));
+        setColumnFilters((current) => ({
+            ...current,
+            [key]: value
+        }));
     };
-
 
     // Update form fields
     const updateField = (field, value) => {
-
         setForm((current) => ({
             ...current,
             [field]: value
         }));
-
     };
-
 
     // Open Add Item form
     const openAdd = () => {
-
         setEditingId(null);
-        setForm({ ...emptyForm });
+
+        setForm({
+            ...emptyForm,
+            gstRate:
+                registrationType === "Composition" ? "1" : "18"
+        });
+
         setError("");
         setViewingItem(null);
         setPanelOpen(true);
-
     };
-
 
     // Open Edit Item form
     const openEdit = (item) => {
 
-        // hidden fields arrive as undefined, keep the empty defaults for them
         const present = Object.fromEntries(
-            Object.entries(item).filter(([, v]) => v !== undefined && v !== null)
+            Object.entries(item).filter(
+                ([, v]) => v !== undefined && v !== null
+            )
         );
+
+        const itemRate = String(item.gstRate ?? "18");
 
         setEditingId(item.id);
 
         setForm({
             ...emptyForm,
             ...present,
+
+            gstRate: gstRateOptions.includes(itemRate)
+                ? itemRate
+                : registrationType === "Composition"
+                    ? "1"
+                    : "0",
+
             salesPrice: String(item.salesPrice ?? ""),
             purchasePrice: String(item.purchasePrice ?? ""),
             openingQty: String(item.openingQty ?? "0"),
@@ -325,11 +430,9 @@ export default function ItemMaster() {
         setError("");
         setViewingItem(null);
         setPanelOpen(true);
-
     };
 
-
-    // Validate and save item (add / update)
+    // Validate and save item
     const saveItem = async (event) => {
 
         event.preventDefault();
@@ -368,26 +471,45 @@ export default function ItemMaster() {
             return;
         }
 
-        if (show("hsn") && !/^\d{4,8}$/.test((form.hsn || "").trim())) {
+        if (
+            show("hsn") &&
+            !/^\d{4,8}$/.test((form.hsn || "").trim())
+        ) {
             setError("Enter a valid HSN code (4 to 8 digits).");
+            return;
+        }
+
+        // GST rate validation based on company registration type
+        if (
+            show("gst_rate") &&
+            !gstRateOptions.includes(String(form.gstRate))
+        ) {
+            setError(
+                `Invalid GST Rate for ${registrationType} Registration Type.`
+            );
             return;
         }
 
         if (
             (show("opening_qty") && Number(form.openingQty) < 0) ||
-            (show("valuation_rate") && Number(form.valuationRate || 0) < 0) ||
-            (show("reorder_level") && Number(form.reorderLevel || 0) < 0)
+            (show("valuation_rate") &&
+                Number(form.valuationRate || 0) < 0) ||
+            (show("reorder_level") &&
+                Number(form.reorderLevel || 0) < 0)
         ) {
             setError("Stock and rate values cannot be negative.");
             return;
         }
 
         // Check duplicate SKU
-        const duplicateSKU = show("sku") && sku && items.some(
-            (item) =>
-                (item.sku || "").toLowerCase() === sku.toLowerCase() &&
-                item.id !== editingId
-        );
+        const duplicateSKU =
+            show("sku") &&
+            sku &&
+            items.some(
+                (item) =>
+                    (item.sku || "").toLowerCase() === sku.toLowerCase() &&
+                    item.id !== editingId
+            );
 
         if (duplicateSKU) {
             setError("This SKU already exists.");
@@ -406,7 +528,7 @@ export default function ItemMaster() {
             return;
         }
 
-        // Django needs the group ID, the dropdown holds the group name
+        // Django needs the group ID
         const selectedGroup = groupList.find(
             (g) => g.groupName === form.group
         );
@@ -436,12 +558,15 @@ export default function ItemMaster() {
             status: form.status
         };
 
-        // never send a field this user cannot see (it would overwrite the real value)
+        // Do not send fields this user cannot see
         Object.keys(payload).forEach((key) => {
-            if (key !== "name" && !show(key)) delete payload[key];
+            if (key !== "name" && !show(key)) {
+                delete payload[key];
+            }
         });
 
         try {
+
             const url = editingId
                 ? `${API}items/update/${editingId}/`
                 : `${API}items/add/`;
@@ -450,7 +575,11 @@ export default function ItemMaster() {
 
             if (!res.ok) {
                 const data = await res.json();
-                setError(data.error || data.message || "Something went wrong.");
+                setError(
+                    data.error ||
+                    data.message ||
+                    "Something went wrong."
+                );
                 return;
             }
 
@@ -460,41 +589,56 @@ export default function ItemMaster() {
             setEditingId(null);
             setForm({ ...emptyForm });
             setError("");
-        } catch {
+
+        } catch (err) {
+            console.error("Save Item Error:", err);
             setError("Cannot connect to server.");
         }
-
     };
 
-
-    // Delete item (move to Deleted Items)
+    // Delete item
     const deleteItem = async (item) => {
 
         if (!window.confirm(`Move "${item.name}" to Deleted Items?`)) {
             return;
         }
 
-        await sendJson(`${API}items/trash/${item.id}/`);
-        await loadItems();
+        try {
+            const res = await sendJson(`${API}items/trash/${item.id}/`);
 
+            if (!res.ok) {
+                const data = await res.json();
+                alert(data.error || "Unable to delete item.");
+                return;
+            }
+
+            await loadItems();
+
+        } catch (err) {
+            console.error(err);
+            alert("Cannot connect to server.");
+        }
     };
-
 
     // Restore deleted item
     const restoreItem = async (item) => {
 
-        const res = await sendJson(`${API}items/restore/${item.id}/`);
+        try {
+            const res = await sendJson(`${API}items/restore/${item.id}/`);
 
-        if (!res.ok) {
-            const data = await res.json();
-            alert(data.error || "Cannot restore this item.");
-            return;
+            if (!res.ok) {
+                const data = await res.json();
+                alert(data.error || "Cannot restore this item.");
+                return;
+            }
+
+            await loadItems();
+
+        } catch (err) {
+            console.error(err);
+            alert("Cannot connect to server.");
         }
-
-        await loadItems();
-
     };
-
 
     // Permanently delete
     const permanentlyDelete = async (item) => {
@@ -503,53 +647,59 @@ export default function ItemMaster() {
             return;
         }
 
-        await sendJson(`${API}items/delete/${item.id}/`);
-        await loadItems();
+        try {
+            const res = await sendJson(`${API}items/delete/${item.id}/`);
 
+            if (!res.ok) {
+                const data = await res.json();
+                alert(data.error || "Cannot permanently delete item.");
+                return;
+            }
+
+            await loadItems();
+
+        } catch (err) {
+            console.error(err);
+            alert("Cannot connect to server.");
+        }
     };
-
 
     // Switch deleted items
     const toggleDeleted = () => {
-
         setShowDeleted((current) => !current);
         setSearch("");
         setPanelOpen(false);
         setViewingItem(null);
         setOpenFilter(null);
-
     };
-
 
     // Format currency
     const formatPrice = (price) => {
-
         return Number(price || 0).toLocaleString("en-IN", {
             style: "currency",
             currency: "INR",
             minimumFractionDigits: 2
         });
-
     };
 
-
-    // Header cell with filter + sort icons (like Item Groups)
+    // Header cell with filter + sort icons
     const renderSortableTh = (label, key) => (
-
-        <th>
-
+        <th key={key}>
             <div className="item-th-inner">
-
                 <span>{label}</span>
 
                 <div className="item-th-tools">
 
                     <button
                         type="button"
-                        className={`item-th-btn ${columnFilters[key] ? "active" : ""}`}
+                        className={`item-th-btn ${
+                            columnFilters[key] ? "active" : ""
+                        }`}
                         title="Filter"
                         onClick={() =>
-                            setOpenFilter((current) => (current === key ? null : key))
+                            setOpenFilter((current) =>
+                                current === key ? null : key
+                            )
                         }
                     >
                         <IconFilter />
@@ -557,48 +707,46 @@ export default function ItemMaster() {
 
                     <button
                         type="button"
-                        className={`item-th-btn ${sort.key === key ? "active" : ""} ${sort.key === key && sort.dir === "desc" ? "desc" : ""}`}
+                        className={`item-th-btn ${
+                            sort.key === key ? "active" : ""
+                        } ${
+                            sort.key === key && sort.dir === "desc"
+                                ? "desc"
+                                : ""
+                        }`}
                         title="Sort"
                         onClick={() => toggleSort(key)}
                     >
                         <IconChevronUp />
                     </button>
-
                 </div>
-
             </div>
 
             {openFilter === key && (
-
                 <div className="item-filter-pop">
-
                     <input
                         type="text"
                         autoFocus
                         placeholder={`Filter ${label}...`}
                         value={columnFilters[key] || ""}
-                        onChange={(e) => updateColumnFilter(key, e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && setOpenFilter(null)}
+                        onChange={(e) =>
+                            updateColumnFilter(key, e.target.value)
+                        }
+                        onKeyDown={(e) =>
+                            e.key === "Enter" && setOpenFilter(null)
+                        }
                     />
-
                 </div>
-
             )}
-
         </th>
-
     );
 
-
     return (
-
         <main className="item-master-page">
 
             {/* LEFT SIDE - ITEM MASTER TABLE */}
 
             <section className="item-main">
-
-                {/* TOOLBAR : title + buttons (left), search (right) */}
 
                 <header className="item-toolbar">
 
@@ -609,7 +757,6 @@ export default function ItemMaster() {
                         </h1>
 
                         {!showDeleted && (
-
                             <button
                                 className="item-btn item-btn-primary"
                                 onClick={openAdd}
@@ -617,7 +764,6 @@ export default function ItemMaster() {
                                 <IconPlus />
                                 Add Item
                             </button>
-
                         )}
 
                         <button
@@ -630,9 +776,7 @@ export default function ItemMaster() {
 
                     </div>
 
-
                     <div className="item-search-area">
-
                         <IconSearch />
 
                         <input
@@ -642,11 +786,9 @@ export default function ItemMaster() {
                             placeholder="Search item name, SKU, group or HSN..."
                             aria-label="Search items"
                         />
-
                     </div>
 
                 </header>
-
 
                 {/* ITEM TABLE */}
 
@@ -655,7 +797,6 @@ export default function ItemMaster() {
                     <table className="item-table">
 
                         <thead>
-
                             <tr>
                                 {renderSortableTh("Item Name", "name")}
                                 {show("sku") && renderSortableTh("SKU", "sku")}
@@ -675,14 +816,11 @@ export default function ItemMaster() {
                                     {showDeleted ? "Restore" : "Delete"}
                                 </th>
                             </tr>
-
                         </thead>
-
 
                         <tbody>
 
                             {visibleItems.map((item) => (
-
                                 <tr key={item.id}>
 
                                     <td>
@@ -694,11 +832,17 @@ export default function ItemMaster() {
                                         </button>
                                     </td>
 
-                                    {show("sku") && <td>{item.sku || "—"}</td>}
+                                    {show("sku") && (
+                                        <td>{item.sku || "—"}</td>
+                                    )}
 
-                                    {show("group") && <td>{item.group}</td>}
+                                    {show("group") && (
+                                        <td>{item.group}</td>
+                                    )}
 
-                                    {show("uom") && <td>{item.uom}</td>}
+                                    {show("uom") && (
+                                        <td>{item.uom}</td>
+                                    )}
 
                                     {show("sales_price") && (
                                         <td className="item-price">
@@ -714,15 +858,17 @@ export default function ItemMaster() {
 
                                     {show("status") && (
                                         <td>
-                                            <span className={`item-status ${(item.status || "").toLowerCase()}`}>
+                                            <span
+                                                className={`item-status ${
+                                                    (item.status || "").toLowerCase()
+                                                }`}
+                                            >
                                                 {(item.status || "").toUpperCase()}
                                             </span>
                                         </td>
                                     )}
 
-
                                     <td className="item-action-col">
-
                                         <button
                                             className="item-icon-btn"
                                             title="View"
@@ -730,14 +876,10 @@ export default function ItemMaster() {
                                         >
                                             <IconEye />
                                         </button>
-
                                     </td>
 
-
                                     {!showDeleted && (
-
                                         <td className="item-action-col">
-
                                             <button
                                                 className="item-icon-btn"
                                                 title="Edit"
@@ -745,16 +887,12 @@ export default function ItemMaster() {
                                             >
                                                 <IconPencil />
                                             </button>
-
                                         </td>
-
                                     )}
-
 
                                     <td className="item-action-col">
 
                                         {showDeleted ? (
-
                                             <>
                                                 <button
                                                     className="item-icon-btn restore"
@@ -772,9 +910,7 @@ export default function ItemMaster() {
                                                     <IconTrash />
                                                 </button>
                                             </>
-
                                         ) : (
-
                                             <button
                                                 className="item-icon-btn danger"
                                                 title="Delete"
@@ -782,29 +918,18 @@ export default function ItemMaster() {
                                             >
                                                 <IconTrash />
                                             </button>
-
                                         )}
 
                                     </td>
-
                                 </tr>
-
                             ))}
 
-
                             {visibleItems.length === 0 && (
-
                                 <tr>
-
-                                    <td
-                                        colSpan={12}
-                                        className="item-empty"
-                                    >
+                                    <td colSpan={12} className="item-empty">
                                         No items found.
                                     </td>
-
                                 </tr>
-
                             )}
 
                         </tbody>
@@ -815,11 +940,9 @@ export default function ItemMaster() {
 
             </section>
 
-
             {/* RIGHT SIDE - ADD / EDIT ITEM PANEL */}
 
             {panelOpen && !showDeleted && (
-
                 <aside className="item-panel">
 
                     <div className="item-panel-header">
@@ -829,8 +952,12 @@ export default function ItemMaster() {
                         </h2>
 
                         {show("status") && (
-                            <span className={`item-status ${form.status.toLowerCase()}`}>
-                                {form.status.toUpperCase()}
+                            <span
+                                className={`item-status ${
+                                    (form.status || "").toLowerCase()
+                                }`}
+                            >
+                                {(form.status || "").toUpperCase()}
                             </span>
                         )}
 
@@ -844,11 +971,7 @@ export default function ItemMaster() {
 
                     </div>
 
-
-                    <form
-                        className="item-form"
-                        onSubmit={saveItem}
-                    >
+                    <form className="item-form" onSubmit={saveItem}>
 
                         {/* BASIC DETAILS */}
 
@@ -864,7 +987,9 @@ export default function ItemMaster() {
                                     <input
                                         type="text"
                                         value={form.name}
-                                        onChange={(e) => updateField("name", e.target.value)}
+                                        onChange={(e) =>
+                                            updateField("name", e.target.value)
+                                        }
                                         placeholder="e.g., Wireless Mouse"
                                         autoFocus
                                     />
@@ -877,7 +1002,9 @@ export default function ItemMaster() {
                                         <input
                                             type="text"
                                             value={form.shortName}
-                                            onChange={(e) => updateField("shortName", e.target.value)}
+                                            onChange={(e) =>
+                                                updateField("shortName", e.target.value)
+                                            }
                                             placeholder="For POS print"
                                         />
                                     </div>
@@ -885,9 +1012,7 @@ export default function ItemMaster() {
 
                             </div>
 
-
                             {(show("sku") || show("group") || show("uom")) && (
-
                                 <div className="item-form-grid three-columns">
 
                                     {show("sku") && (
@@ -897,12 +1022,13 @@ export default function ItemMaster() {
                                             <input
                                                 type="text"
                                                 value={form.sku}
-                                                onChange={(e) => updateField("sku", e.target.value)}
+                                                onChange={(e) =>
+                                                    updateField("sku", e.target.value)
+                                                }
                                                 placeholder="BARCODE / SKU"
                                             />
                                         </div>
                                     )}
-
 
                                     {show("group") && (
                                         <div className="item-field">
@@ -910,20 +1036,22 @@ export default function ItemMaster() {
 
                                             <select
                                                 value={form.group}
-                                                onChange={(e) => updateField("group", e.target.value)}
+                                                onChange={(e) =>
+                                                    updateField("group", e.target.value)
+                                                }
                                             >
-                                                <option value="">-- Select Group --</option>
+                                                <option value="">
+                                                    -- Select Group --
+                                                </option>
 
                                                 {itemGroups.map((group) => (
                                                     <option key={group} value={group}>
                                                         {group}
                                                     </option>
                                                 ))}
-
                                             </select>
                                         </div>
                                     )}
-
 
                                     {show("uom") && (
                                         <div className="item-field">
@@ -931,37 +1059,36 @@ export default function ItemMaster() {
 
                                             <select
                                                 value={form.uom}
-                                                onChange={(e) => updateField("uom", e.target.value)}
+                                                onChange={(e) =>
+                                                    updateField("uom", e.target.value)
+                                                }
                                             >
-                                                <option value="">-- Select UOM --</option>
+                                                <option value="">
+                                                    -- Select UOM --
+                                                </option>
 
                                                 {uomOptions.map((uom) => (
                                                     <option key={uom} value={uom}>
                                                         {uom}
                                                     </option>
                                                 ))}
-
                                             </select>
                                         </div>
                                     )}
 
                                 </div>
-
                             )}
 
                         </div>
 
-
                         {/* TAX AND PRICING */}
 
                         {showPricing && (
-
                             <div className="item-form-section">
 
                                 <h3>TAX & PRICING</h3>
 
                                 {(show("hsn") || show("gst_rate")) && (
-
                                     <div className="item-form-grid two-columns">
 
                                         {show("hsn") && (
@@ -972,12 +1099,16 @@ export default function ItemMaster() {
                                                     type="text"
                                                     maxLength="8"
                                                     value={form.hsn}
-                                                    onChange={(e) => updateField("hsn", e.target.value.replace(/\D/g, ""))}
+                                                    onChange={(e) =>
+                                                        updateField(
+                                                            "hsn",
+                                                            e.target.value.replace(/\D/g, "")
+                                                        )
+                                                    }
                                                     placeholder="Enter HSN Code"
                                                 />
                                             </div>
                                         )}
-
 
                                         {show("gst_rate") && (
                                             <div className="item-field">
@@ -985,26 +1116,27 @@ export default function ItemMaster() {
 
                                                 <select
                                                     value={form.gstRate}
-                                                    onChange={(e) => updateField("gstRate", e.target.value)}
+                                                    onChange={(e) =>
+                                                        updateField("gstRate", e.target.value)
+                                                    }
                                                 >
-                                                    <option value="0">0%</option>
-                                                    <option value="0.25">0.25%</option>
-                                                    <option value="3">3%</option>
-                                                    <option value="5">5%</option>
-                                                    <option value="12">12%</option>
-                                                    <option value="18">18%</option>
-                                                    <option value="28">28%</option>
+                                                    {gstRateOptions.map((rate) => (
+                                                        <option key={rate} value={rate}>
+                                                            {rate}%
+                                                        </option>
+                                                    ))}
                                                 </select>
+
+                                                <small>
+                                                    Registration Type: {registrationType}
+                                                </small>
                                             </div>
                                         )}
 
                                     </div>
-
                                 )}
 
-
                                 {showPriceCards && (
-
                                     <div className="item-form-grid two-columns price-cards">
 
                                         {show("sales_price") && (
@@ -1017,7 +1149,9 @@ export default function ItemMaster() {
                                                     min="0"
                                                     step="0.01"
                                                     value={form.salesPrice}
-                                                    onChange={(e) => updateField("salesPrice", e.target.value)}
+                                                    onChange={(e) =>
+                                                        updateField("salesPrice", e.target.value)
+                                                    }
                                                     placeholder="0.00"
                                                 />
 
@@ -1026,7 +1160,12 @@ export default function ItemMaster() {
                                                         <input
                                                             type="checkbox"
                                                             checked={form.salesTaxInclusive}
-                                                            onChange={(e) => updateField("salesTaxInclusive", e.target.checked)}
+                                                            onChange={(e) =>
+                                                                updateField(
+                                                                    "salesTaxInclusive",
+                                                                    e.target.checked
+                                                                )
+                                                            }
                                                         />
                                                         Sales Price is Tax Inclusive
                                                     </label>
@@ -1034,7 +1173,6 @@ export default function ItemMaster() {
 
                                             </div>
                                         )}
-
 
                                         {show("purchase_price") && (
                                             <div className="price-card">
@@ -1046,7 +1184,9 @@ export default function ItemMaster() {
                                                     min="0"
                                                     step="0.01"
                                                     value={form.purchasePrice}
-                                                    onChange={(e) => updateField("purchasePrice", e.target.value)}
+                                                    onChange={(e) =>
+                                                        updateField("purchasePrice", e.target.value)
+                                                    }
                                                     placeholder="0.00"
                                                 />
 
@@ -1055,7 +1195,12 @@ export default function ItemMaster() {
                                                         <input
                                                             type="checkbox"
                                                             checked={form.purchaseTaxInclusive}
-                                                            onChange={(e) => updateField("purchaseTaxInclusive", e.target.checked)}
+                                                            onChange={(e) =>
+                                                                updateField(
+                                                                    "purchaseTaxInclusive",
+                                                                    e.target.checked
+                                                                )
+                                                            }
                                                         />
                                                         Purchase Price is Tax Inclusive
                                                     </label>
@@ -1065,24 +1210,19 @@ export default function ItemMaster() {
                                         )}
 
                                     </div>
-
                                 )}
 
                             </div>
-
                         )}
-
 
                         {/* OPENING STOCK */}
 
                         {showStock && (
-
                             <div className="item-form-section">
 
                                 <h3>OPENING STOCK & CONTROLS</h3>
 
                                 {showStockNumbers && (
-
                                     <div className="item-form-grid three-columns">
 
                                         {show("opening_qty") && (
@@ -1094,12 +1234,13 @@ export default function ItemMaster() {
                                                     min="0"
                                                     step="0.001"
                                                     value={form.openingQty}
-                                                    onChange={(e) => updateField("openingQty", e.target.value)}
+                                                    onChange={(e) =>
+                                                        updateField("openingQty", e.target.value)
+                                                    }
                                                     placeholder="0"
                                                 />
                                             </div>
                                         )}
-
 
                                         {show("valuation_rate") && (
                                             <div className="item-field">
@@ -1110,12 +1251,13 @@ export default function ItemMaster() {
                                                     min="0"
                                                     step="0.01"
                                                     value={form.valuationRate}
-                                                    onChange={(e) => updateField("valuationRate", e.target.value)}
+                                                    onChange={(e) =>
+                                                        updateField("valuationRate", e.target.value)
+                                                    }
                                                     placeholder="Cost Price"
                                                 />
                                             </div>
                                         )}
-
 
                                         {show("reorder_level") && (
                                             <div className="item-field">
@@ -1126,83 +1268,79 @@ export default function ItemMaster() {
                                                     min="0"
                                                     step="0.001"
                                                     value={form.reorderLevel}
-                                                    onChange={(e) => updateField("reorderLevel", e.target.value)}
+                                                    onChange={(e) =>
+                                                        updateField("reorderLevel", e.target.value)
+                                                    }
                                                     placeholder="Alert at"
                                                 />
                                             </div>
                                         )}
 
                                     </div>
-
                                 )}
 
-
                                 {showControls && (
-
                                     <div className="item-control-box">
 
                                         {show("maintain_batch") && (
                                             <label className="item-checkbox">
-
                                                 <input
                                                     type="checkbox"
                                                     checked={form.maintainBatch}
-                                                    onChange={(e) => updateField("maintainBatch", e.target.checked)}
+                                                    onChange={(e) =>
+                                                        updateField(
+                                                            "maintainBatch",
+                                                            e.target.checked
+                                                        )
+                                                    }
                                                 />
-
                                                 Maintain Batch
-
                                             </label>
                                         )}
 
-
                                         {show("maintain_expiry") && (
                                             <label className="item-checkbox">
-
                                                 <input
                                                     type="checkbox"
                                                     checked={form.maintainExpiry}
-                                                    onChange={(e) => updateField("maintainExpiry", e.target.checked)}
+                                                    onChange={(e) =>
+                                                        updateField(
+                                                            "maintainExpiry",
+                                                            e.target.checked
+                                                        )
+                                                    }
                                                 />
-
                                                 Maintain Expiry
-
                                             </label>
                                         )}
 
                                     </div>
-
                                 )}
 
                             </div>
-
                         )}
-
 
                         {/* STATUS */}
 
                         {show("status") && (
-
                             <div className="item-form-section">
 
                                 <div className="item-field">
-
                                     <label>Item Status</label>
 
                                     <select
                                         value={form.status}
-                                        onChange={(e) => updateField("status", e.target.value)}
+                                        onChange={(e) =>
+                                            updateField("status", e.target.value)
+                                        }
                                     >
                                         <option value="Active">Active</option>
                                         <option value="Inactive">Inactive</option>
                                     </select>
-
                                 </div>
 
                             </div>
-
                         )}
-
 
                         {/* ERROR */}
 
@@ -1211,7 +1349,6 @@ export default function ItemMaster() {
                                 {error}
                             </p>
                         )}
-
 
                         {/* FORM BUTTONS */}
 
@@ -1237,14 +1374,11 @@ export default function ItemMaster() {
                     </form>
 
                 </aside>
-
             )}
-
 
             {/* VIEW ITEM DETAILS */}
 
             {viewingItem && (
-
                 <div
                     className="item-modal-backdrop"
                     onClick={() => setViewingItem(null)}
@@ -1268,29 +1402,117 @@ export default function ItemMaster() {
 
                         </div>
 
-
                         <div className="item-detail-grid">
 
-                            <div><span>Item Name</span><strong>{viewingItem.name}</strong></div>
-                            {show("short_name") && <div><span>Short Name</span><strong>{viewingItem.shortName || "—"}</strong></div>}
-                            {show("sku") && <div><span>SKU</span><strong>{viewingItem.sku || "—"}</strong></div>}
-                            {show("group") && <div><span>Item Group</span><strong>{viewingItem.group}</strong></div>}
-                            {show("uom") && <div><span>UOM</span><strong>{viewingItem.uom}</strong></div>}
-                            {show("hsn") && <div><span>HSN Code</span><strong>{viewingItem.hsn}</strong></div>}
-                            {show("gst_rate") && <div><span>GST Rate</span><strong>{viewingItem.gstRate}%</strong></div>}
-                            {show("sales_price") && <div><span>Sales Price</span><strong>{formatPrice(viewingItem.salesPrice)}</strong></div>}
-                            {show("purchase_price") && <div><span>Purchase Price</span><strong>{formatPrice(viewingItem.purchasePrice)}</strong></div>}
-                            {show("opening_qty") && <div><span>Opening Qty</span><strong>{viewingItem.openingQty}</strong></div>}
-                            {show("valuation_rate") && <div><span>Valuation Rate</span><strong>{formatPrice(viewingItem.valuationRate)}</strong></div>}
-                            {show("reorder_level") && <div><span>Reorder Level</span><strong>{viewingItem.reorderLevel}</strong></div>}
-                            {show("maintain_batch") && <div><span>Maintain Batch</span><strong>{viewingItem.maintainBatch ? "Yes" : "No"}</strong></div>}
-                            {show("maintain_expiry") && <div><span>Maintain Expiry</span><strong>{viewingItem.maintainExpiry ? "Yes" : "No"}</strong></div>}
+                            <div>
+                                <span>Item Name</span>
+                                <strong>{viewingItem.name}</strong>
+                            </div>
+
+                            {show("short_name") && (
+                                <div>
+                                    <span>Short Name</span>
+                                    <strong>{viewingItem.shortName || "—"}</strong>
+                                </div>
+                            )}
+
+                            {show("sku") && (
+                                <div>
+                                    <span>SKU</span>
+                                    <strong>{viewingItem.sku || "—"}</strong>
+                                </div>
+                            )}
+
+                            {show("group") && (
+                                <div>
+                                    <span>Item Group</span>
+                                    <strong>{viewingItem.group}</strong>
+                                </div>
+                            )}
+
+                            {show("uom") && (
+                                <div>
+                                    <span>UOM</span>
+                                    <strong>{viewingItem.uom}</strong>
+                                </div>
+                            )}
+
+                            {show("hsn") && (
+                                <div>
+                                    <span>HSN Code</span>
+                                    <strong>{viewingItem.hsn}</strong>
+                                </div>
+                            )}
+
+                            {show("gst_rate") && (
+                                <div>
+                                    <span>GST Rate</span>
+                                    <strong>{viewingItem.gstRate}%</strong>
+                                </div>
+                            )}
+
+                            {show("sales_price") && (
+                                <div>
+                                    <span>Sales Price</span>
+                                    <strong>{formatPrice(viewingItem.salesPrice)}</strong>
+                                </div>
+                            )}
+
+                            {show("purchase_price") && (
+                                <div>
+                                    <span>Purchase Price</span>
+                                    <strong>{formatPrice(viewingItem.purchasePrice)}</strong>
+                                </div>
+                            )}
+
+                            {show("opening_qty") && (
+                                <div>
+                                    <span>Opening Qty</span>
+                                    <strong>{viewingItem.openingQty}</strong>
+                                </div>
+                            )}
+
+                            {show("valuation_rate") && (
+                                <div>
+                                    <span>Valuation Rate</span>
+                                    <strong>{formatPrice(viewingItem.valuationRate)}</strong>
+                                </div>
+                            )}
+
+                            {show("reorder_level") && (
+                                <div>
+                                    <span>Reorder Level</span>
+                                    <strong>{viewingItem.reorderLevel}</strong>
+                                </div>
+                            )}
+
+                            {show("maintain_batch") && (
+                                <div>
+                                    <span>Maintain Batch</span>
+                                    <strong>
+                                        {viewingItem.maintainBatch ? "Yes" : "No"}
+                                    </strong>
+                                </div>
+                            )}
+
+                            {show("maintain_expiry") && (
+                                <div>
+                                    <span>Maintain Expiry</span>
+                                    <strong>
+                                        {viewingItem.maintainExpiry ? "Yes" : "No"}
+                                    </strong>
+                                </div>
+                            )}
 
                             {show("status") && (
                                 <div>
                                     <span>Status</span>
                                     <strong>
-                                        <span className={`item-status ${(viewingItem.status || "").toLowerCase()}`}>
+                                        <span
+                                            className={`item-status ${
+                                                (viewingItem.status || "").toLowerCase()
+                                            }`}
+                                        >
                                             {(viewingItem.status || "").toUpperCase()}
                                         </span>
                                     </strong>
@@ -1298,7 +1520,6 @@ export default function ItemMaster() {
                             )}
 
                         </div>
-
 
                         <button
                             className="item-btn item-btn-primary item-modal-done"
@@ -1310,11 +1531,8 @@ export default function ItemMaster() {
                     </section>
 
                 </div>
-
             )}
 
         </main>
-
     );
-
 }

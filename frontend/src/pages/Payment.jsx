@@ -189,7 +189,6 @@ const IconArrowDown = () => (
 /* ==============================
    PAYMENT ENTRY
 ============================== */
-
 function PaymentEntry({
     mode = "add",
     data = null,
@@ -206,10 +205,12 @@ function PaymentEntry({
         data?.against || "Purchase Invoices"
     );
 
+    // Party / Ledger state
     const [partyId, setPartyId] = useState(
         data?.partyId ? String(data.partyId) : ""
     );
 
+    // Bank / Cash state
     const [bankLedger, setBankLedger] = useState(
         String(data?.bankLedgerId || data?.modes?.[0]?.ledgerId || "")
     );
@@ -219,6 +220,8 @@ function PaymentEntry({
     const [vNo, setVNo] = useState(data?.voucherNo || voucherNo);
     const [editingNo, setEditingNo] = useState(false);
     const [error, setError] = useState("");
+
+    // Your remaining existing states and functions continue here.
 
     const [settle, setSettle] = useState(() => {
         const result = {};
@@ -375,7 +378,7 @@ function PaymentEntry({
         }
 
         const party = ledgers.find(
-            (item) => String(item.id) === partyId
+            (item) => String(item.id) === String(partyId)
         );
 
         const payload = {

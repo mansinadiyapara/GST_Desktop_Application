@@ -1,9 +1,9 @@
 from django.db import models
 from ledger.models import Ledger
 from sale.models import Sale
+from company.scoping import CompanyModel
 
-
-class Receipt(models.Model):
+class Receipt(CompanyModel):
     AGAINST_CHOICES = [
         ("Sales Invoices", "Sales Invoices"),
         ("Advance Receipt", "Advance Receipt"),
@@ -29,7 +29,7 @@ class Receipt(models.Model):
         return self.voucher_no
 
 
-class ReceiptMode(models.Model):
+class ReceiptMode(CompanyModel):
     receipt = models.ForeignKey(Receipt, on_delete=models.CASCADE, related_name="modes")
     mode = models.CharField(max_length=30)
     ledger = models.ForeignKey(Ledger, on_delete=models.PROTECT, related_name="receipt_mode_entries")
@@ -39,13 +39,13 @@ class ReceiptMode(models.Model):
     bank_name = models.CharField(max_length=100, blank=True)
 
 
-class ReceiptAllocation(models.Model):
+class ReceiptAllocation(CompanyModel):
     receipt = models.ForeignKey(Receipt, on_delete=models.CASCADE, related_name="allocations")
     invoice = models.ForeignKey(Sale, on_delete=models.PROTECT, related_name="receipt_allocations")
     amount = models.DecimalField(max_digits=14, decimal_places=2)
 
 
-class LedgerEntry(models.Model):
+class LedgerEntry(CompanyModel):
     ledger = models.ForeignKey(Ledger, on_delete=models.PROTECT, related_name="receipt_ledger_entries")
     receipt = models.ForeignKey(Receipt, on_delete=models.CASCADE, related_name="entries")
     date = models.DateField()

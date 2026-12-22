@@ -18,13 +18,12 @@ import Payment from "./pages/Payment";
 import PaymentLedger from "./pages/PaymentLedger";
 import Receipt from "./pages/Receipt";
 import ExpenseMaster from "./pages/ExpenseMaster";
+import Setting from "./pages/Setting";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/login";
 import Signup from "./pages/Signup";
-import Setting from "./pages/Setting";
 
 import {
-    loginApi,
     signupApi,
     saveSession,
     clearSession,
@@ -59,17 +58,15 @@ function App() {
     }, []);
 
     const handleLogin = async (form) => {
-        // loginApi throws an Error on failure; the Login form shows err.message
-        const data = await loginApi(form);   // { access, refresh, user }
-        saveSession(data);
-        setUser(data.user);
         try {
-            const { data } = await api.post("auth/login/", form);
+            const { data } = await api.post("auth/login/", form);   // { access, refresh, user }
             saveSession(data);
             localStorage.removeItem("openedCompany");
             setUser(data.user);   // this opens the dashboard
         } catch (err) {
-            throw new Error(err.response?.data?.message || "Cannot sign in.");
+            throw new Error(
+                err.response?.data?.message || err.message || "Cannot sign in."
+            );
         }
     };
 

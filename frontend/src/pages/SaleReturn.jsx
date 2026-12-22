@@ -2,29 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import api from "../api/axios";
 import "../css/SaleReturn.css";
 
-/* =====================================================
-   SALES RETURN  (list -> select invoice -> return entry)
-
-   All data comes from Django (app "sale"):
-     GET    sales/                              invoices that can be returned
-     GET    sale-lookups/                       customer ledgers + items
-     GET    sales-returns/?deleted=all          returns (active + deleted)
-     POST   sales-returns/                      add
-     PUT    sales-returns/<id>/                 edit
-     DELETE sales-returns/<id>/                 soft delete
-     POST   sales-returns/<id>/restore/         restore
-     DELETE sales-returns/<id>/permanent-delete/
-
-   Flow
-   ----
-   1. List page            : "Sales Return Master"
-   2. "Add Return"         : opens "Select Sales Invoice to Return"
-   3. "Create Return ->"   : opens "Sales Return Entry" (filled from invoice)
-      "Skip / Manual Return": opens an empty "Sales Return Entry"
-   4. Edit / View          : opens the same entry form from the list
-   ===================================================== */
-
-// Your company state (decides IGST or CGST + SGST)
 const COMPANY_STATE = "Gujarat";
 
 const saleLedgers = [
@@ -32,7 +9,7 @@ const saleLedgers = [
     "Interstate Sales",
 ];
 
-// All Indian states and union territories
+
 const states = [
     "Andhra Pradesh",
     "Arunachal Pradesh",

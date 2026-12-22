@@ -153,7 +153,7 @@ const IconClose = () => (
 
 function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) {
 
-    const { expenseLedgers, bankLedgers, vendors, nextVoucherNo: voucherNo } = masters;
+    const { expenseLedgers, bankLedgers, nextVoucherNo: voucherNo } = masters;
     const [saving, setSaving] = useState(false);
 
     const readOnly = mode === "view";
@@ -384,16 +384,34 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
 
                     <div className="ex-field ex-grow-2">
                         <label>Paid To / Vendor / Beneficiary</label>
-                        <input
-                            type="text"
-                            list="ex-vendors"
-                            placeholder="Search or select vendor..."
+
+                        <select
+                            className="ex-input"
                             value={vendor}
                             onChange={(e) => setVendor(e.target.value)}
-                        />
-                        <datalist id="ex-vendors">
-                            {vendors.map((v) => <option key={v.id} value={v.name} />)}
-                        </datalist>
+                        >
+                            <option value="">Select Ledger...</option>
+
+                            <optgroup label="Direct Expenses">
+                                {expenseLedgers
+                                    .filter(l => l.groupName === "Direct Expenses")
+                                    .map(l => (
+                                        <option key={l.id} value={l.name}>
+                                            {l.name}
+                                        </option>
+                                    ))}
+                            </optgroup>
+
+                            <optgroup label="Indirect Expenses">
+                                {expenseLedgers
+                                    .filter(l => l.groupName === "Indirect Expenses")
+                                    .map(l => (
+                                        <option key={l.id} value={l.name}>
+                                            {l.name}
+                                        </option>
+                                    ))}
+                            </optgroup>
+                        </select>
                     </div>
 
                     <div className="ex-field ex-grow-1">

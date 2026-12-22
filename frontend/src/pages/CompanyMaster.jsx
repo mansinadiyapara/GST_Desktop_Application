@@ -2,13 +2,18 @@ import { useState, useEffect } from "react";
 import api from "../api/axios";
 
 import {
-    Plus, Trash2, Search, Eye, Pencil, Trash,
-    ArrowLeft, X, Check, Building2
+    Plus,
+    Trash2,
+    Search,
+    Eye,
+    Pencil,
+    Trash,
+    ArrowLeft,
+    Check
 } from "lucide-react";
 
 import { useCompany } from "../context/CompanyContext";
 import "../css/CompanyMaster.css";
-
 
 const emptyCompany = {
     companyName: "",
@@ -43,9 +48,8 @@ function CompanyMaster() {
     const [editingId, setEditingId] = useState(null);
     const [errors, setErrors] = useState({});
 
-     // Fetch companies from Django backend
+    // Fetch companies from Django backend
     const fetchCompanies = async () => {
-
         try {
             setLoading(true);
 
@@ -62,7 +66,7 @@ function CompanyMaster() {
         }
     };
 
-    // Fetch companies when the page loads
+    // Fetch companies when page loads
     useEffect(() => {
         fetchCompanies();
     }, []);
@@ -85,7 +89,10 @@ function CompanyMaster() {
             company.gstin,
             company.pan,
             company.registrationType
-        ].join(" ").toLowerCase().includes(search.toLowerCase())
+        ]
+            .join(" ")
+            .toLowerCase()
+            .includes(search.toLowerCase())
     );
 
     // Update form values
@@ -95,12 +102,19 @@ function CompanyMaster() {
 
         setForm(prev => ({
             ...prev,
-            [name]: value
+            [name]: value,
+
+            // Clear GSTIN when GSTIN is not applicable
+            ...(name === "registrationType" &&
+                ["Composition", "Unregistered"].includes(value)
+                ? { gstin: "" }
+                : {})
         }));
 
         setErrors(prev => ({
             ...prev,
-            [name]: ""
+            [name]: "",
+            ...(name === "registrationType" ? { gstin: "" } : {})
         }));
     };
 
@@ -127,11 +141,8 @@ function CompanyMaster() {
     const openAdd = () => {
 
         setForm({ ...emptyCompany });
-
         setEditingId(null);
-
         setErrors({});
-
         setScreen("form");
     };
 
@@ -183,17 +194,33 @@ function CompanyMaster() {
             newErrors.companyName = "Company name is required";
         }
 
-        if (!form.gstin.trim()) {
-            newErrors.gstin = "GSTIN is required";
-        } else if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(form.gstin.trim().toUpperCase())) {
-            newErrors.gstin = "Enter a valid GSTIN format";
+        // GSTIN validation only for Regular and SEZ
+        if (["Regular", "SEZ"].includes(form.registrationType)) {
+
+            if (!form.gstin.trim()) {
+                newErrors.gstin = "GSTIN is required";
+
+            } else if (
+                !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(
+                    form.gstin.trim().toUpperCase()
+                )
+            ) {
+                newErrors.gstin = "Enter a valid GSTIN format";
+            }
         }
 
-        if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
+        if (
+            form.email &&
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)
+        ) {
             newErrors.email = "Enter a valid email";
         }
 
-        if (form.validFrom && form.validTo && form.validTo < form.validFrom) {
+        if (
+            form.validFrom &&
+            form.validTo &&
+            form.validTo < form.validFrom
+        ) {
             newErrors.validTo = "Valid To must be after Valid From";
         }
 
@@ -213,24 +240,25 @@ function CompanyMaster() {
 
             const formData = new FormData();
 
-            // Prepare company details
             const companyData = {
                 ...form,
                 companyName: form.companyName.trim(),
-                gstin: form.gstin.trim().toUpperCase(),
+                gstin: ["Composition", "Unregistered"].includes(
+                    form.registrationType
+                )
+                    ? ""
+                    : form.gstin.trim().toUpperCase(),
                 pan: form.pan.trim().toUpperCase()
             };
 
             // Add fields to FormData
             Object.entries(companyData).forEach(([key, value]) => {
 
-                // Skip empty or missing values
                 if (value === undefined || value === null) {
                     return;
                 }
 
-                // Only upload new files.
-                // Existing image URLs should not be uploaded again.
+                // Only upload new files
                 if (["logo", "stamp", "signature"].includes(key)) {
 
                     if (value instanceof File) {
@@ -240,7 +268,7 @@ function CompanyMaster() {
                     return;
                 }
 
-                // Do not send empty date values
+                // Skip empty date values
                 if (
                     ["validFrom", "validTo"].includes(key) &&
                     value === ""
@@ -252,35 +280,43 @@ function CompanyMaster() {
             });
 
             if (editingId !== null) {
-
-                // Update existing company
                 const response = await api.put(
                     `companies/${editingId}/`,
-                    formData
+                    formData,
+                    {
+                        headers: {
+                            "Content-Type": "multipart/form-data"
+                        }
+                    }
                 );
 
-                // Keep the header name up to date
                 if (openedCompany?.id === editingId) {
                     setOpenedCompany({
                         id: editingId,
-                        companyName: response.data.companyName
+                        companyName:
+                            response.data.companyName || companyData.companyName,
+                        registrationType:
+                            response.data.registrationType || companyData.registrationType
                     });
                 }
 
                 alert("Company updated successfully!");
 
-            } else {
+                } else {
+                    await api.post(
+                        "companies/",
+                        formData,
+                        {
+                            headers: {
+                                "Content-Type": "multipart/form-data"
+                            }
+                        }
+                    );
 
-                // Add new company
-                await api.post(
-                    "companies/",
-                    formData
-                );
+                    alert("Company added successfully!");
+                }
 
-                alert("Company added successfully!");
-            }
-
-            // Refresh company list from Django
+            // Refresh company list
             await fetchCompanies();
 
             setScreen("list");
@@ -295,8 +331,10 @@ function CompanyMaster() {
             if (error.response) {
 
                 console.log("STATUS:", error.response.status);
-
-                console.log("DJANGO VALIDATION ERRORS:", error.response.data);
+                console.log(
+                    "DJANGO VALIDATION ERRORS:",
+                    error.response.data
+                );
 
                 alert(
                     "Django Error:\n" +
@@ -325,7 +363,6 @@ function CompanyMaster() {
 
             await api.delete(`companies/${company.id}/`);
 
-            // A deleted company cannot stay opened
             if (openedCompany?.id === company.id) {
                 setOpenedCompany(null);
             }
@@ -382,22 +419,21 @@ function CompanyMaster() {
         }
     };
 
-    // Open company (shown in the header)
+    // Open company
     const openCompany = (company) => {
+
         setOpenedCompany({
             id: company.id,
-            companyName: company.companyName
+            companyName: company.companyName,
+            registrationType: company.registrationType || "Regular"
         });
     };
 
     const backToList = () => {
 
         setScreen("list");
-
         setSelectedCompany(null);
-
         setEditingId(null);
-
         setErrors({});
     };
 
@@ -448,7 +484,9 @@ function CompanyMaster() {
                         />
 
                         {errors.companyName && (
-                            <small className="error">{errors.companyName}</small>
+                            <small className="error">
+                                {errors.companyName}
+                            </small>
                         )}
 
                         <label>Address</label>
@@ -464,17 +502,32 @@ function CompanyMaster() {
 
                             <div>
                                 <label>Pincode</label>
-                                <input name="pincode" value={form.pincode} onChange={handleChange} readOnly={readOnly}/>
+                                <input
+                                    name="pincode"
+                                    value={form.pincode}
+                                    onChange={handleChange}
+                                    readOnly={readOnly}
+                                />
                             </div>
 
                             <div>
                                 <label>City</label>
-                                <input name="city" value={form.city} onChange={handleChange} readOnly={readOnly}/>
+                                <input
+                                    name="city"
+                                    value={form.city}
+                                    onChange={handleChange}
+                                    readOnly={readOnly}
+                                />
                             </div>
 
                             <div>
                                 <label>State</label>
-                                <input name="state" value={form.state} onChange={handleChange} readOnly={readOnly}/>
+                                <input
+                                    name="state"
+                                    value={form.state}
+                                    onChange={handleChange}
+                                    readOnly={readOnly}
+                                />
                             </div>
 
                         </div>
@@ -483,13 +536,28 @@ function CompanyMaster() {
 
                             <div>
                                 <label>Contact / Mobile</label>
-                                <input name="contact" value={form.contact} onChange={handleChange} readOnly={readOnly}/>
+                                <input
+                                    name="contact"
+                                    value={form.contact}
+                                    onChange={handleChange}
+                                    readOnly={readOnly}
+                                />
                             </div>
 
                             <div>
                                 <label>Email</label>
-                                <input name="email" value={form.email} onChange={handleChange} readOnly={readOnly}/>
-                                {errors.email && <small className="error">{errors.email}</small>}
+                                <input
+                                    name="email"
+                                    value={form.email}
+                                    onChange={handleChange}
+                                    readOnly={readOnly}
+                                />
+
+                                {errors.email && (
+                                    <small className="error">
+                                        {errors.email}
+                                    </small>
+                                )}
                             </div>
 
                         </div>
@@ -503,6 +571,7 @@ function CompanyMaster() {
                         <div className="field-row">
 
                             <div>
+
                                 <label>Reg. Type</label>
 
                                 <select
@@ -511,26 +580,54 @@ function CompanyMaster() {
                                     onChange={handleChange}
                                     disabled={readOnly}
                                 >
-                                    <option>Regular</option>
-                                    <option>Composition</option>
-                                    <option>Unregistered</option>
-                                    <option>SEZ</option>
+                                    <option value="Regular">
+                                        Regular
+                                    </option>
+
+                                    <option value="Composition">
+                                        Composition
+                                    </option>
+
+                                    <option value="Unregistered">
+                                        Unregistered
+                                    </option>
+
+                                    <option value="SEZ">
+                                        SEZ
+                                    </option>
+
                                 </select>
+
                             </div>
 
-                            <div>
-                                <label>GSTIN *</label>
+                            {/* GSTIN field only for Regular and SEZ */}
 
-                                <input
-                                    name="gstin"
-                                    value={form.gstin}
-                                    onChange={handleChange}
-                                    readOnly={readOnly}
-                                    maxLength={15}
-                                />
+                            {["Regular", "SEZ"].includes(
+                                form.registrationType
+                            ) && (
 
-                                {errors.gstin && <small className="error">{errors.gstin}</small>}
-                            </div>
+                                <div>
+
+                                    <label>GSTIN *</label>
+
+                                    <input
+                                        name="gstin"
+                                        value={form.gstin}
+                                        onChange={handleChange}
+                                        readOnly={readOnly}
+                                        maxLength={15}
+                                        placeholder="Enter GSTIN"
+                                    />
+
+                                    {errors.gstin && (
+                                        <small className="error">
+                                            {errors.gstin}
+                                        </small>
+                                    )}
+
+                                </div>
+
+                            )}
 
                         </div>
 
@@ -538,12 +635,24 @@ function CompanyMaster() {
 
                             <div>
                                 <label>State Code / State</label>
-                                <input name="stateCode" value={form.stateCode} onChange={handleChange} readOnly={readOnly}/>
+
+                                <input
+                                    name="stateCode"
+                                    value={form.stateCode}
+                                    onChange={handleChange}
+                                    readOnly={readOnly}
+                                />
                             </div>
 
                             <div>
                                 <label>PAN Number</label>
-                                <input name="pan" value={form.pan} onChange={handleChange} readOnly={readOnly}/>
+
+                                <input
+                                    name="pan"
+                                    value={form.pan}
+                                    onChange={handleChange}
+                                    readOnly={readOnly}
+                                />
                             </div>
 
                         </div>
@@ -552,13 +661,32 @@ function CompanyMaster() {
 
                             <div>
                                 <label>Valid From</label>
-                                <input type="date" name="validFrom" value={form.validFrom} onChange={handleChange} readOnly={readOnly}/>
+
+                                <input
+                                    type="date"
+                                    name="validFrom"
+                                    value={form.validFrom}
+                                    onChange={handleChange}
+                                    readOnly={readOnly}
+                                />
                             </div>
 
                             <div>
                                 <label>Valid To</label>
-                                <input type="date" name="validTo" value={form.validTo} onChange={handleChange} readOnly={readOnly}/>
-                                {errors.validTo && <small className="error">{errors.validTo}</small>}
+
+                                <input
+                                    type="date"
+                                    name="validTo"
+                                    value={form.validTo}
+                                    onChange={handleChange}
+                                    readOnly={readOnly}
+                                />
+
+                                {errors.validTo && (
+                                    <small className="error">
+                                        {errors.validTo}
+                                    </small>
+                                )}
                             </div>
 
                         </div>
@@ -573,25 +701,43 @@ function CompanyMaster() {
 
                     <h4>▌ Style 1</h4>
 
-                    {UploadBox({ label: "Company Logo (As a Logo or Header)", field: "logo" })}
+                    {UploadBox({
+                        label: "Company Logo (As a Logo or Header)",
+                        field: "logo"
+                    })}
 
                     <div className="field-row">
 
-                        {UploadBox({ label: "Company Stamp", field: "stamp" })}
+                        {UploadBox({
+                            label: "Company Stamp",
+                            field: "stamp"
+                        })}
 
-                        {UploadBox({ label: "Authorized Signature", field: "signature" })}
+                        {UploadBox({
+                            label: "Authorized Signature",
+                            field: "signature"
+                        })}
 
                     </div>
 
                     <h4>▌ Style 2</h4>
 
-                    {UploadBox({ label: "Company Logo (As a Logo or Header)", field: "logo" })}
+                    {UploadBox({
+                        label: "Company Logo (As a Logo or Header)",
+                        field: "logo"
+                    })}
 
                     <div className="field-row">
 
-                        {UploadBox({ label: "Company Stamp", field: "stamp" })}
+                        {UploadBox({
+                            label: "Company Stamp",
+                            field: "stamp"
+                        })}
 
-                        {UploadBox({ label: "Authorized Signature", field: "signature" })}
+                        {UploadBox({
+                            label: "Authorized Signature",
+                            field: "signature"
+                        })}
 
                     </div>
 
@@ -604,10 +750,14 @@ function CompanyMaster() {
                 <div className="form-footer">
 
                     <button type="submit" className="save-btn">
-                        <Check size={16}/> Save (F2)
+                        <Check size={16} /> Save (F2)
                     </button>
 
-                    <button type="button" className="cancel-btn" onClick={backToList}>
+                    <button
+                        type="button"
+                        className="cancel-btn"
+                        onClick={backToList}
+                    >
                         Cancel
                     </button>
 
@@ -629,8 +779,11 @@ function CompanyMaster() {
 
                     <h2>View Company</h2>
 
-                    <button onClick={backToList} className="cancel-btn">
-                        <ArrowLeft size={16}/> Back to List
+                    <button
+                        onClick={backToList}
+                        className="cancel-btn"
+                    >
+                        <ArrowLeft size={16} /> Back to List
                     </button>
 
                 </div>
@@ -641,12 +794,8 @@ function CompanyMaster() {
         );
     }
 
+    // Company view component
     function CompanyView({ company }) {
-
-        const displayFile = (file) => {
-            if (!file) return "Not uploaded";
-            return file.name || "Uploaded";
-        };
 
         return (
 
@@ -688,14 +837,21 @@ function CompanyMaster() {
                             ["PAN Number", company.pan],
                             ["Valid From", company.validFrom],
                             ["Valid To", company.validTo]
-                        ].map(([label, value]) => (
+                        ]
+                            .filter(([label]) =>
+                                label !== "GSTIN" ||
+                                !["Composition", "Unregistered"].includes(
+                                    company.registrationType
+                                )
+                            )
+                            .map(([label, value]) => (
 
-                            <div className="view-field" key={label}>
-                                <label>{label}</label>
-                                <p>{value || "—"}</p>
-                            </div>
+                                <div className="view-field" key={label}>
+                                    <label>{label}</label>
+                                    <p>{value || "—"}</p>
+                                </div>
 
-                        ))}
+                            ))}
 
                     </div>
 
@@ -707,11 +863,16 @@ function CompanyMaster() {
 
                     <div className="view-field">
                         <label>Company Logo</label>
+
                         {company.logo ? (
                             <img
                                 src={company.logo}
                                 alt="Company Logo"
-                                style={{ width: "120px", maxHeight: "100px", objectFit: "contain" }}
+                                style={{
+                                    width: "120px",
+                                    maxHeight: "100px",
+                                    objectFit: "contain"
+                                }}
                             />
                         ) : (
                             <p>Not uploaded</p>
@@ -720,11 +881,16 @@ function CompanyMaster() {
 
                     <div className="view-field">
                         <label>Company Stamp</label>
+
                         {company.stamp ? (
                             <img
                                 src={company.stamp}
                                 alt="Company Stamp"
-                                style={{ width: "120px", maxHeight: "100px", objectFit: "contain" }}
+                                style={{
+                                    width: "120px",
+                                    maxHeight: "100px",
+                                    objectFit: "contain"
+                                }}
                             />
                         ) : (
                             <p>Not uploaded</p>
@@ -733,6 +899,7 @@ function CompanyMaster() {
 
                     <div className="view-field">
                         <label>Authorized Signature</label>
+
                         {company.signature ? (
                             <img
                                 src={company.signature}
@@ -762,10 +929,18 @@ function CompanyMaster() {
             <div className="company-page">
 
                 <div className="company-topbar">
-                    <h2>{editingId ? "Edit Company" : "Add Company"}</h2>
-                    <button className="cancel-btn" onClick={backToList}>
-                        <ArrowLeft size={16}/> Back to List
+
+                    <h2>
+                        {editingId ? "Edit Company" : "Add Company"}
+                    </h2>
+
+                    <button
+                        className="cancel-btn"
+                        onClick={backToList}
+                    >
+                        <ArrowLeft size={16} /> Back to List
                     </button>
+
                 </div>
 
                 {CompanyForm()}
@@ -787,11 +962,14 @@ function CompanyMaster() {
 
                         <h2>Deleted Companies</h2>
 
-                        <button className="cancel-btn" onClick={() => {
-                            setScreen("list");
-                            setSearch("");
-                        }}>
-                            <ArrowLeft size={16}/> Active Companies
+                        <button
+                            className="cancel-btn"
+                            onClick={() => {
+                                setScreen("list");
+                                setSearch("");
+                            }}
+                        >
+                            <ArrowLeft size={16} /> Active Companies
                         </button>
 
                     </div>
@@ -820,13 +998,14 @@ function CompanyMaster() {
         );
     }
 
+    // Search input
     function SearchInput({ search, setSearch }) {
 
         return (
 
             <div className="company-search">
 
-                <Search size={16}/>
+                <Search size={16} />
 
                 <input
                     placeholder="Search companies..."
@@ -838,6 +1017,7 @@ function CompanyMaster() {
         );
     }
 
+    // Company table
     function CompanyTable({
         companies,
         deleted,
@@ -865,7 +1045,9 @@ function CompanyMaster() {
                             <th>Status</th>
                             <th>Action</th>
                             <th>View</th>
+
                             {!deleted && <th>Edit</th>}
+
                             <th>Delete</th>
                         </tr>
 
@@ -876,7 +1058,10 @@ function CompanyMaster() {
                         {companies.length === 0 ? (
 
                             <tr>
-                                <td colSpan={deleted ? 9 : 10} className="empty-row">
+                                <td
+                                    colSpan={deleted ? 9 : 10}
+                                    className="empty-row"
+                                >
                                     No companies found.
                                 </td>
                             </tr>
@@ -885,15 +1070,19 @@ function CompanyMaster() {
 
                             <tr key={company.id}>
 
-                                <td className="company-name">{company.companyName}</td>
+                                <td className="company-name">
+                                    {company.companyName}
+                                </td>
 
                                 <td>{company.registrationType}</td>
 
-                                <td>{company.gstin}</td>
+                                <td>{company.gstin || "—"}</td>
 
                                 <td>{company.pan}</td>
 
-                                <td>{company.validFrom} - {company.validTo}</td>
+                                <td>
+                                    {company.validFrom} - {company.validTo}
+                                </td>
 
                                 <td>
                                     <span className="status-active">
@@ -902,15 +1091,24 @@ function CompanyMaster() {
                                 </td>
 
                                 <td>
+
                                     {deleted ? (
-                                        <button className="restore-btn" onClick={() => onRestore(company)}>
-                                            <Check size={14}/> Restore
+
+                                        <button
+                                            className="restore-btn"
+                                            onClick={() => onRestore(company)}
+                                        >
+                                            <Check size={14} /> Restore
                                         </button>
+
                                     ) : openedCompany?.id === company.id ? (
+
                                         <span className="opened-label">
-                                            <Check size={14}/> Opened
+                                            <Check size={14} /> Opened
                                         </span>
+
                                     ) : (
+
                                         <button
                                             type="button"
                                             className="open-btn"
@@ -918,33 +1116,46 @@ function CompanyMaster() {
                                         >
                                             Open
                                         </button>
+
                                     )}
+
                                 </td>
 
                                 <td>
-                                    <button className="table-action" onClick={() => onView(company)}>
-                                        <Eye size={17}/>
+                                    <button
+                                        className="table-action"
+                                        onClick={() => onView(company)}
+                                    >
+                                        <Eye size={17} />
                                     </button>
                                 </td>
 
                                 {!deleted && (
+
                                     <td>
-                                        <button className="table-action" onClick={() => onEdit(company)}>
-                                            <Pencil size={17}/>
+                                        <button
+                                            className="table-action"
+                                            onClick={() => onEdit(company)}
+                                        >
+                                            <Pencil size={17} />
                                         </button>
                                     </td>
+
                                 )}
 
                                 <td>
+
                                     <button
                                         className="table-action danger"
-                                        onClick={() => deleted
-                                            ? onPermanentDelete(company)
-                                            : onDelete(company)
+                                        onClick={() =>
+                                            deleted
+                                                ? onPermanentDelete(company)
+                                                : onDelete(company)
                                         }
                                     >
-                                        <Trash size={17}/>
+                                        <Trash size={17} />
                                     </button>
+
                                 </td>
 
                             </tr>
@@ -969,8 +1180,11 @@ function CompanyMaster() {
 
                     <h2>Company Master</h2>
 
-                    <button className="add-company-btn" onClick={openAdd}>
-                        <Plus size={17}/> Add Company
+                    <button
+                        className="add-company-btn"
+                        onClick={openAdd}
+                    >
+                        <Plus size={17} /> Add Company
                     </button>
 
                     <button
@@ -980,7 +1194,7 @@ function CompanyMaster() {
                             setScreen("deleted");
                         }}
                     >
-                        <Trash2 size={16}/> Deleted Companies
+                        <Trash2 size={16} /> Deleted Companies
                     </button>
 
                 </div>
