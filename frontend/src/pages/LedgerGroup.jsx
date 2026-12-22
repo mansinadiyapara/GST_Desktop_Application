@@ -1,22 +1,50 @@
+
 import { useEffect, useMemo, useState } from "react";
 import "../css/LedgerGroup.css";
 
 const API = "http://127.0.0.1:8000/api/ledger-groups/";
+
+// =====================================================
+// STATIC DEFAULT LEDGER GROUPS
+// =====================================================
+
+const DEFAULT_GROUPS = [
+    { id: "static-1", name: "Capital Account", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-2", name: "Cash", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-3", name: "Current Assets", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-4", name: "Current Liabilities", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-5", name: "Direct Expenses", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-6", name: "Fixed Assets", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-7", name: "Indirect Expenses", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-8", name: "Purchase", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-9", name: "Sales", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+];
+
+// =====================================================
+// API FORMAT
+// =====================================================
 
 const fromApi = (g) => ({
     id: g.id,
     name: g.name,
     parent: g.parent_name || "Primary",
     status: g.status || "Active",
-    deleted: g.is_deleted
+    deleted: Boolean(g.is_deleted),
+    isStatic: false,
 });
 
 const sendJson = (url, body = {}) =>
     fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
+        headers: {
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
     });
+
+// =====================================================
+// ICONS
+// =====================================================
 
 const svgProps = {
     width: 17,
@@ -26,11 +54,13 @@ const svgProps = {
     stroke: "currentColor",
     strokeWidth: 2,
     strokeLinecap: "round",
-    strokeLinejoin: "round"
+    strokeLinejoin: "round",
 };
 
 const IconPlus = () => (
-    <svg {...svgProps}><path d="M12 5v14M5 12h14" /></svg>
+    <svg {...svgProps}>
+        <path d="M12 5v14M5 12h14" />
+    </svg>
 );
 
 const IconTrash = () => (
@@ -83,17 +113,28 @@ const IconRestore = () => (
 );
 
 const IconClose = () => (
-    <svg {...svgProps}><path d="M18 6L6 18M6 6l12 12" /></svg>
+    <svg {...svgProps}>
+        <path d="M18 6L6 18M6 6l12 12" />
+    </svg>
 );
+
+// =====================================================
+// SORTABLE COLUMNS
+// =====================================================
 
 const sortableColumns = {
     name: (g) => g.name,
     parent: (g) => g.parent,
-    status: (g) => g.status
+    status: (g) => g.status,
 };
 
+// =====================================================
+// MAIN COMPONENT
+// =====================================================
+
 export default function LedgerGroups() {
-    const [groups, setGroups] = useState([]);
+
+    const [groups, setGroups] = useState(DEFAULT_GROUPS);
     const [deletedGroups, setDeletedGroups] = useState([]);
 
     const [panelOpen, setPanelOpen] = useState(false);
@@ -103,32 +144,64 @@ export default function LedgerGroups() {
     const [viewingGroup, setViewingGroup] = useState(null);
 
     const [search, setSearch] = useState("");
+
     const [form, setForm] = useState({
         name: "",
         parent: "",
-        status: "Active"
+        status: "Active",
     });
 
     const [error, setError] = useState("");
-    const [sort, setSort] = useState({ key: null, dir: "asc" });
+    const [sort, setSort] = useState({
+        key: null,
+        dir: "asc",
+    });
+
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
+
+    // =================================================
+    // LOAD BACKEND GROUPS + STATIC GROUPS
+    // =================================================
 
     const loadGroups = async () => {
         try {
             const res = await fetch(API);
-            if (!res.ok) throw new Error("Unable to load ledger groups.");
+
+            if (!res.ok) {
+                throw new Error("Unable to load backend ledger groups.");
+            }
 
             const responseData = await res.json();
+
             const data = Array.isArray(responseData)
                 ? responseData
                 : responseData.results || responseData.data || [];
 
             const formatted = data.map(fromApi);
-            setGroups(formatted.filter((g) => !g.deleted));
-            setDeletedGroups(formatted.filter((g) => g.deleted));
+
+            // Keep static groups and backend groups together.
+            // If a backend group has the same name as a static
+            // group, don't display it twice.
+
+            const dynamicGroups = formatted.filter(
+                (g) =>
+                    !DEFAULT_GROUPS.some(
+                        (s) => s.name.toLowerCase() === g.name.toLowerCase()
+                    )
+            );
+
+            setGroups([...DEFAULT_GROUPS, ...dynamicGroups.filter(g => !g.deleted)]);
+
+            setDeletedGroups(
+                dynamicGroups.filter((g) => g.deleted)
+            );
+
             setError("");
+
         } catch (err) {
+            // Static groups will still remain visible.
+            setGroups(DEFAULT_GROUPS);
             setError(err.message || "Cannot connect to server.");
         }
     };
@@ -137,7 +210,12 @@ export default function LedgerGroups() {
         loadGroups();
     }, []);
 
+    // =================================================
+    // SEARCH + FILTER + SORT
+    // =================================================
+
     const visibleGroups = useMemo(() => {
+
         const source = showDeleted ? deletedGroups : groups;
 
         let rows = source.filter((group) =>
@@ -147,65 +225,134 @@ export default function LedgerGroups() {
         );
 
         Object.entries(columnFilters).forEach(([key, text]) => {
+
             if (!text) return;
+
             rows = rows.filter((group) =>
                 String(sortableColumns[key](group))
                     .toLowerCase()
                     .includes(text.toLowerCase())
             );
+
         });
 
         if (sort.key) {
+
             const getValue = sortableColumns[sort.key];
+
             rows = [...rows].sort((a, b) => {
-                const result = String(getValue(a)).localeCompare(String(getValue(b)));
+
+                const result = String(getValue(a)).localeCompare(
+                    String(getValue(b))
+                );
+
                 return sort.dir === "asc" ? result : -result;
+
             });
+
         }
 
         return rows;
-    }, [groups, deletedGroups, search, showDeleted, columnFilters, sort]);
+
+    }, [
+        groups,
+        deletedGroups,
+        search,
+        showDeleted,
+        columnFilters,
+        sort,
+    ]);
+
+    // =================================================
+    // SORT
+    // =================================================
 
     const toggleSort = (key) => {
+
         setSort((current) =>
             current.key === key
-                ? { key, dir: current.dir === "asc" ? "desc" : "asc" }
-                : { key, dir: "asc" }
+                ? {
+                    key,
+                    dir: current.dir === "asc" ? "desc" : "asc",
+                }
+                : {
+                    key,
+                    dir: "asc",
+                }
         );
+
     };
 
     const updateColumnFilter = (key, value) => {
-        setColumnFilters((current) => ({ ...current, [key]: value }));
+
+        setColumnFilters((current) => ({
+            ...current,
+            [key]: value,
+        }));
+
     };
+
+    // =================================================
+    // RESET FORM
+    // =================================================
 
     const resetForm = () => {
-        setForm({ name: "", parent: "", status: "Active" });
+
+        setForm({
+            name: "",
+            parent: "",
+            status: "Active",
+        });
+
         setEditingId(null);
         setError("");
+
     };
 
+    // =================================================
+    // ADD GROUP
+    // =================================================
+
     const openAdd = () => {
+
         resetForm();
         setViewingGroup(null);
         setPanelOpen(true);
+
     };
 
+    // =================================================
+    // EDIT GROUP
+    // =================================================
+
     const openEdit = (group) => {
+
+        if (group.isStatic) return;
+
         setEditingId(group.id);
+
         setForm({
             name: group.name,
             parent: group.parent === "Primary" ? "" : group.parent,
-            status: group.status
+            status: group.status,
         });
+
         setError("");
         setViewingGroup(null);
         setPanelOpen(true);
+
     };
 
+    // =================================================
+    // SAVE GROUP
+    // =================================================
+
     const saveGroup = async (event) => {
+
         event.preventDefault();
 
         const name = form.name.trim();
+
         if (!name) {
             setError("Please enter a group name.");
             return;
@@ -214,7 +361,7 @@ export default function LedgerGroups() {
         const exists = groups.some(
             (group) =>
                 group.name.toLowerCase() === name.toLowerCase() &&
-                group.id !== editingId
+                String(group.id) !== String(editingId)
         );
 
         if (exists) {
@@ -222,107 +369,195 @@ export default function LedgerGroups() {
             return;
         }
 
-        const parent = groups.find((g) => g.name === form.parent);
+        const parent = groups.find(
+            (g) => g.name === form.parent
+        );
+
         const payload = {
             name,
             parent: parent ? parent.id : null,
-            status: form.status
+            status: form.status,
         };
 
         try {
+
             const url = editingId
                 ? `${API}update/${editingId}/`
                 : `${API}add/`;
 
             const res = await sendJson(url, payload);
+
+            const data = await res.json().catch(() => ({}));
+
             if (!res.ok) {
-                const data = await res.json();
-                setError(data.error || data.message || "Something went wrong.");
+
+                setError(
+                    data.error ||
+                    data.message ||
+                    "Something went wrong."
+                );
+
                 return;
             }
 
             await loadGroups();
+
             setPanelOpen(false);
             resetForm();
-        } catch {
+
+        } catch (err) {
+
             setError("Cannot connect to server.");
+
         }
+
     };
 
+    // =================================================
+    // DELETE GROUP
+    // =================================================
+
     const deleteGroup = async (group) => {
-        if (!window.confirm(`Move "${group.name}" to Deleted Groups?`)) return;
+
+        if (group.isStatic) return;
+
+        if (!window.confirm(
+            `Move "${group.name}" to Deleted Groups?`
+        )) return;
 
         try {
-            const res = await sendJson(`${API}trash/${group.id}/`);
+
+            const res = await sendJson(
+                `${API}trash/${group.id}/`
+            );
+
+            const data = await res.json().catch(() => ({}));
+
             if (!res.ok) {
-                const data = await res.json();
                 alert(data.error || data.message || "Cannot delete this group.");
                 return;
             }
+
             await loadGroups();
+
         } catch {
             alert("Cannot connect to server.");
         }
+
     };
 
+    // =================================================
+    // RESTORE GROUP
+    // =================================================
+
     const restoreGroup = async (group) => {
+
         try {
-            const res = await sendJson(`${API}restore/${group.id}/`);
+
+            const res = await sendJson(
+                `${API}restore/${group.id}/`
+            );
+
+            const data = await res.json().catch(() => ({}));
+
             if (!res.ok) {
-                const data = await res.json();
                 alert(data.error || data.message || "Cannot restore this group.");
                 return;
             }
+
             await loadGroups();
+
         } catch {
             alert("Cannot connect to server.");
         }
+
     };
 
+    // =================================================
+    // PERMANENT DELETE
+    // =================================================
+
     const permanentlyDelete = async (group) => {
-        if (!window.confirm(`Permanently delete "${group.name}"?`)) return;
+
+        if (!window.confirm(
+            `Permanently delete "${group.name}"?`
+        )) return;
 
         try {
-            const res = await sendJson(`${API}delete/${group.id}/`);
+
+            const res = await sendJson(
+                `${API}delete/${group.id}/`
+            );
+
+            const data = await res.json().catch(() => ({}));
+
             if (!res.ok) {
-                const data = await res.json();
                 alert(data.error || data.message || "Cannot delete this group.");
                 return;
             }
+
             await loadGroups();
+
         } catch {
             alert("Cannot connect to server.");
         }
+
     };
 
+    // =================================================
+    // TOGGLE DELETED
+    // =================================================
+
     const toggleDeleted = () => {
+
         setShowDeleted((current) => !current);
+
         setSearch("");
         setPanelOpen(false);
         setViewingGroup(null);
         setOpenFilter(null);
+
     };
+
+    // =================================================
+    // VIEW GROUP
+    // =================================================
 
     const openView = (group) => {
+
         setPanelOpen(false);
         setViewingGroup(group);
+
     };
 
+    // =================================================
+    // TABLE HEADER
+    // =================================================
+
     const renderSortableTh = (label, key) => (
+
         <th key={key}>
+
             <div className="th-inner">
+
                 <span>{label}</span>
+
                 <div className="th-tools">
+
                     <button
                         type="button"
                         className={`th-btn ${columnFilters[key] ? "active" : ""}`}
                         title="Filter"
                         onClick={() =>
-                            setOpenFilter((current) => current === key ? null : key)
+                            setOpenFilter(
+                                (current) =>
+                                    current === key ? null : key
+                            )
                         }
                     >
                         <IconFilter />
                     </button>
+
                     <button
                         type="button"
                         className={`th-btn ${sort.key === key ? "active" : ""} ${sort.key === key && sort.dir === "desc" ? "desc" : ""}`}
@@ -331,253 +566,490 @@ export default function LedgerGroups() {
                     >
                         <IconChevronUp />
                     </button>
+
                 </div>
+
             </div>
 
             {openFilter === key && (
+
                 <div className="filter-pop">
+
                     <input
                         type="text"
                         autoFocus
                         placeholder={`Filter ${label}...`}
                         value={columnFilters[key] || ""}
-                        onChange={(e) => updateColumnFilter(key, e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && setOpenFilter(null)}
+                        onChange={(e) =>
+                            updateColumnFilter(key, e.target.value)
+                        }
+                        onKeyDown={(e) =>
+                            e.key === "Enter" && setOpenFilter(null)
+                        }
                     />
+
                 </div>
+
             )}
+
         </th>
+
     );
 
+    // =================================================
+    // UI
+    // =================================================
+
     return (
+
         <main className="ledger-page">
+
             <section className="ledger-main">
+
+                {/* TOOLBAR */}
+
                 <header className="ledger-toolbar">
+
                     <div className="toolbar-left">
-                        <h1>{showDeleted ? "Deleted Ledger Groups" : "Ledger Groups"}</h1>
+
+                        <h1>
+                            {showDeleted
+                                ? "Deleted Ledger Groups"
+                                : "Ledger Groups"}
+                        </h1>
 
                         {!showDeleted && (
-                            <button className="btn btn-primary" onClick={openAdd}>
+
+                            <button
+                                className="btn btn-primary"
+                                onClick={openAdd}
+                            >
                                 <IconPlus />
                                 Add Group
                             </button>
+
                         )}
 
-                        <button className="btn btn-outline-danger" onClick={toggleDeleted}>
-                            {showDeleted ? <IconRestore /> : <IconTrash />}
-                            {showDeleted ? "Active Groups" : "Deleted Groups"}
+                        <button
+                            className="btn btn-outline-danger"
+                            onClick={toggleDeleted}
+                        >
+                            {showDeleted
+                                ? <IconRestore />
+                                : <IconTrash />
+                            }
+
+                            {showDeleted
+                                ? "Active Groups"
+                                : "Deleted Groups"}
                         </button>
+
                     </div>
 
                     <div className="ledger-search">
+
                         <IconSearch />
+
                         <input
                             type="text"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            placeholder="Search ledger groups..."
+                            placeholder="Search groups..."
                         />
+
                     </div>
+
                 </header>
 
+                {/* TABLE */}
+
                 <div className="table-wrap">
+
                     <table className="ledger-table">
+
                         <thead>
+
                             <tr>
+
                                 {renderSortableTh("Group Name", "name")}
+
                                 {renderSortableTh("Parent Group", "parent")}
+
                                 {renderSortableTh("Status", "status")}
+
                                 <th className="action-col">View</th>
-                                {!showDeleted && <th className="action-col">Edit</th>}
-                                <th className="action-col">{showDeleted ? "Restore" : "Delete"}</th>
+
+                                {!showDeleted && (
+                                    <th className="action-col">Edit</th>
+                                )}
+
+                                <th className="action-col">
+                                    {showDeleted ? "Restore" : "Delete"}
+                                </th>
+
                             </tr>
+
                         </thead>
 
                         <tbody>
+
                             {visibleGroups.map((group) => (
+
                                 <tr key={group.id}>
+
                                     <td>
-                                        <button className="name-link" onClick={() => openView(group)}>
+
+                                        <button
+                                            className="name-link"
+                                            onClick={() => openView(group)}
+                                        >
                                             {group.name}
                                         </button>
+
                                     </td>
 
-                                    <td className={group.parent === "Primary" ? "parent-cell primary" : "parent-cell"}>
+                                    <td className={
+                                        group.parent === "Primary"
+                                            ? "parent-cell primary"
+                                            : "parent-cell"
+                                    }>
                                         {group.parent}
                                     </td>
 
                                     <td>
+
                                         <span className={`status-pill ${group.status.toLowerCase()}`}>
                                             {group.status.toUpperCase()}
                                         </span>
+
                                     </td>
 
                                     <td className="action-col">
-                                        <button className="icon-btn" title="View" onClick={() => openView(group)}>
+
+                                        <button
+                                            className="icon-btn"
+                                            title="View"
+                                            onClick={() => openView(group)}
+                                        >
                                             <IconEye />
                                         </button>
+
                                     </td>
 
                                     {!showDeleted && (
+
                                         <td className="action-col">
-                                            <button className="icon-btn" title="Edit" onClick={() => openEdit(group)}>
-                                                <IconPencil />
-                                            </button>
+
+                                            {group.isStatic ? (
+
+                                                <span className="disabled-action">—</span>
+
+                                            ) : (
+
+                                                <button
+                                                    className="icon-btn"
+                                                    title="Edit"
+                                                    onClick={() => openEdit(group)}
+                                                >
+                                                    <IconPencil />
+                                                </button>
+
+                                            )}
+
                                         </td>
+
                                     )}
 
                                     <td className="action-col">
+
                                         {showDeleted ? (
+
                                             <>
-                                                <button className="icon-btn restore-btn" title="Restore" onClick={() => restoreGroup(group)}>
+                                                <button
+                                                    className="icon-btn restore-btn"
+                                                    title="Restore"
+                                                    onClick={() => restoreGroup(group)}
+                                                >
                                                     <IconRestore />
                                                 </button>
-                                                <button className="icon-btn danger-icon" title="Permanently Delete" onClick={() => permanentlyDelete(group)}>
+
+                                                <button
+                                                    className="icon-btn danger-icon"
+                                                    title="Permanently Delete"
+                                                    onClick={() => permanentlyDelete(group)}
+                                                >
                                                     <IconTrash />
                                                 </button>
                                             </>
+
                                         ) : (
-                                            <button className="icon-btn danger-icon" title="Delete" onClick={() => deleteGroup(group)}>
-                                                <IconTrash />
-                                            </button>
+
+                                            group.isStatic ? (
+
+                                                <span className="disabled-action">—</span>
+
+                                            ) : (
+
+                                                <button
+                                                    className="icon-btn danger-icon"
+                                                    title="Delete"
+                                                    onClick={() => deleteGroup(group)}
+                                                >
+                                                    <IconTrash />
+                                                </button>
+
+                                            )
+
                                         )}
+
                                     </td>
+
                                 </tr>
+
                             ))}
 
                             {visibleGroups.length === 0 && (
+
                                 <tr>
-                                    <td colSpan={showDeleted ? 5 : 6} className="empty-state">
+
+                                    <td
+                                        colSpan={showDeleted ? 5 : 6}
+                                        className="empty-state"
+                                    >
                                         No ledger groups found.
                                     </td>
+
                                 </tr>
+
                             )}
+
                         </tbody>
+
                     </table>
+
                 </div>
-                {error && !panelOpen && <p className="form-error page-error">{error}</p>}
+
+                {error && !panelOpen && (
+                    <p className="form-error page-error">
+                        {error}
+                    </p>
+                )}
+
             </section>
 
+            {/* VIEW PANEL */}
+
             {viewingGroup ? (
+
                 <aside className="ledger-panel group-view-panel">
+
                     <div className="panel-header">
+
                         <h2>View: {viewingGroup.name}</h2>
+
                         <span className={`status-pill ${viewingGroup.status.toLowerCase()}`}>
                             {viewingGroup.status.toUpperCase()}
                         </span>
+
                     </div>
 
                     <div className="group-view-content">
+
                         <div className="group-view-field">
+
                             <label>Group Name</label>
-                            <input type="text" value={viewingGroup.name} readOnly />
+
+                            <input
+                                type="text"
+                                value={viewingGroup.name}
+                                readOnly
+                            />
+
                         </div>
 
                         <div className="group-view-field">
+
                             <label>Parent Group</label>
+
                             <input
                                 type="text"
-                                value={viewingGroup.parent === "Primary"
-                                    ? "Primary (No Parent)"
-                                    : viewingGroup.parent}
+                                value={
+                                    viewingGroup.parent === "Primary"
+                                        ? "Primary (No Parent)"
+                                        : viewingGroup.parent
+                                }
                                 readOnly
                             />
+
                         </div>
 
                         <div className="group-view-status">
+
                             <label>Status</label>
+
                             <span className={`status-pill ${viewingGroup.status.toLowerCase()}`}>
                                 {viewingGroup.status.toUpperCase()}
                             </span>
+
                         </div>
+
                     </div>
 
                     <div className="group-view-panel-footer">
+
                         <button
                             type="button"
                             className="btn btn-light"
                             onClick={() => setViewingGroup(null)}
                         >
-                            <svg
-                                width="18"
-                                height="18"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            >
-                                <path d="M19 12H5" />
-                                <path d="M12 19l-7-7 7-7" />
-                            </svg>
                             Back
                         </button>
-                    </div>
-                </aside>
-            ) : panelOpen && !showDeleted ? (
-                <aside className="ledger-panel">
-                    <div className="panel-header">
-                        <h2>{editingId ? "Edit Ledger Group" : "Add New Ledger Group"}</h2>
-                        <button className="close-btn" onClick={() => setPanelOpen(false)}>
-                            <IconClose />
-                        </button>
+
                     </div>
 
-                    <form className="ledger-form" onSubmit={saveGroup}>
-                        <label htmlFor="groupName">Group Name <b>*</b></label>
+                </aside>
+
+            ) : panelOpen && !showDeleted ? (
+
+                /* ADD / EDIT PANEL */
+
+                <aside className="ledger-panel">
+
+                    <div className="panel-header">
+
+                        <h2>
+                            {editingId
+                                ? "Edit Ledger Group"
+                                : "Add New Ledger Group"}
+                        </h2>
+
+                        <button
+                            className="close-btn"
+                            onClick={() => setPanelOpen(false)}
+                        >
+                            <IconClose />
+                        </button>
+
+                    </div>
+
+                    <form
+                        className="ledger-form"
+                        onSubmit={saveGroup}
+                    >
+
+                        <label htmlFor="groupName">
+                            Group Name <b>*</b>
+                        </label>
+
                         <input
                             id="groupName"
                             type="text"
                             autoFocus
                             value={form.name}
-                            onChange={(e) => setForm({ ...form, name: e.target.value })}
+                            onChange={(e) =>
+                                setForm({
+                                    ...form,
+                                    name: e.target.value,
+                                })
+                            }
                             placeholder="e.g., Sundry Debtors"
                         />
 
-                        <label htmlFor="parentGroup">Parent Group</label>
+                        <label htmlFor="parentGroup">
+                            Parent Group
+                        </label>
+
                         <select
                             id="parentGroup"
                             value={form.parent}
-                            onChange={(e) => setForm({ ...form, parent: e.target.value })}
+                            onChange={(e) =>
+                                setForm({
+                                    ...form,
+                                    parent: e.target.value,
+                                })
+                            }
                         >
-                            <option value="">Primary (No Parent)</option>
+
+                            <option value="">
+                                Primary (No Parent)
+                            </option>
+
                             {groups
-                                .filter((group) => group.id !== editingId)
+                                .filter(
+                                    (group) =>
+                                        group.id !== editingId &&
+                                        !group.isStatic ||
+                                        (group.isStatic && group.id !== editingId)
+                                )
                                 .map((group) => (
-                                    <option key={group.id} value={group.name}>
+
+                                    <option
+                                        key={group.id}
+                                        value={group.name}
+                                    >
                                         {group.name}
                                     </option>
+
                                 ))}
+
                         </select>
 
-                        <label htmlFor="groupStatus">Status</label>
+                        <label htmlFor="groupStatus">
+                            Status
+                        </label>
+
                         <select
                             id="groupStatus"
                             value={form.status}
-                            onChange={(e) => setForm({ ...form, status: e.target.value })}
+                            onChange={(e) =>
+                                setForm({
+                                    ...form,
+                                    status: e.target.value,
+                                })
+                            }
                         >
+
                             <option value="Active">Active</option>
                             <option value="Inactive">Inactive</option>
+
                         </select>
 
-                        {error && <p className="form-error">{error}</p>}
+                        {error && (
+                            <p className="form-error">{error}</p>
+                        )}
 
                         <div className="form-actions">
+
                             <button
                                 type="button"
                                 className="btn btn-light"
-                                onClick={() => setPanelOpen(false)}
+                                onClick={() => {
+                                    setPanelOpen(false);
+                                    resetForm();
+                                }}
                             >
                                 Cancel
                             </button>
-                            <button type="submit" className="btn btn-primary">
-                                {editingId ? "Update Group" : "Save Group"}
+
+                            <button
+                                type="submit"
+                                className="btn btn-primary"
+                            >
+                                {editingId
+                                    ? "Update Group"
+                                    : "Save Group"}
                             </button>
+
                         </div>
+
                     </form>
+
                 </aside>
+
             ) : null}
+
         </main>
+
     );
+
 }

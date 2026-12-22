@@ -27,7 +27,7 @@ class Company(models.Model):
         default='Regular'
     )
 
-    gstin = models.CharField(max_length=15, unique=True)
+    gstin = models.CharField(max_length=15,blank=True,null=True)
     state_code = models.CharField(max_length=50, blank=True)
     pan = models.CharField(max_length=10, blank=True)
 

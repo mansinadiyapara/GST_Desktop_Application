@@ -1,6 +1,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import api from "../api/axios";
+import { useCompany } from "../context/CompanyContext";
 import "../css/SaleMaster.css";
 
 /* =====================================================
@@ -20,8 +21,6 @@ const STATES = [
   "Dadra and Nagar Haveli and Daman and Diu", "Delhi",
   "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
 ];
-
-const GST_RATES = [0, 1, 5, 12, 18, 28];
 
 /* =====================================================
    COMMON HELPERS
@@ -131,13 +130,13 @@ const roundOffOf = (form, totals) =>
     ? Math.round(totals.total) - totals.total
     : Number(form.roundOff || 0);
 
-const blankItem = () => ({
+const blankItem = (defaultRate = 0) => ({
   id: `new-${Date.now()}-${Math.random()}`,
   itemName: "",
   qty: 1,
   unit: "NOS",
   price: 0,
-  taxRate: 0,
+  taxRate: defaultRate,
   hsnCode: "",
 });
 
@@ -490,6 +489,7 @@ function ItemsTable({
   onRemove,
   datalistId,
   taxType,
+  gstRateOptions,
 }) {
   return (
     <div className="sr-table-wrap sr-items-wrap">
@@ -584,7 +584,7 @@ function ItemsTable({
                       onChange(index, "taxRate", Number(e.target.value))
                     }
                   >
-                    {GST_RATES.map((rate) => (
+                    {gstRateOptions.map((rate) => (
                       <option key={rate} value={rate}>
                         {rate}%
                       </option>
@@ -751,6 +751,22 @@ const errorStyle = {
 ===================================================== */
 
 export default function SaleMaster() {
+  const { openedCompany } = useCompany();
+
+  const registrationType =
+    openedCompany?.registrationType || "Regular";
+
+  const gstRateOptions = useMemo(
+    () =>
+      ["Composition", "Unregistered"].includes(registrationType)
+        ? [1, 2, 3, 4, 5]
+        : [0, 5, 12, 18, 28],
+    [registrationType]
+  );
+  
+  const defaultGstRate =
+    registrationType === "Composition" ? 1 : 18;
+
   const [page, setPage] = useState("list");
 
   const [sales, setSales] = useState([]);
@@ -773,6 +789,34 @@ export default function SaleMaster() {
     () => getTaxType(form?.placeOfSupply),
     [form?.placeOfSupply]
   );
+
+  /* ---------- UPDATE GST WHEN COMPANY CHANGES ---------- */
+
+  useEffect(() => {
+    if (!form) return;
+
+    setForm((current) => {
+      if (!current) return current;
+
+      const updatedItems = current.items.map((item) => {
+        const currentRate = Number(item.taxRate);
+
+        if (gstRateOptions.includes(currentRate)) {
+          return item;
+        }
+
+        return {
+          ...item,
+          taxRate: defaultGstRate,
+        };
+      });
+
+      return {
+        ...current,
+        items: updatedItems,
+      };
+    });
+  }, [registrationType]);
 
   /* ---------- LOAD FROM DJANGO ---------- */
 
@@ -898,7 +942,10 @@ export default function SaleMaster() {
   function addItem() {
     setForm((current) => ({
       ...current,
-      items: [...current.items, blankItem()],
+      items: [
+        ...current.items,
+        blankItem(defaultGstRate),
+      ],
     }));
   }
 
@@ -931,7 +978,9 @@ export default function SaleMaster() {
                 ? {
                     unit: match.unit || item.unit,
                     price: match.price,
-                    taxRate: Number(match.tax),
+                    taxRate: gstRateOptions.includes(Number(match.tax))
+                      ? Number(match.tax)
+                      : defaultGstRate,
                     hsnCode: match.hsn_code || item.hsnCode,
                   }
                 : {}),
@@ -993,7 +1042,7 @@ export default function SaleMaster() {
       remark: "",
       autoRoundOff: true,
       roundOff: 0,
-      items: [blankItem()],
+      items: [blankItem(defaultGstRate)],
     });
 
     setPage("saleForm");
@@ -1012,7 +1061,12 @@ export default function SaleMaster() {
 
     setForm({
       ...row.form,
-      items: row.form.items.map((item) => ({ ...item })),
+      items: row.form.items.map((item) => ({
+        ...item,
+        taxRate: gstRateOptions.includes(Number(item.taxRate))
+          ? Number(item.taxRate)
+          : defaultGstRate,
+      })),
     });
 
     setPage(nextPage);
@@ -1064,12 +1118,13 @@ export default function SaleMaster() {
           (
             Number(item.qty) <= 0 ||
             Number(item.price) < 0 ||
-            Number(item.taxRate) < 0
+            Number(item.taxRate) < 0 ||
+            !gstRateOptions.includes(Number(item.taxRate))
           )
       )
     ) {
       setFormError(
-        "Please enter valid item quantity, price and GST rate."
+        "Please enter valid item quantity, price and GST rate for the selected company."
       );
       return;
     }
@@ -1352,8 +1407,6 @@ export default function SaleMaster() {
 
         </div>
 
-        {/* GST INFORMATION BOX REMOVED */}
-
         {/* ITEM DATALIST */}
 
         <datalist id="sr-sale-items">
@@ -1375,6 +1428,7 @@ export default function SaleMaster() {
           onRemove={removeItem}
           datalistId="sr-sale-items"
           taxType={taxType}
+          gstRateOptions={gstRateOptions}
         />
 
         {!readOnly && (

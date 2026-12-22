@@ -1,9 +1,21 @@
 import { useState, useEffect } from "react";
 import {
-    Plus, Trash2, Search, Eye, Pencil, Trash, Filter,
-    ChevronUp, Check, ArrowLeft, AlertTriangle, Ban, RotateCcw
+    Plus,
+    Trash2,
+    Search,
+    Eye,
+    Pencil,
+    Trash,
+    Filter,
+    ChevronUp,
+    Check,
+    ArrowLeft,
+    AlertTriangle,
+    Ban,
+    RotateCcw
 } from "lucide-react";
 
+import { useCompany } from "../context/CompanyContext";
 import "../css/ItemGroup.css";
 
 const API = "http://127.0.0.1:8000/api/groups/";
@@ -16,26 +28,41 @@ const emptyGroup = {
     status: "Active"
 };
 
-// convert Django data -> format used in your JSX
+// Convert Django data -> format used in JSX
 const fromApi = (g) => ({
     id: g.id,
     groupName: g.group_name,
     parentGroup: g.parent_name || "",
-    hsn: g.hsn,
-    gst: g.gst,
-    status: g.status,
+    hsn: g.hsn || "",
+    gst: g.gst || "",
+    status: g.status || "Active",
     deleted: g.is_deleted
 });
 
-// helper to send JSON to Django
+// Helper to send JSON to Django
 const sendJson = (url, body = {}) =>
     fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+            "Content-Type": "application/json"
+        },
         body: JSON.stringify(body)
     });
 
 function ItemGroup() {
+
+    // Company Context
+    const { openedCompany } = useCompany();
+
+    // Get selected company's registration type
+    const registrationType = openedCompany?.registrationType || "Regular";
+
+    // GST rates based on registration type
+    const gstOptions =
+        registrationType.trim().toLowerCase() === "composition"
+            ? ["1%", "2%", "3%", "4%", "5%"]
+            : ["0%", "5%", "12%", "18%", "28%"];
+
     const [groups, setGroups] = useState([]);
     const [panel, setPanel] = useState("");
     const [selectedGroup, setSelectedGroup] = useState(null);
@@ -48,9 +75,21 @@ function ItemGroup() {
     const loadGroups = async () => {
         try {
             const res = await fetch(API);
+
+            if (!res.ok) {
+                throw new Error("Failed to load groups");
+            }
+
             const data = await res.json();
-            setGroups(data.map(fromApi));
+
+            setGroups(
+                Array.isArray(data)
+                    ? data.map(fromApi)
+                    : (data.results || []).map(fromApi)
+            );
+
         } catch (err) {
+            console.error("Load groups error:", err);
             setError("Cannot connect to server.");
         }
     };
@@ -59,8 +98,27 @@ function ItemGroup() {
         loadGroups();
     }, []);
 
-    const activeGroups = groups.filter(group => !group.deleted);
-    const deletedGroups = groups.filter(group => group.deleted);
+    // If company registration type changes,
+    // clear GST value if it is not valid for the new type.
+    useEffect(() => {
+        if (
+            form.gst &&
+            !gstOptions.includes(form.gst)
+        ) {
+            setForm(prev => ({
+                ...prev,
+                gst: ""
+            }));
+        }
+    }, [registrationType]);
+
+    const activeGroups = groups.filter(
+        group => !group.deleted
+    );
+
+    const deletedGroups = groups.filter(
+        group => group.deleted
+    );
 
     const visibleGroups = (showDeleted ? deletedGroups : activeGroups)
         .filter(group =>
@@ -69,6 +127,7 @@ function ItemGroup() {
                 .includes(search.toLowerCase())
         );
 
+    // ---------- OPEN ADD ----------
     const openAdd = () => {
         setForm({ ...emptyGroup });
         setSelectedGroup(null);
@@ -76,8 +135,10 @@ function ItemGroup() {
         setPanel("add");
     };
 
+    // ---------- OPEN EDIT ----------
     const openEdit = (group) => {
         setSelectedGroup(group);
+
         setForm({
             groupName: group.groupName,
             parentGroup: group.parentGroup,
@@ -85,26 +146,36 @@ function ItemGroup() {
             gst: group.gst,
             status: group.status
         });
+
         setError("");
         setPanel("edit");
     };
 
+    // ---------- OPEN VIEW ----------
     const openView = (group) => {
         setSelectedGroup(group);
         setPanel("view");
     };
 
+    // ---------- OPEN DELETE ----------
     const openDelete = (group) => {
         setSelectedGroup(group);
         setPanel("delete");
     };
 
+    // ---------- HANDLE CHANGE ----------
     const handleChange = (e) => {
         const { name, value } = e.target;
-        setForm(prev => ({ ...prev, [name]: value }));
+
+        setForm(prev => ({
+            ...prev,
+            [name]: value
+        }));
+
         setError("");
     };
 
+    // ---------- CLOSE PANEL ----------
     const closePanel = () => {
         setPanel("");
         setSelectedGroup(null);
@@ -121,14 +192,17 @@ function ItemGroup() {
             return;
         }
 
-        if (!form.gst) {
-            setError("Please select a GST rate.");
+        if (!form.gst || !gstOptions.includes(form.gst)) {
+            setError(
+                "Please select a valid GST rate for this company."
+            );
             return;
         }
 
         const duplicate = groups.some(group =>
             !group.deleted &&
-            group.groupName.toLowerCase() === form.groupName.trim().toLowerCase() &&
+            group.groupName.toLowerCase() ===
+            form.groupName.trim().toLowerCase() &&
             group.id !== selectedGroup?.id
         );
 
@@ -137,9 +211,11 @@ function ItemGroup() {
             return;
         }
 
-        // your dropdown stores parent NAME, Django needs parent ID
+        // Dropdown stores parent NAME, Django needs parent ID
         const parent = groups.find(
-            g => g.groupName === form.parentGroup && !g.deleted
+            g =>
+                g.groupName === form.parentGroup &&
+                !g.deleted
         );
 
         const payload = {
@@ -159,44 +235,78 @@ function ItemGroup() {
 
             if (!res.ok) {
                 const data = await res.json();
-                setError(data.error || "Something went wrong.");
+
+                setError(
+                    data.error ||
+                    data.message ||
+                    "Something went wrong."
+                );
+
                 return;
             }
 
             await loadGroups();
             closePanel();
+
         } catch (err) {
+            console.error("Save group error:", err);
             setError("Cannot connect to server.");
         }
     };
 
-    // ---------- DELETE (move to Deleted Groups) ----------
+    // ---------- DELETE (MOVE TO DELETED GROUPS) ----------
     const confirmDelete = async () => {
         if (!selectedGroup) return;
 
-        const res = await sendJson(`${API}trash/${selectedGroup.id}/`);
+        try {
+            const res = await sendJson(
+                `${API}trash/${selectedGroup.id}/`
+            );
 
-        if (!res.ok) {
-            const data = await res.json();
-            setError(data.error || "Cannot delete this group.");
-            return;
+            if (!res.ok) {
+                const data = await res.json();
+
+                setError(
+                    data.error ||
+                    "Cannot delete this group."
+                );
+
+                return;
+            }
+
+            await loadGroups();
+            closePanel();
+
+        } catch (err) {
+            console.error("Delete group error:", err);
+            setError("Cannot connect to server.");
         }
-
-        await loadGroups();
-        closePanel();
     };
 
     // ---------- RESTORE ----------
     const restoreGroup = async (group) => {
-        const res = await sendJson(`${API}restore/${group.id}/`);
+        try {
+            const res = await sendJson(
+                `${API}restore/${group.id}/`
+            );
 
-        if (!res.ok) {
-            const data = await res.json();
-            alert(data.error || "Cannot restore this group.");
-            return;
+            if (!res.ok) {
+                const data = await res.json();
+
+                alert(
+                    data.error ||
+                    "Cannot restore this group."
+                );
+
+                return;
+            }
+
+            await loadGroups();
+
+        } catch (err) {
+            console.error("Restore group error:", err);
+            alert("Cannot connect to server.");
         }
-
-        await loadGroups();
     };
 
     // ---------- PERMANENT DELETE ----------
@@ -207,15 +317,28 @@ function ItemGroup() {
 
         if (!confirmed) return;
 
-        const res = await sendJson(`${API}delete/${group.id}/`);
+        try {
+            const res = await sendJson(
+                `${API}delete/${group.id}/`
+            );
 
-        if (!res.ok) {
-            const data = await res.json();
-            alert(data.error || "Cannot delete this group.");
-            return;
+            if (!res.ok) {
+                const data = await res.json();
+
+                alert(
+                    data.error ||
+                    "Cannot delete this group."
+                );
+
+                return;
+            }
+
+            await loadGroups();
+
+        } catch (err) {
+            console.error("Permanent delete error:", err);
+            alert("Cannot connect to server.");
         }
-
-        await loadGroups();
     };
 
     // ---------- ENABLE / DISABLE ----------
@@ -223,17 +346,47 @@ function ItemGroup() {
         if (!selectedGroup) return;
 
         const newStatus =
-            selectedGroup.status === "Active" ? "Inactive" : "Active";
+            selectedGroup.status === "Active"
+                ? "Inactive"
+                : "Active";
 
-        await sendJson(`${API}update/${selectedGroup.id}/`, { status: newStatus });
+        try {
+            const res = await sendJson(
+                `${API}update/${selectedGroup.id}/`,
+                { status: newStatus }
+            );
 
-        setSelectedGroup(prev => ({ ...prev, status: newStatus }));
-        setForm(prev => ({ ...prev, status: newStatus }));
-        await loadGroups();
+            if (!res.ok) {
+                const data = await res.json();
+
+                setError(
+                    data.error ||
+                    "Cannot update status."
+                );
+
+                return;
+            }
+
+            setSelectedGroup(prev => ({
+                ...prev,
+                status: newStatus
+            }));
+
+            setForm(prev => ({
+                ...prev,
+                status: newStatus
+            }));
+
+            await loadGroups();
+
+        } catch (err) {
+            console.error("Toggle status error:", err);
+            setError("Cannot connect to server.");
+        }
     };
 
-    const parentGroups = activeGroups.filter(group =>
-        group.id !== selectedGroup?.id
+    const parentGroups = activeGroups.filter(
+        group => group.id !== selectedGroup?.id
     );
 
     return (
@@ -243,12 +396,18 @@ function ItemGroup() {
             <div className="ig-toolbar">
 
                 <div className="ig-toolbar-left">
+
                     <h2>
-                        {showDeleted ? "Deleted Groups" : "Item Groups"}
+                        {showDeleted
+                            ? "Deleted Groups"
+                            : "Item Groups"}
                     </h2>
 
                     {!showDeleted && (
-                        <button className="ig-primary-btn" onClick={openAdd}>
+                        <button
+                            className="ig-primary-btn"
+                            onClick={openAdd}
+                        >
                             <Plus size={17} />
                             Add Group
                         </button>
@@ -274,10 +433,12 @@ function ItemGroup() {
                             </>
                         )}
                     </button>
+
                 </div>
 
                 <div className="ig-search">
                     <Search size={16} />
+
                     <input
                         type="text"
                         placeholder="Search groups..."
@@ -290,10 +451,12 @@ function ItemGroup() {
 
             {/* GROUP TABLE */}
             <div className="ig-table-wrapper">
+
                 <table className="ig-table">
 
                     <thead>
                         <tr>
+
                             <th>
                                 Group Name
                                 <span className="ig-filter-icons">
@@ -328,16 +491,22 @@ function ItemGroup() {
 
                             <th>Status</th>
                             <th>View</th>
+
                             {!showDeleted && <th>Edit</th>}
+
                             <th>Delete</th>
+
                         </tr>
                     </thead>
 
                     <tbody>
+
                         {visibleGroups.length === 0 ? (
                             <tr>
-                                <td colSpan={showDeleted ? 7 : 8}
-                                    className="ig-empty">
+                                <td
+                                    colSpan={showDeleted ? 7 : 8}
+                                    className="ig-empty"
+                                >
                                     No groups found.
                                 </td>
                             </tr>
@@ -357,15 +526,22 @@ function ItemGroup() {
                                         )}
                                     </td>
 
-                                    <td>{group.hsn || "—"}</td>
-                                    <td>{group.gst || "—"}</td>
+                                    <td>
+                                        {group.hsn || "—"}
+                                    </td>
 
                                     <td>
-                                        <span className={
-                                            group.status === "Active"
-                                                ? "ig-status active"
-                                                : "ig-status inactive"
-                                        }>
+                                        {group.gst || "—"}
+                                    </td>
+
+                                    <td>
+                                        <span
+                                            className={
+                                                group.status === "Active"
+                                                    ? "ig-status active"
+                                                    : "ig-status inactive"
+                                            }
+                                        >
                                             {group.status.toUpperCase()}
                                         </span>
                                     </td>
@@ -395,6 +571,7 @@ function ItemGroup() {
                                     <td>
                                         {showDeleted ? (
                                             <div className="ig-delete-actions">
+
                                                 <button
                                                     className="ig-restore-btn"
                                                     onClick={() => restoreGroup(group)}
@@ -410,6 +587,7 @@ function ItemGroup() {
                                                 >
                                                     <Trash size={17} />
                                                 </button>
+
                                             </div>
                                         ) : (
                                             <button
@@ -425,9 +603,11 @@ function ItemGroup() {
                                 </tr>
                             ))
                         )}
+
                     </tbody>
 
                 </table>
+
             </div>
 
             {/* FOOTER */}
@@ -440,19 +620,32 @@ function ItemGroup() {
                 <div className="ig-panel">
 
                     <div className="ig-panel-header">
+
                         <h3>
                             {panel === "add" && "Add New Group"}
-                            {panel === "edit" && `Edit: ${selectedGroup?.groupName}`}
-                            {panel === "view" && `View: ${selectedGroup?.groupName}`}
-                            {panel === "delete" && `Delete: ${selectedGroup?.groupName}`}
+
+                            {panel === "edit" &&
+                                `Edit: ${selectedGroup?.groupName}`}
+
+                            {panel === "view" &&
+                                `View: ${selectedGroup?.groupName}`}
+
+                            {panel === "delete" &&
+                                `Delete: ${selectedGroup?.groupName}`}
                         </h3>
 
-                        <span className={
-                            `ig-status ${selectedGroup?.status === "Inactive"
-                                ? "inactive" : "active"}`
-                        }>
+                        <span
+                            className={
+                                `ig-status ${
+                                    selectedGroup?.status === "Inactive"
+                                        ? "inactive"
+                                        : "active"
+                                }`
+                            }
+                        >
                             {(selectedGroup?.status || "Active").toUpperCase()}
                         </span>
+
                     </div>
 
                     {/* ADD / EDIT FORM */}
@@ -496,6 +689,7 @@ function ItemGroup() {
                                         {group.groupName}
                                     </option>
                                 ))}
+
                             </select>
 
                             <div className="ig-field-row">
@@ -524,19 +718,28 @@ function ItemGroup() {
                                         value={form.gst}
                                         onChange={handleChange}
                                     >
-                                        <option value="">Select GST Rate</option>
-                                        <option value="0%">0%</option>
-                                        <option value="5%">5%</option>
-                                        <option value="12%">12%</option>
-                                        <option value="18%">18%</option>
-                                        <option value="28%">28%</option>
+                                        <option value="">
+                                            Select GST Rate
+                                        </option>
+
+                                        {gstOptions.map(rate => (
+                                            <option
+                                                key={rate}
+                                                value={rate}
+                                            >
+                                                {rate}
+                                            </option>
+                                        ))}
+
                                     </select>
                                 </div>
 
                             </div>
 
                             {error && (
-                                <p className="ig-error">{error}</p>
+                                <p className="ig-error">
+                                    {error}
+                                </p>
                             )}
 
                             <div className="ig-panel-footer">
@@ -548,6 +751,7 @@ function ItemGroup() {
                                         onClick={toggleStatus}
                                     >
                                         <Ban size={15} />
+
                                         {form.status === "Active"
                                             ? "Disable"
                                             : "Enable"}
@@ -555,6 +759,7 @@ function ItemGroup() {
                                 )}
 
                                 <div className="ig-footer-right">
+
                                     <button
                                         type="submit"
                                         className="ig-primary-btn"
@@ -570,6 +775,7 @@ function ItemGroup() {
                                     >
                                         Cancel
                                     </button>
+
                                 </div>
 
                             </div>
@@ -582,14 +788,19 @@ function ItemGroup() {
                         <div className="ig-panel-body">
 
                             <label>Group Name</label>
+
                             <input
                                 value={selectedGroup.groupName}
                                 readOnly
                             />
 
                             <label>Parent Group</label>
+
                             <input
-                                value={selectedGroup.parentGroup || "Primary (No Parent)"}
+                                value={
+                                    selectedGroup.parentGroup ||
+                                    "Primary (No Parent)"
+                                }
                                 readOnly
                             />
 
@@ -597,6 +808,7 @@ function ItemGroup() {
 
                                 <div>
                                     <label>Default HSN/SAC</label>
+
                                     <input
                                         value={selectedGroup.hsn}
                                         readOnly
@@ -605,6 +817,7 @@ function ItemGroup() {
 
                                 <div>
                                     <label>GST %</label>
+
                                     <input
                                         value={selectedGroup.gst}
                                         readOnly
@@ -616,15 +829,21 @@ function ItemGroup() {
                             <label>Status</label>
 
                             <div>
-                                <span className={
-                                    `ig-status ${selectedGroup.status === "Active"
-                                        ? "active" : "inactive"}`
-                                }>
+                                <span
+                                    className={
+                                        `ig-status ${
+                                            selectedGroup.status === "Active"
+                                                ? "active"
+                                                : "inactive"
+                                        }`
+                                    }
+                                >
                                     {selectedGroup.status.toUpperCase()}
                                 </span>
                             </div>
 
                             <div className="ig-panel-footer">
+
                                 <button
                                     className="ig-cancel-btn"
                                     onClick={closePanel}
@@ -632,6 +851,7 @@ function ItemGroup() {
                                     <ArrowLeft size={15} />
                                     Back
                                 </button>
+
                             </div>
 
                         </div>
@@ -642,26 +862,34 @@ function ItemGroup() {
                         <div className="ig-panel-body">
 
                             <div className="ig-delete-warning">
+
                                 <AlertTriangle size={21} />
 
                                 <div>
                                     <strong>Delete Group</strong>
+
                                     <p>
                                         This group will be moved to the deleted
                                         list. You can restore it later.
                                     </p>
                                 </div>
+
                             </div>
 
                             <label>Group Name</label>
+
                             <input
                                 value={selectedGroup.groupName}
                                 readOnly
                             />
 
                             <label>Parent Group</label>
+
                             <input
-                                value={selectedGroup.parentGroup || "Primary (No Parent)"}
+                                value={
+                                    selectedGroup.parentGroup ||
+                                    "Primary (No Parent)"
+                                }
                                 readOnly
                             />
 
@@ -669,6 +897,7 @@ function ItemGroup() {
 
                                 <div>
                                     <label>Default HSN/SAC</label>
+
                                     <input
                                         value={selectedGroup.hsn}
                                         readOnly
@@ -677,6 +906,7 @@ function ItemGroup() {
 
                                 <div>
                                     <label>GST %</label>
+
                                     <input
                                         value={selectedGroup.gst}
                                         readOnly
@@ -694,6 +924,7 @@ function ItemGroup() {
                             </div>
 
                             <div className="ig-panel-footer">
+
                                 <button
                                     className="ig-confirm-delete"
                                     onClick={confirmDelete}
@@ -707,6 +938,7 @@ function ItemGroup() {
                                 >
                                     Cancel
                                 </button>
+
                             </div>
 
                         </div>
