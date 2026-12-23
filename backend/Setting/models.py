@@ -7,14 +7,8 @@ class PurchaseEntrySettings(CompanyModel):
     show_batch = models.BooleanField(default=False)
     show_expiry = models.BooleanField(default=False)
     show_remark = models.BooleanField(default=False)
-
-    allow_negative_stock = models.BooleanField(default=False)
-    negative_stock_warning = models.BooleanField(default=True)
-
     merge_similar = models.BooleanField(default=False)
-    auto_open_details = models.BooleanField(default=False)
-
-    inward_prefix = models.CharField(max_length=20, default="P-")
+    inward_prefix = models.CharField(max_length=20,default="P-")
     inward_start_sequence = models.PositiveIntegerField(default=1001)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -27,7 +21,6 @@ class PurchaseReturnSettings(CompanyModel):
     show_batch = models.BooleanField(default=False)
     show_expiry = models.BooleanField(default=False)
     show_remark = models.BooleanField(default=False)
-
     debit_note_prefix = models.CharField(max_length=20, default="DN-")
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -36,19 +29,20 @@ class PurchaseReturnSettings(CompanyModel):
 
 
 class SalesEntrySettings(CompanyModel):
+
+    # Item Grid Settings
     show_sku = models.BooleanField(default=False)
     show_batch = models.BooleanField(default=False)
     show_expiry = models.BooleanField(default=False)
     show_remark = models.BooleanField(default=False)
 
+    # Duplicate Item Settings
     merge_similar = models.BooleanField(default=False)
-    auto_open_details = models.BooleanField(default=False)
 
-    allow_negative_stock = models.BooleanField(default=False)
-    negative_stock_warning = models.BooleanField(default=True)
-
+    # Invoice Number Settings
     invoice_prefix = models.CharField(max_length=20, default="SAL-")
     invoice_start_sequence = models.PositiveIntegerField(default=10001)
+
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):

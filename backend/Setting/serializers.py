@@ -1,6 +1,14 @@
 
 from rest_framework import serializers
-from .models import PurchaseEntrySettings,PurchaseReturnSettings,SalesEntrySettings,SalesReturnSettings,ReceiptVoucherSettings,PaymentVoucherSettings
+
+from .models import (
+    PurchaseEntrySettings,
+    PurchaseReturnSettings,
+    SalesEntrySettings,
+    SalesReturnSettings,
+    ReceiptVoucherSettings,
+    PaymentVoucherSettings,
+)
 
 
 class PurchaseEntrySettingsSerializer(serializers.ModelSerializer):
@@ -11,10 +19,7 @@ class PurchaseEntrySettingsSerializer(serializers.ModelSerializer):
             "show_batch",
             "show_expiry",
             "show_remark",
-            "allow_negative_stock",
-            "negative_stock_warning",
             "merge_similar",
-            "auto_open_details",
             "inward_prefix",
             "inward_start_sequence",
             "updated_at",
@@ -35,12 +40,24 @@ class PurchaseReturnSettingsSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["updated_at"]
 
+
 class SalesEntrySettingsSerializer(serializers.ModelSerializer):
+
     class Meta:
         model = SalesEntrySettings
-        fields = "__all__"
-        read_only_fields = ("id", "updated_at")
 
+        fields = [
+            "show_sku",
+            "show_batch",
+            "show_expiry",
+            "show_remark",
+            "merge_similar",
+            "invoice_prefix",
+            "invoice_start_sequence",
+            "updated_at",
+        ]
+
+        read_only_fields = ["updated_at"]
 
 class SalesReturnSettingsSerializer(serializers.ModelSerializer):
     class Meta:
@@ -61,4 +78,3 @@ class PaymentVoucherSettingsSerializer(serializers.ModelSerializer):
         model = PaymentVoucherSettings
         fields = "__all__"
         read_only_fields = ("id", "updated_at")
-
