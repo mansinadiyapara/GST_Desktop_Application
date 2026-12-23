@@ -1,6 +1,6 @@
-
 import React, { useEffect, useMemo, useState } from "react";
 import api from "../api/axios";
+import EWayBillModal from "./EWayBillModal";
 import { useCompany } from "../context/CompanyContext";
 import "../css/SaleMaster.css";
 
@@ -784,6 +784,7 @@ export default function SaleMaster() {
   const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(null);
+  const [ewaySale, setEwaySale] = useState(null);
 
   const taxType = useMemo(
     () => getTaxType(form?.placeOfSupply),
@@ -1226,11 +1227,7 @@ export default function SaleMaster() {
 
   /* ---------- E-WAY BILL ---------- */
 
-  const eWayBill = (row) => {
-    alert(
-      `E-Way Bill for ${row.invoiceNo}: connect your E-Way Bill API to generate it.`
-    );
-  };
+  const eWayBill = (row) => setEwaySale(row);
 
   /* ---------- F2 SAVE ---------- */
 
@@ -1746,6 +1743,10 @@ export default function SaleMaster() {
         )}
 
       </div>
+
+      {ewaySale && (
+        <EWayBillModal sale={ewaySale} onClose={() => setEwaySale(null)} />
+      )}
     </div>
   );
 }

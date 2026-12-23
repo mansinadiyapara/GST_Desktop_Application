@@ -1,8 +1,11 @@
 import json
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from .models import ItemGroup
+from django.views.decorators.http import require_POST
 from django.db.models import ProtectedError
+from .models import Item, ItemGroup
+from purchase.models import Purchase, PurchaseItem, PurchaseReturn, PurchaseReturnItem
+from sale.models import Sale, SaleItem, SalesReturn, SalesReturnItem
 
 def group_to_dict(g):
     return {
@@ -127,13 +130,7 @@ def delete_group(request, id):
     return JsonResponse({"message": "Deleted"})
 
 
-import json
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
-from .models import Item, ItemGroup
-
-
-def item_to_dict(i):
+def item_to_dict(i, movement=0):
     return {
         "id": i.id,
         "name": i.name,
@@ -149,6 +146,7 @@ def item_to_dict(i):
         "sales_tax_inclusive": i.sales_tax_inclusive,
         "purchase_tax_inclusive": i.purchase_tax_inclusive,
         "opening_qty": float(i.opening_qty),
+        "stock": float(i.opening_qty + movement),
         "valuation_rate": float(i.valuation_rate),
         "reorder_level": float(i.reorder_level),
         "maintain_batch": i.maintain_batch,
@@ -187,8 +185,8 @@ def fill_item(item, data):
     item.short_name = data.get("short_name", "").strip()
     item.sku = data.get("sku", "").strip()
     item.group_id = data["group"]
-    item.uom = data["uom"]
-    item.hsn = data["hsn"]
+    item.uom = data.get("uom", "")
+    item.hsn = data.get("hsn", "")
     item.gst_rate = data.get("gst_rate", "18")
     item.sales_price = data.get("sales_price") or 0
     item.purchase_price = data.get("purchase_price") or 0
@@ -202,14 +200,47 @@ def fill_item(item, data):
     item.status = data.get("status", "Active")
 
 
+def stock_movement(items):
+    """Stock change per item id: purchases - sales + sales returns - purchase returns."""
+    # sale and return rows store only the item name, so match them by name
+    ids_by_name = {i.name.strip().lower(): i.id for i in items if not i.is_deleted}
+    moved = {}
+
+    # purchases store the item id
+    rows = (PurchaseItem.objects
+            .filter(purchase__in=Purchase.objects.filter(deleted=False, status__iexact="POSTED"))
+            .values_list("item_master_id", "qty"))
+    for item_id, qty in rows:
+        moved[item_id] = moved.get(item_id, 0) + qty
+
+    # Sale.objects etc. return only the opened company's vouchers
+    sources = (
+        (SaleItem.objects.filter(
+            sale__in=Sale.objects.filter(deleted=False, status__iexact="Saved")), -1),
+        (SalesReturnItem.objects.filter(
+            sales_return__in=SalesReturn.objects.filter(deleted=False)), 1),
+        (PurchaseReturnItem.objects.filter(
+            purchase_return__in=PurchaseReturn.objects.filter(deleted=False)), -1),
+    )
+    for queryset, sign in sources:
+        for name, qty in queryset.values_list("item_name", "qty"):
+            item_id = ids_by_name.get(name.strip().lower())
+            if item_id:
+                moved[item_id] = moved.get(item_id, 0) + sign * qty
+
+    return moved
+
+
 # 1. DISPLAY all items (active + deleted)
 def get_items(request):
-    items = Item.objects.select_related("group").order_by("id")
-    return JsonResponse([item_to_dict(i) for i in items], safe=False)
+    items = list(Item.objects.select_related("group").order_by("id"))
+    moved = stock_movement(items)
+    return JsonResponse([item_to_dict(i, moved.get(i.id, 0)) for i in items], safe=False)
 
 
 # 2. ADD item
 @csrf_exempt
+@require_POST
 def add_item(request):
     data = json.loads(request.body)
 
@@ -225,9 +256,11 @@ def add_item(request):
 
 # 3. UPDATE item
 @csrf_exempt
+@require_POST
 def update_item(request, id):
-    data = json.loads(request.body)
     item = Item.objects.get(id=id)
+    # fields that were not sent keep their old values
+    data = {**item_to_dict(item), **json.loads(request.body)}
 
     error = check_item(data, item_id=id)
     if error:
@@ -240,6 +273,7 @@ def update_item(request, id):
 
 # 4. DELETE (move to Deleted Items)
 @csrf_exempt
+@require_POST
 def trash_item(request, id):
     item = Item.objects.get(id=id)
     item.is_deleted = True
@@ -249,6 +283,7 @@ def trash_item(request, id):
 
 # 5. RESTORE
 @csrf_exempt
+@require_POST
 def restore_item(request, id):
     item = Item.objects.get(id=id)
 
@@ -276,6 +311,7 @@ def restore_item(request, id):
 
 # 6. DELETE permanently
 @csrf_exempt
+@require_POST
 def delete_item(request, id):
     Item.objects.get(id=id).delete()
     return JsonResponse({"message": "Deleted"})
