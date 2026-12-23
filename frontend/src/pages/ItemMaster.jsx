@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import "../css/ItemMaster.css";
 import { authFetch } from "../api/auth";
@@ -22,6 +21,7 @@ const fromApi = (i) => ({
     salesTaxInclusive: i.sales_tax_inclusive,
     purchaseTaxInclusive: i.purchase_tax_inclusive,
     openingQty: i.opening_qty,
+    stock: i.stock,
     valuationRate: i.valuation_rate,
     reorderLevel: i.reorder_level,
     maintainBatch: i.maintain_batch,
@@ -151,9 +151,15 @@ const sortableColumns = {
     group: (i) => i.group || "",
     uom: (i) => i.uom || "",
     salesPrice: (i) => i.salesPrice ?? 0,
-    openingQty: (i) => i.openingQty ?? 0,
+    stock: (i) => i.stock ?? 0,
     status: (i) => i.status || ""
 };
+
+// Shows "Out of Stock" when the quantity is 0 or less
+const stockText = (qty) =>
+    Number(qty || 0) <= 0
+        ? <span className="item-out-of-stock">Out of Stock</span>
+        : qty;
 
 export default function ItemMaster() {
 
@@ -803,7 +809,7 @@ export default function ItemMaster() {
                                 {show("group") && renderSortableTh("Item Group", "group")}
                                 {show("uom") && renderSortableTh("UOM", "uom")}
                                 {show("sales_price") && renderSortableTh("Sales Price", "salesPrice")}
-                                {show("opening_qty") && renderSortableTh("Stock", "openingQty")}
+                                {show("opening_qty") && renderSortableTh("Stock", "stock")}
                                 {show("status") && renderSortableTh("Status", "status")}
 
                                 <th className="item-action-col">View</th>
@@ -852,7 +858,7 @@ export default function ItemMaster() {
 
                                     {show("opening_qty") && (
                                         <td className="item-stock">
-                                            {item.openingQty}
+                                            {stockText(item.stock)}
                                         </td>
                                     )}
 
@@ -1469,6 +1475,13 @@ export default function ItemMaster() {
                                 <div>
                                     <span>Opening Qty</span>
                                     <strong>{viewingItem.openingQty}</strong>
+                                </div>
+                            )}
+
+                            {show("opening_qty") && (
+                                <div>
+                                    <span>Current Stock</span>
+                                    <strong>{stockText(viewingItem.stock)}</strong>
                                 </div>
                             )}
 
