@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import "../css/Payment.css";
 
@@ -34,6 +33,20 @@ const newMode = () => ({
 });
 
 /* ==============================
+   TOKEN + COMPANY HEADERS
+============================== */
+
+const authHeaders = () => {
+    const token = localStorage.getItem("access");
+    const company = JSON.parse(localStorage.getItem("openedCompany") || "null");
+
+    return {
+        ...(token && { Authorization: `Bearer ${token}` }),
+        ...(company && { "X-Company-ID": String(company.id) })
+    };
+};
+
+/* ==============================
    API REQUEST FUNCTION
 ============================== */
 
@@ -49,6 +62,7 @@ async function apiRequest(path, options = {}) {
             signal: controller.signal,
             headers: {
                 "Content-Type": "application/json",
+                ...authHeaders(),
                 ...(options.headers || {})
             }
         });
@@ -1042,7 +1056,9 @@ export default function Payment() {
     /* PAYMENT SETTINGS */
 
     useEffect(() => {
-        fetch("http://127.0.0.1:8000/api/settings/payment-voucher/")
+        fetch("http://127.0.0.1:8000/api/settings/payment-voucher/", {
+            headers: authHeaders()
+        })
             .then((response) => {
                 if (!response.ok) {
                     throw new Error("Unable to load Payment settings");

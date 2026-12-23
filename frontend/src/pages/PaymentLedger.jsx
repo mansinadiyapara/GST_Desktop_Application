@@ -1,4 +1,3 @@
-
 import React, { useEffect, useMemo, useState } from "react";
 import "../css/PaymentLedger.css";
 
@@ -11,8 +10,19 @@ const money = (value) =>
     maximumFractionDigits: 2,
   });
 
+// Login token and opened company
+const authHeaders = () => {
+  const token = localStorage.getItem("access");
+  const company = JSON.parse(localStorage.getItem("openedCompany") || "null");
+
+  return {
+    ...(token && { Authorization: `Bearer ${token}` }),
+    ...(company && { "X-Company-ID": String(company.id) }),
+  };
+};
+
 async function apiRequest(url) {
-  const response = await fetch(url);
+  const response = await fetch(url, { headers: authHeaders() });
   const contentType = response.headers.get("content-type");
 
   if (!contentType || !contentType.includes("application/json")) {

@@ -136,8 +136,16 @@ def delete_group(request, id):
     return JsonResponse({"message": "Deleted"})
 
 
+TEXT_FIELDS = (
+    "account_no", "ifsc_code", "upi_id", "branch_address",
+    "bank_contact_person", "bank_mobile", "reg_type", "gstin", "pan_no",
+    "enterprise_type", "udyam_reg_no", "major_activity", "address",
+    "city", "state", "party_mobile", "party_contact_person", "email",
+)
+
+
 def ledger_to_dict(l):
-    return {
+    data = {
         "id": l.id,
         "group": l.group_id,
         "group_name": l.group.name,
@@ -147,7 +155,12 @@ def ledger_to_dict(l):
         "balance_type": l.balance_type,
         "status": l.status,
         "is_deleted": l.is_deleted,
+        "credit_limit": float(l.credit_limit),
+        "credit_days": l.credit_days,
     }
+    for field in TEXT_FIELDS:
+        data[field] = getattr(l, field)
+    return data
 
 
 def check_ledger(data, ledger_id=None):
@@ -155,7 +168,7 @@ def check_ledger(data, ledger_id=None):
     name = data.get("name", "").strip()
     short_code = data.get("short_code", "").strip()
 
-    if not LedgerGroup.objects.filter(id=data.get("group")).exists():
+    if not data.get("group_name", "").strip():
         return "Please select Under Group."
 
     if not name:
@@ -174,13 +187,24 @@ def check_ledger(data, ledger_id=None):
     return None
 
 
+def get_group(name):
+    """Find the group by name, or create it."""
+    group = LedgerGroup.objects.filter(name__iexact=name, is_deleted=False).first()
+    return group or LedgerGroup.objects.create(name=name)
+
+
 def fill_ledger(ledger, data):
-    ledger.group_id = data["group"]
+    ledger.group = get_group(data["group_name"].strip())
     ledger.short_code = data.get("short_code", "").strip()
     ledger.name = data["name"].strip()
     ledger.opening_balance = data.get("opening_balance") or 0
     ledger.balance_type = data.get("balance_type", "Dr")
     ledger.status = data.get("status", "Active")
+    ledger.credit_limit = data.get("credit_limit") or 0
+    ledger.credit_days = data.get("credit_days") or 0
+
+    for field in TEXT_FIELDS:
+        setattr(ledger, field, data.get(field, ""))
 
 
 # 1. DISPLAY all ledgers (active + deleted)
@@ -567,5 +591,3 @@ def ledger_statement(request, ledger_id):
         }
         
     })
-
-    

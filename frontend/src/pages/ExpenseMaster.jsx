@@ -13,10 +13,25 @@ import "../css/ExpenseMaster.css";
 
 const API = "http://127.0.0.1:8000/expense";
 
+// Login token and opened company
+const authHeaders = () => {
+    const token = localStorage.getItem("access");
+    const company = JSON.parse(localStorage.getItem("openedCompany") || "null");
+
+    return {
+        ...(token && { Authorization: `Bearer ${token}` }),
+        ...(company && { "X-Company-ID": String(company.id) })
+    };
+};
+
 const request = async (url, options = {}) => {
     const res = await fetch(`${API}${url}`, {
-        headers: { "Content-Type": "application/json" },
-        ...options
+        ...options,
+        headers: {
+            "Content-Type": "application/json",
+            ...authHeaders(),
+            ...options.headers
+        }
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) throw new Error(data.message || "Server error");
@@ -138,7 +153,7 @@ const IconClose = () => (
 
 function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) {
 
-    const { expenseLedgers, bankLedgers, nextVoucherNo: voucherNo } = masters;
+    const { expenseLedgers, bankLedgers, vendors, nextVoucherNo: voucherNo } = masters;
     const [saving, setSaving] = useState(false);
 
     const readOnly = mode === "view";
@@ -373,30 +388,14 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                         <select
                             className="ex-input"
                             value={vendor}
-                            onChange={(e) => setVendor(e.target.value)}
-                        >
+                            onChange={(e) => setVendor(e.target.value)}>
                             <option value="">Select Ledger...</option>
-
-                            <optgroup label="Direct Expenses">
-                                {expenseLedgers
-                                    .filter(l => l.groupName === "Direct Expenses")
-                                    .map(l => (
-                                        <option key={l.id} value={l.name}>
-                                            {l.name}
-                                        </option>
-                                    ))}
-                            </optgroup>
-
-                            <optgroup label="Indirect Expenses">
-                                {expenseLedgers
-                                    .filter(l => l.groupName === "Indirect Expenses")
-                                    .map(l => (
-                                        <option key={l.id} value={l.name}>
-                                            {l.name}
-                                        </option>
-                                    ))}
-                            </optgroup>
-                        </select>
+                            {vendors.map((l) => (
+                                <option key={l.id} value={l.name}>
+                                    {l.name} ({l.groupName})
+                                </option>
+                            ))}
+                        </select>                        
                     </div>
 
                     <div className="ex-field ex-grow-1">

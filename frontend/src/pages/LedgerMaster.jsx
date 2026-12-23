@@ -1,74 +1,197 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import "../css/LedgerMaster.css";
+import LedgerStatement from "./LedgerStatement";
 
-// Demo ledger groups.
-// Later these can be loaded from your Ledger Groups API.
+const SERVER = "http://127.0.0.1:8000";
+const API = `${SERVER}/api/`;
+
+// Send token and opened company with every request
+const authFetch = (url, options = {}) => {
+    const token = localStorage.getItem("access");
+    const company = JSON.parse(localStorage.getItem("openedCompany") || "null");
+
+    return fetch(url, {
+        ...options,
+        headers: {
+            ...options.headers,
+            ...(token && { Authorization: `Bearer ${token}` }),
+            ...(company && { "X-Company-ID": String(company.id) })
+        }
+    });
+};
+
+// STATIC LEDGER GROUPS
 const ledgerGroups = [
-    "Cash",
     "Bank Accounts",
+    "Capital Account",
+    "Cash",
     "Current Assets",
     "Current Liabilities",
-    "Capital Account",
-    "Sundry Debtors",
-    "Sundry Creditors",
-    "Fixed Assets",
     "Direct Expenses",
-    "Indirect Expenses",
-    "Direct Incomes",
-    "Indirect Incomes",
-    "Purchase",
-    "Sales",
     "Duties & Taxes",
-    "Loans"
+    "Fixed Assets",
+    "Freight & Cartage(Direct Expenses)",
+    "Indirect Expenses",
+    "Office Expenses(Indirect Expenses)",
+    "Purchase",
+    "Rent Expenses(Indirect Expenses)",
+    "Salary Expenses(Indirect Expenses)",
+    "Sales",
+    "Sundry Creditors(Current Liabilities)",
+    "Sundry Debtors(Current Assets)"
 ];
 
-const initialLedgers = [
-    {
-        id: 1,
-        group: "Cash",
-        shortCode: "AS001",
-        name: "AS Infotech",
-        openingBalance: 500000,
-        balanceType: "Cr",
-        status: "Active"
-    }
+// Je groups select karo tyare Tax / MSME / Party sections khule
+// (biji group add karvi hoy to ahiya naam umero)
+const partyGroups = [
+    "Current Assets",
+    "Current Liabilities",
+    "Duties & Taxes",
+    "Sundry Creditors(Current Liabilities)",
+    "Sundry Debtors(Current Assets)"
 ];
 
-// Django data -> format used in this component
+// Group select karo tyare Dr/Cr aapo-aap set thay (Creditors = Cr, Debtors = Dr)
+const groupBalanceType = {
+    "Sundry Creditors(Current Liabilities)": "Cr",
+    "Sundry Debtors(Current Assets)": "Dr"
+};
 
+const regTypes = [
+    "Regular",
+    "Composition",
+    "Unregistered",
+    "Consumer",
+    "Overseas",
+    "SEZ"
+];
+
+const enterpriseTypes = ["Micro", "Small", "Medium"];
+
+const indianStates = [
+    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar",
+    "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh",
+    "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh",
+    "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland",
+    "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu",
+    "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand",
+    "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
+    "Dadra and Nagar Haveli and Daman and Diu", "Delhi",
+    "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry"
+];
+
+// Django data formatting
 const fromApi = (l) => ({
     id: l.id,
     group: l.group_name,
     shortCode: l.short_code,
     name: l.name,
-
-    // Opening Balance
     openingBalance: Number(l.opening_balance || 0),
     balanceType: l.balance_type || "Dr",
-
-    // Closing Balance
     closingBalance: Number(
         l.closing_balance ?? l.opening_balance ?? 0
     ),
     closingBalanceType:
-        l.closing_balance_type || l.balance_type || "Dr",
-
-    // Transactions
+        l.closing_balance_type ?? l.balance_type ?? "Dr",
     totalDebit: Number(l.total_debit || 0),
     totalCredit: Number(l.total_credit || 0),
-
     status: l.status,
-    deleted: l.is_deleted
+    deleted: l.is_deleted,
+
+    // bank fields
+    accountNo: l.account_no || "",
+    ifscCode: l.ifsc_code || "",
+    upiId: l.upi_id || "",
+    branchAddress: l.branch_address || "",
+    bankContactPerson: l.bank_contact_person || "",
+    bankMobile: l.bank_mobile || "",
+
+    // tax / msme / party fields
+    regType: l.reg_type || "Regular",
+    gstin: l.gstin || "",
+    panNo: l.pan_no || "",
+    enterpriseType: l.enterprise_type || "",
+    udyamRegNo: l.udyam_reg_no || "",
+    majorActivity: l.major_activity || "",
+    address: l.address || "",
+    city: l.city || "",
+    state: l.state || "",
+    partyMobile: l.party_mobile || "",
+    partyContactPerson: l.party_contact_person || "",
+    email: l.email || "",
+    creditLimit: l.credit_limit ?? "",
+    creditDays: l.credit_days ?? ""
 });
 
-
-// helper to send JSON to Django
+// Send JSON to Django
 const sendJson = (url, body = {}) =>
-    fetch(url, {
+    authFetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)
     });
+
+// Calculate payment and receipt balances
+const withBalances = async (ledger) => {
+    if (ledger.is_deleted) return fromApi(ledger);
+
+    try {
+        const [paymentRes, receiptRes] = await Promise.all([
+            authFetch(`${SERVER}/payment/ledger/${ledger.id}/`),
+            authFetch(`${SERVER}/receipt/ledger/${ledger.id}/`)
+        ]);
+
+        if (!paymentRes.ok || !receiptRes.ok) {
+            throw new Error("Ledger API failed");
+        }
+
+        const payment = await paymentRes.json();
+        const receipt = await receiptRes.json();
+
+        if (!payment.success || !receipt.success) {
+            throw new Error("Invalid ledger response");
+        }
+
+        const totalDebit =
+            Number(payment.totalDebit || 0) +
+            Number(receipt.totalDebit || 0);
+
+        const totalCredit =
+            Number(payment.totalCredit || 0) +
+            Number(receipt.totalCredit || 0);
+
+        const openingAmount = Number(ledger.opening_balance || 0);
+
+        const openingSigned =
+            ledger.balance_type === "Cr"
+                ? -openingAmount
+                : openingAmount;
+
+        const closingSigned =
+            openingSigned + totalDebit - totalCredit;
+
+        return fromApi({
+            ...ledger,
+            closing_balance: Math.abs(closingSigned),
+            closing_balance_type:
+                closingSigned > 0
+                    ? "Dr"
+                    : closingSigned < 0
+                        ? "Cr"
+                        : "",
+            total_debit: totalDebit,
+            total_credit: totalCredit
+        });
+
+    } catch (err) {
+        console.error(
+            "Ledger calculation error:",
+            ledger.id,
+            err
+        );
+        return fromApi(ledger);
+    }
+};
 
 const emptyForm = {
     group: "",
@@ -76,11 +199,34 @@ const emptyForm = {
     name: "",
     openingBalance: "0",
     balanceType: "Dr",
-    status: "Active"
+    status: "Active",
+
+    // bank fields
+    accountNo: "",
+    ifscCode: "",
+    upiId: "",
+    branchAddress: "",
+    bankContactPerson: "",
+    bankMobile: "",
+
+    // tax / msme / party fields
+    regType: "Regular",
+    gstin: "",
+    panNo: "",
+    enterpriseType: "",
+    udyamRegNo: "",
+    majorActivity: "",
+    address: "",
+    city: "",
+    state: "",
+    partyMobile: "",
+    partyContactPerson: "",
+    email: "",
+    creditLimit: "",
+    creditDays: ""
 };
 
-/* ---------- SVG ICONS (no extra library needed) ---------- */
-
+// SVG ICONS
 const svgProps = {
     width: 18,
     height: 18,
@@ -93,7 +239,9 @@ const svgProps = {
 };
 
 const IconPlus = () => (
-    <svg {...svgProps}><path d="M12 5v14M5 12h14" /></svg>
+    <svg {...svgProps}>
+        <path d="M12 5v14M5 12h14" />
+    </svg>
 );
 
 const IconTrash = () => (
@@ -106,7 +254,10 @@ const IconTrash = () => (
 );
 
 const IconSearch = () => (
-    <svg {...svgProps}><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
+    <svg {...svgProps}>
+        <circle cx="11" cy="11" r="7" />
+        <path d="M21 21l-4.3-4.3" />
+    </svg>
 );
 
 const IconEye = () => (
@@ -130,18 +281,24 @@ const IconFilter = () => (
 );
 
 const IconChevronUp = () => (
-    <svg {...svgProps} width={15} height={15}><path d="M18 15l-6-6-6 6" /></svg>
+    <svg {...svgProps} width={15} height={15}>
+        <path d="M18 15l-6-6-6 6" />
+    </svg>
 );
 
 const IconRestore = () => (
-    <svg {...svgProps}><path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8" /><path d="M3 3v5h5" /></svg>
+    <svg {...svgProps}>
+        <path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8" />
+        <path d="M3 3v5h5" />
+    </svg>
 );
 
 const IconClose = () => (
-    <svg {...svgProps}><path d="M18 6L6 18M6 6l12 12" /></svg>
+    <svg {...svgProps}>
+        <path d="M18 6L6 18M6 6l12 12" />
+    </svg>
 );
 
-// Columns that support sort + filter
 const sortableColumns = {
     name: (l) => l.name,
     group: (l) => l.group,
@@ -150,8 +307,7 @@ const sortableColumns = {
 };
 
 export default function LedgerMaster() {
-
-    const [ledgers, setLedgers] = useState(initialLedgers);
+    const [ledgers, setLedgers] = useState([]);
     const [deletedLedgers, setDeletedLedgers] = useState([]);
 
     const [panelOpen, setPanelOpen] = useState(false);
@@ -159,169 +315,66 @@ export default function LedgerMaster() {
 
     const [editingId, setEditingId] = useState(null);
     const [viewingLedger, setViewingLedger] = useState(null);
+    const [selectedStatementLedger, setSelectedStatementLedger] = useState(null);
 
     const [search, setSearch] = useState("");
     const [error, setError] = useState("");
 
     const [form, setForm] = useState(emptyForm);
 
-    // Column sort / filter state
-    const [sort, setSort] = useState({ key: null, dir: "asc" });
+    const [sort, setSort] = useState({
+        key: null,
+        dir: "asc"
+    });
+
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
 
-    // Dropdown options for Under Group
-    const ledgerGroups = groupList.map((g) => g.name);
+    // Bank Accounts group select thay tyare bank design khule
+    const isBank = form.group === "Bank Accounts";
 
+    // Current Assets select thay tyare Tax / MSME / Party design khule
+    const isParty = partyGroups.includes(form.group);
 
-    /* ---------- LOAD DATA FROM DJANGO ---------- */
+    // Bank / Current Assets mate "FINANCIALS" design (Dr/Cr radio + Credit Limit + Credit Days)
+    const hasFinancials = isBank || isParty;
 
-   
+    // Purchase select thay tyare fakt "Opening Stock" vali simple design khule
+    const isPurchase = form.group === "Purchase";
 
-        const loadLedgers = async () => {
-            try {
-                const res = await fetch(`${API}ledgers/`);
-
-                if (!res.ok) {
-                    throw new Error("Cannot load ledgers");
-                }
-
-                const rawData = await res.json();
-
-                const data = await Promise.all(
-                    rawData.map(async (ledger) => {
-
-                        if (ledger.is_deleted) {
-                            return fromApi(ledger);
-                        }
-
-                        try {
-                            // Payment Ledger API
-                            const paymentRes = await fetch(
-                                `http://127.0.0.1:8000/payment/ledger/${ledger.id}/`
-                            );
-
-                            // Receipt Ledger API
-                            const receiptRes = await fetch(
-                                `http://127.0.0.1:8000/receipt/ledger/${ledger.id}/`
-                            );
-
-                            if (!paymentRes.ok || !receiptRes.ok) {
-                                throw new Error("Ledger API failed");
-                            }
-
-                            const payment = await paymentRes.json();
-                            const receipt = await receiptRes.json();
-
-                            if (!payment.success || !receipt.success) {
-                                throw new Error("Invalid ledger response");
-                            }
-
-                            // Payment totals
-                            const paymentDebit = Number(
-                                payment.totalDebit || 0
-                            );
-
-                            const paymentCredit = Number(
-                                payment.totalCredit || 0
-                            );
-
-                            // Receipt totals
-                            const receiptDebit = Number(
-                                receipt.totalDebit || 0
-                            );
-
-                            const receiptCredit = Number(
-                                receipt.totalCredit || 0
-                            );
-
-                            // Combine Payment + Receipt
-                            const totalDebit =
-                                paymentDebit + receiptDebit;
-
-                            const totalCredit =
-                                paymentCredit + receiptCredit;
-
-                            // Opening balance with Dr / Cr sign
-                            const openingAmount = Number(
-                                ledger.opening_balance || 0
-                            );
-
-                            const openingSigned =
-                                ledger.balance_type === "Cr"
-                                    ? -openingAmount
-                                    : openingAmount;
-
-                            // Calculate final balance
-                            const closingSigned =
-                                openingSigned + totalDebit - totalCredit;
-
-                            const closingBalance =
-                                Math.abs(closingSigned);
-
-                            const closingBalanceType =
-                                closingSigned > 0
-                                    ? "Dr"
-                                    : closingSigned < 0
-                                    ? "Cr"
-                                    : "";
-
-                            return fromApi({
-                                ...ledger,
-
-                                closing_balance: closingBalance,
-                                closing_balance_type: closingBalanceType,
-
-                                total_debit: totalDebit,
-                                total_credit: totalCredit
-                            });
-
-                        } catch (error) {
-                            console.error(
-                                "Ledger calculation error:",
-                                ledger.id,
-                                error
-                            );
-
-                            return fromApi(ledger);
-                        }
-                    })
-                );
-
-                setLedgers(data.filter((l) => !l.deleted));
-                setDeletedLedgers(data.filter((l) => l.deleted));
-
-            } catch (error) {
-                console.error(error);
-                setError("Cannot connect to server.");
-            }
-        };
-
-
-        const loadGroups = async () => {
+    // LOAD LEDGERS
+    const loadLedgers = async () => {
         try {
-            const res = await fetch(`${API}ledger-groups/`);
-            const data = await res.json();
-            setGroupList(
-                data
-                    .filter((g) => !g.is_deleted)
-                    .map((g) => ({ id: g.id, name: g.name }))
+            const res = await authFetch(`${API}ledgers/`);
+
+            if (!res.ok) {
+                throw new Error("Cannot load ledgers");
+            }
+
+            const rawData = await res.json();
+
+            const data = await Promise.all(
+                rawData.map(withBalances)
             );
-        } catch {
-            setError("Cannot load ledger groups.");
+
+            setLedgers(data.filter((l) => !l.deleted));
+            setDeletedLedgers(data.filter((l) => l.deleted));
+
+        } catch (err) {
+            console.error(err);
+            setError("Cannot connect to server.");
         }
     };
 
     useEffect(() => {
         loadLedgers();
-        loadGroups();
     }, []);
 
-
-    // Filter + sort ledgers
+    // SEARCH, FILTER AND SORT
     const visibleLedgers = useMemo(() => {
-
-        const source = showDeleted ? deletedLedgers : ledgers;
+        const source = showDeleted
+            ? deletedLedgers
+            : ledgers;
 
         let rows = source.filter((ledger) =>
             `${ledger.name} ${ledger.group} ${ledger.shortCode}`
@@ -329,9 +382,9 @@ export default function LedgerMaster() {
                 .includes(search.toLowerCase())
         );
 
-        // column filters
         Object.entries(columnFilters).forEach(([key, text]) => {
             if (!text) return;
+
             rows = rows.filter((ledger) =>
                 String(sortableColumns[key](ledger))
                     .toLowerCase()
@@ -339,93 +392,126 @@ export default function LedgerMaster() {
             );
         });
 
-        // sorting
         if (sort.key) {
             const getValue = sortableColumns[sort.key];
+
             rows = [...rows].sort((a, b) => {
                 const x = getValue(a);
                 const y = getValue(b);
-                const result = typeof x === "number"
-                    ? x - y
-                    : String(x).localeCompare(String(y));
-                return sort.dir === "asc" ? result : -result;
+
+                const result =
+                    typeof x === "number"
+                        ? x - y
+                        : String(x).localeCompare(String(y));
+
+                return sort.dir === "asc"
+                    ? result
+                    : -result;
             });
         }
 
         return rows;
+    }, [
+        ledgers,
+        deletedLedgers,
+        search,
+        showDeleted,
+        columnFilters,
+        sort
+    ]);
 
-    }, [ledgers, deletedLedgers, search, showDeleted, columnFilters, sort]);
-
-
-    // Toggle sort on a column
     const toggleSort = (key) => {
         setSort((current) =>
             current.key === key
-                ? { key, dir: current.dir === "asc" ? "desc" : "asc" }
+                ? {
+                    key,
+                    dir: current.dir === "asc" ? "desc" : "asc"
+                }
                 : { key, dir: "asc" }
         );
     };
 
-    // Update a column filter
     const updateColumnFilter = (key, value) => {
-        setColumnFilters((current) => ({ ...current, [key]: value }));
+        setColumnFilters((current) => ({
+            ...current,
+            [key]: value
+        }));
     };
 
-
-    // Update form fields
     const updateField = (field, value) => {
-
         setForm((current) => ({
             ...current,
-            [field]: value
+            [field]: value,
+            ...(field === "group" && groupBalanceType[value]
+                ? { balanceType: groupBalanceType[value] }
+                : {})
         }));
-
     };
 
-
-    // Open Add Ledger form
+    // ADD LEDGER
     const openAdd = () => {
-
         setEditingId(null);
         setForm({ ...emptyForm });
         setError("");
         setViewingLedger(null);
         setPanelOpen(true);
-
     };
 
-
-    // Open Edit Ledger form
+    // EDIT LEDGER
     const openEdit = (ledger) => {
-
         setEditingId(ledger.id);
 
         setForm({
             group: ledger.group,
-            shortCode: ledger.shortCode,
+            shortCode: ledger.shortCode || "",
             name: ledger.name,
             openingBalance: String(ledger.openingBalance),
             balanceType: ledger.balanceType,
-            status: ledger.status
+            status: ledger.status,
+
+            accountNo: ledger.accountNo || "",
+            ifscCode: ledger.ifscCode || "",
+            upiId: ledger.upiId || "",
+            branchAddress: ledger.branchAddress || "",
+            bankContactPerson: ledger.bankContactPerson || "",
+            bankMobile: ledger.bankMobile || "",
+
+            regType: ledger.regType || "Regular",
+            gstin: ledger.gstin || "",
+            panNo: ledger.panNo || "",
+            enterpriseType: ledger.enterpriseType || "",
+            udyamRegNo: ledger.udyamRegNo || "",
+            majorActivity: ledger.majorActivity || "",
+            address: ledger.address || "",
+            city: ledger.city || "",
+            state: ledger.state || "",
+            partyMobile: ledger.partyMobile || "",
+            partyContactPerson: ledger.partyContactPerson || "",
+            email: ledger.email || "",
+            creditLimit:
+                ledger.creditLimit === "" || ledger.creditLimit == null
+                    ? ""
+                    : String(ledger.creditLimit),
+            creditDays:
+                ledger.creditDays === "" || ledger.creditDays == null
+                    ? ""
+                    : String(ledger.creditDays)
         });
 
         setError("");
         setViewingLedger(null);
         setPanelOpen(true);
-
     };
 
-
-    // Save Ledger
-    const saveLedger = (event) => {
-
+    // SAVE LEDGER
+    const saveLedger = async (event) => {
         event.preventDefault();
 
         const name = form.name.trim();
         const shortCode = form.shortCode.trim();
 
-        if (!form.group) {
-            setError("Please select Under Group.");
+        if (!form.group || !ledgerGroups.includes(form.group)) {
+            setError("Please select a valid Under Group.");
             return;
         }
 
@@ -443,7 +529,88 @@ export default function LedgerMaster() {
             return;
         }
 
-        // Duplicate ledger name check
+        // Bank validation
+        if (isBank) {
+            if (!form.accountNo.trim()) {
+                setError("Please enter Account No.");
+                return;
+            }
+
+            if (!/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(form.ifscCode.trim())) {
+                setError("Please enter a valid IFSC Code (e.g., HDFC0001234).");
+                return;
+            }
+
+            if (form.bankMobile && form.bankMobile.length !== 10) {
+                setError("Mobile No. must be 10 digits.");
+                return;
+            }
+        }
+
+        // Financials validation
+        if (hasFinancials) {
+            if (
+                form.creditLimit !== "" &&
+                (!Number.isFinite(Number(form.creditLimit)) ||
+                    Number(form.creditLimit) < 0)
+            ) {
+                setError("Please enter a valid Credit Limit.");
+                return;
+            }
+
+            if (
+                form.creditDays !== "" &&
+                (!Number.isInteger(Number(form.creditDays)) ||
+                    Number(form.creditDays) < 0)
+            ) {
+                setError("Credit Days must be a whole number.");
+                return;
+            }
+        }
+
+        // Tax / MSME / Party validation
+        if (isParty) {
+            const gstin = form.gstin.trim().toUpperCase();
+            const pan = form.panNo.trim().toUpperCase();
+            const udyam = form.udyamRegNo.trim().toUpperCase();
+
+            if (form.regType === "Regular" && !gstin) {
+                setError("GSTIN is required for Regular registration.");
+                return;
+            }
+
+            if (
+                gstin &&
+                !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)
+            ) {
+                setError("Please enter a valid 15 character GSTIN.");
+                return;
+            }
+
+            if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
+                setError("Please enter a valid PAN (e.g., ABCDE1234F).");
+                return;
+            }
+
+            if (udyam && !/^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/.test(udyam)) {
+                setError("Udyam Reg. No. format: UDYAM-XX-00-0000000");
+                return;
+            }
+
+            if (form.partyMobile && form.partyMobile.length !== 10) {
+                setError("Mobile No. must be 10 digits.");
+                return;
+            }
+
+            if (
+                form.email.trim() &&
+                !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())
+            ) {
+                setError("Please enter a valid Email Address.");
+                return;
+            }
+        }
+
         const duplicateName = ledgers.some(
             (ledger) =>
                 ledger.name.toLowerCase() === name.toLowerCase() &&
@@ -455,10 +622,10 @@ export default function LedgerMaster() {
             return;
         }
 
-        // Duplicate short code check
         const duplicateCode = shortCode && ledgers.some(
             (ledger) =>
-                ledger.shortCode.toLowerCase() === shortCode.toLowerCase() &&
+                (ledger.shortCode || "").toLowerCase() ===
+                    shortCode.toLowerCase() &&
                 ledger.id !== editingId
         );
 
@@ -467,152 +634,175 @@ export default function LedgerMaster() {
             return;
         }
 
-        const updatedLedger = {
-            id: editingId ?? Date.now(),
-            group: form.group,
-            shortCode,
+        // Send selected static group name to backend.
+        // Backend must resolve group_name to LedgerGroup FK.
+        // Bank fields: bank na hoy to khali moklo (purani value clear thai jay)
+        const payload = {
+            group_name: form.group,
+            short_code: shortCode,
             name,
-            openingBalance: Number(form.openingBalance),
-            balanceType: form.balanceType,
-            status: form.status
+            opening_balance: Number(form.openingBalance),
+            balance_type: isPurchase ? "Dr" : form.balanceType,
+            status: form.status,
+
+            account_no: isBank ? form.accountNo.trim() : "",
+            ifsc_code: isBank ? form.ifscCode.trim().toUpperCase() : "",
+            upi_id: isBank ? form.upiId.trim() : "",
+            branch_address: isBank ? form.branchAddress.trim() : "",
+            bank_contact_person: isBank ? form.bankContactPerson.trim() : "",
+            bank_mobile: isBank ? form.bankMobile.trim() : "",
+
+            reg_type: isParty ? form.regType : "",
+            gstin: isParty ? form.gstin.trim().toUpperCase() : "",
+            pan_no: isParty ? form.panNo.trim().toUpperCase() : "",
+            enterprise_type: isParty ? form.enterpriseType : "",
+            udyam_reg_no: isParty ? form.udyamRegNo.trim().toUpperCase() : "",
+            major_activity: isParty ? form.majorActivity.trim() : "",
+            address: isParty ? form.address.trim() : "",
+            city: isParty ? form.city.trim() : "",
+            state: isParty ? form.state : "",
+            party_mobile: isParty ? form.partyMobile.trim() : "",
+            party_contact_person: isParty ? form.partyContactPerson.trim() : "",
+            email: isParty ? form.email.trim() : "",
+
+            credit_limit:
+                hasFinancials && form.creditLimit !== ""
+                    ? Number(form.creditLimit)
+                    : 0,
+            credit_days:
+                hasFinancials && form.creditDays !== ""
+                    ? Number(form.creditDays)
+                    : 0
         };
 
-        if (editingId) {
+        try {
+            const url = editingId
+                ? `${API}ledgers/update/${editingId}/`
+                : `${API}ledgers/add/`;
 
-            setLedgers((current) =>
-                current.map((ledger) =>
-                    ledger.id === editingId
-                        ? updatedLedger
-                        : ledger
-                )
-            );
+            const res = await sendJson(url, payload);
 
-        } else {
+            if (!res.ok) {
+                const data = await res.json();
+                setError(
+                    data.error ||
+                    data.message ||
+                    "Something went wrong."
+                );
+                return;
+            }
 
-            setLedgers((current) => [
-                ...current,
-                updatedLedger
-            ]);
+            await loadLedgers();
 
+            setPanelOpen(false);
+            setEditingId(null);
+            setForm({ ...emptyForm });
+            setError("");
+
+        } catch (err) {
+            console.error(err);
+            setError("Cannot connect to server.");
         }
-
-        setPanelOpen(false);
-        setEditingId(null);
-        setForm({ ...emptyForm });
-        setError("");
-
     };
 
+    // DELETE LEDGER
+    const deleteLedger = async (ledger) => {
+        if (
+            !window.confirm(
+                `Move "${ledger.name}" to Deleted Ledgers?`
+            )
+        ) return;
 
-    // Delete Ledger
-    const deleteLedger = (ledger) => {
+        const res = await sendJson(
+            `${API}ledgers/trash/${ledger.id}/`
+        );
 
-        if (!window.confirm(`Move "${ledger.name}" to Deleted Ledgers?`)) {
+        if (!res.ok) {
+            alert("Unable to delete ledger.");
             return;
         }
 
-        setLedgers((current) =>
-            current.filter((item) => item.id !== ledger.id)
-        );
-
-        setDeletedLedgers((current) => [
-            ...current,
-            ledger
-        ]);
-
+        await loadLedgers();
     };
 
-
-    // Restore Ledger
-    const restoreLedger = (ledger) => {
-
-        const duplicate = ledgers.some(
-            (item) =>
-                item.name.toLowerCase() === ledger.name.toLowerCase() ||
-                (
-                    ledger.shortCode &&
-                    item.shortCode.toLowerCase() === ledger.shortCode.toLowerCase()
-                )
+    // RESTORE LEDGER
+    const restoreLedger = async (ledger) => {
+        const res = await sendJson(
+            `${API}ledgers/restore/${ledger.id}/`
         );
 
-        if (duplicate) {
-            alert("A ledger with the same name or short code already exists.");
+        if (!res.ok) {
+            const data = await res.json();
+            alert(data.error || "Cannot restore this ledger.");
             return;
         }
 
-        setDeletedLedgers((current) =>
-            current.filter((item) => item.id !== ledger.id)
-        );
-
-        setLedgers((current) => [
-            ...current,
-            ledger
-        ]);
-
+        await loadLedgers();
     };
 
+    // PERMANENT DELETE
+    const permanentlyDelete = async (ledger) => {
+        if (
+            !window.confirm(
+                `Permanently delete "${ledger.name}"?`
+            )
+        ) return;
 
-    // Permanently Delete Ledger
-    const permanentlyDelete = (ledger) => {
+        const res = await sendJson(
+            `${API}ledgers/delete/${ledger.id}/`
+        );
 
-        if (!window.confirm(`Permanently delete "${ledger.name}"?`)) {
+        if (!res.ok) {
+            alert("Cannot permanently delete this ledger.");
             return;
         }
 
-        setDeletedLedgers((current) =>
-            current.filter((item) => item.id !== ledger.id)
-        );
-
+        await loadLedgers();
     };
 
-
-    // Switch deleted and active ledgers
+    // TOGGLE DELETED LEDGERS
     const toggleDeleted = () => {
-
         setShowDeleted((current) => !current);
         setSearch("");
         setPanelOpen(false);
         setViewingLedger(null);
         setOpenFilter(null);
-
     };
 
-
-    // Format currency
-    const formatCurrency = (amount) => {
-
-        return Number(amount || 0).toLocaleString("en-IN", {
+    // FORMAT CURRENCY
+    const formatCurrency = (amount) =>
+        Number(amount || 0).toLocaleString("en-IN", {
             style: "currency",
             currency: "INR",
             minimumFractionDigits: 2
         });
 
-    };
+    const formatBalance = (amount, type) =>
+        `${formatCurrency(amount)} ${type || ""}`;
 
-    // Show balance with Dr / Cr type
-    const formatBalance = (amount, type) => {
-        return `${formatCurrency(amount)} ${type || ""}`;
-    };
-
-
-
-    // Header cell with filter + sort icons (like Item Groups)
-    const renderSortableTh = (label, key, extraClass = "") => (
-
+    // SORTABLE TABLE HEADER
+    const renderSortableTh = (
+        label,
+        key,
+        extraClass = ""
+    ) => (
         <th className={extraClass}>
-
             <div className="lm-th-inner">
-
-                <span className="lm-th-label">{label}</span>
+                <span className="lm-th-label">
+                    {label}
+                </span>
 
                 <div className="lm-th-tools">
-
                     <button
                         type="button"
-                        className={`lm-th-btn ${columnFilters[key] ? "active" : ""}`}
+                        className={`lm-th-btn ${
+                            columnFilters[key] ? "active" : ""
+                        }`}
                         title="Filter"
                         onClick={() =>
-                            setOpenFilter((current) => (current === key ? null : key))
+                            setOpenFilter((current) =>
+                                current === key ? null : key
+                            )
                         }
                     >
                         <IconFilter />
@@ -620,59 +810,150 @@ export default function LedgerMaster() {
 
                     <button
                         type="button"
-                        className={`lm-th-btn ${sort.key === key ? "active" : ""} ${sort.key === key && sort.dir === "desc" ? "desc" : ""}`}
+                        className={`lm-th-btn ${
+                            sort.key === key ? "active" : ""
+                        } ${
+                            sort.key === key &&
+                            sort.dir === "desc"
+                                ? "desc"
+                                : ""
+                        }`}
                         title="Sort"
                         onClick={() => toggleSort(key)}
                     >
                         <IconChevronUp />
                     </button>
-
                 </div>
-
             </div>
 
             {openFilter === key && (
-
                 <div className="lm-filter-pop">
-
                     <input
                         type="text"
                         autoFocus
                         placeholder={`Filter ${label}...`}
                         value={columnFilters[key] || ""}
-                        onChange={(e) => updateColumnFilter(key, e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && setOpenFilter(null)}
+                        onChange={(e) =>
+                            updateColumnFilter(key, e.target.value)
+                        }
+                        onKeyDown={(e) =>
+                            e.key === "Enter" &&
+                            setOpenFilter(null)
+                        }
                     />
-
                 </div>
-
             )}
-
         </th>
-
     );
 
+    if (selectedStatementLedger) {
+        return (
+            <LedgerStatement
+                ledger={selectedStatementLedger}
+                onBack={() => setSelectedStatementLedger(null)}
+            />
+        );
+    }
+
+    // FULL-PAGE VIEW LEDGER (opened from the eye icon)
+    if (viewingLedger) {
+        return (
+            <main className="lm-view-page">
+                <header className="lm-view-header">
+                    <h2>View Ledger: {viewingLedger.name}</h2>
+                    <span className={`lm-view-status ${(viewingLedger.status || "").toLowerCase()}`}>
+                        {viewingLedger.status?.toUpperCase() || "ACTIVE"}
+                    </span>
+                </header>
+
+                <section className="lm-view-content">
+                    <div className="lm-view-top-grid">
+                        <label className="lm-view-field">
+                            <span>Under Group</span>
+                            <input type="text" value={viewingLedger.group || ""} readOnly />
+                        </label>
+                        <label className="lm-view-field">
+                            <span>Short Code</span>
+                            <input type="text" value={viewingLedger.shortCode || ""} readOnly />
+                        </label>
+                    </div>
+
+                    <label className="lm-view-field lm-view-name-field">
+                        <span>Ledger Name</span>
+                        <input type="text" value={viewingLedger.name || ""} readOnly />
+                    </label>
+
+                    <div className="lm-view-section-title">FINANCIALS</div>
+                    <div className="lm-view-financial-row">
+                        <label className="lm-view-field lm-view-opening-field">
+                            <span>Opening Balance</span>
+                            <input
+                                type="text"
+                                value={formatCurrency(viewingLedger.openingBalance)}
+                                readOnly
+                            />
+                        </label>
+                        <div className="lm-view-balance-type" aria-label="Opening balance type">
+                            <label>
+                                <input type="radio" checked={viewingLedger.balanceType === "Dr"} readOnly />
+                                <span>Dr</span>
+                            </label>
+                            <label>
+                                <input type="radio" checked={viewingLedger.balanceType === "Cr"} readOnly />
+                                <span>Cr</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    {partyGroups.includes(viewingLedger.group) && (
+                        <div className="lm-view-extra-grid">
+                            <label className="lm-view-field"><span>Registration Type</span><input value={viewingLedger.regType || "—"} readOnly /></label>
+                            <label className="lm-view-field"><span>GSTIN</span><input value={viewingLedger.gstin || "—"} readOnly /></label>
+                            <label className="lm-view-field"><span>PAN No.</span><input value={viewingLedger.panNo || "—"} readOnly /></label>
+                            <label className="lm-view-field"><span>Mobile No.</span><input value={viewingLedger.partyMobile || "—"} readOnly /></label>
+                            <label className="lm-view-field"><span>Email</span><input value={viewingLedger.email || "—"} readOnly /></label>
+                        </div>
+                    )}
+
+                    {viewingLedger.group === "Bank Accounts" && (
+                        <div className="lm-view-extra-grid">
+                            <label className="lm-view-field"><span>Account No.</span><input value={viewingLedger.accountNo || "—"} readOnly /></label>
+                            <label className="lm-view-field"><span>IFSC Code</span><input value={viewingLedger.ifscCode || "—"} readOnly /></label>
+                            <label className="lm-view-field"><span>UPI ID</span><input value={viewingLedger.upiId || "—"} readOnly /></label>
+                        </div>
+                    )}
+                </section>
+
+                <footer className="lm-view-footer">
+                    <button
+                        type="button"
+                        className="lm-view-back-btn"
+                        onClick={() => setViewingLedger(null)}
+                    >
+                        <span aria-hidden="true">←</span> Back to List
+                    </button>
+                </footer>
+            </main>
+        );
+    }
 
     return (
-
         <main className="ledger-master-page">
 
             {/* MAIN LEDGER TABLE */}
-
             <section className="ledger-master-main">
 
-                {/* TOOLBAR (title + buttons + search in one row) */}
-
+                {/* TOOLBAR */}
                 <header className="ledger-master-toolbar">
-
                     <div className="ledger-master-left">
 
                         <h1>
-                            {showDeleted ? "Deleted Ledgers" : "Ledger Master"}
+                            {showDeleted
+                                ? "Deleted Ledgers"
+                                : "Ledger Master"}
                         </h1>
 
                         {!showDeleted && (
-
                             <button
                                 className="lm-btn lm-btn-primary"
                                 onClick={openAdd}
@@ -680,52 +961,49 @@ export default function LedgerMaster() {
                                 <IconPlus />
                                 Add Ledger
                             </button>
-
                         )}
 
                         <button
                             className="lm-btn lm-btn-outline-danger"
                             onClick={toggleDeleted}
                         >
-                            {showDeleted ? <IconRestore /> : <IconTrash />}
-                            {showDeleted ? "Active Ledgers" : "Deleted Ledgers"}
-                        </button>
+                            {showDeleted
+                                ? <IconRestore />
+                                : <IconTrash />}
 
+                            {showDeleted
+                                ? "Active Ledgers"
+                                : "Deleted Ledgers"}
+                        </button>
                     </div>
 
-
                     <div className="ledger-master-search">
-
                         <IconSearch />
 
                         <input
                             type="text"
                             placeholder="Search ledgers..."
                             value={search}
-                            onChange={(e) => setSearch(e.target.value)}
+                            onChange={(e) =>
+                                setSearch(e.target.value)
+                            }
                         />
-
                     </div>
-
                 </header>
 
-
                 {/* TABLE */}
-
                 <div className="ledger-master-table-wrap">
-
                     <table className="ledger-master-table">
 
                         <thead>
-
                             <tr>
-
                                 {renderSortableTh("Ledger Name", "name")}
-
                                 {renderSortableTh("Under Group", "group")}
-
-                                {renderSortableTh("Closing Bal.", "openingBalance", "lm-balance-col")}
-
+                                {renderSortableTh(
+                                    "Closing Bal.",
+                                    "openingBalance",
+                                    "lm-balance-col"
+                                )}
                                 {renderSortableTh("Status", "status")}
 
                                 <th className="lm-action-col">View</th>
@@ -737,34 +1015,27 @@ export default function LedgerMaster() {
                                 <th className="lm-action-col">
                                     {showDeleted ? "Restore" : "Delete"}
                                 </th>
-
                             </tr>
-
                         </thead>
 
-
                         <tbody>
-
                             {visibleLedgers.map((ledger) => (
-
                                 <tr key={ledger.id}>
 
                                     <td>
-
                                         <button
                                             className="lm-name-link"
-                                            onClick={() => setViewingLedger(ledger)}
+                                            onClick={() =>
+                                                setSelectedStatementLedger(ledger)
+                                            }
                                         >
                                             {ledger.name}
                                         </button>
-
                                     </td>
-
 
                                     <td className="lm-group-cell">
                                         {ledger.group}
                                     </td>
-
 
                                     <td className="lm-balance-cell">
                                         {formatBalance(
@@ -773,55 +1044,51 @@ export default function LedgerMaster() {
                                         )}
                                     </td>
 
-
                                     <td>
-
-                                        <span className={`lm-status ${ledger.status.toLowerCase()}`}>
-                                            {ledger.status.toUpperCase()}
+                                        <span
+                                            className={`lm-status ${
+                                                (ledger.status || "").toLowerCase()
+                                            }`}
+                                        >
+                                            {ledger.status?.toUpperCase()}
                                         </span>
-
                                     </td>
 
-
                                     <td className="lm-action-col">
-
                                         <button
                                             className="lm-icon-btn lm-view"
                                             title="View Ledger"
-                                            onClick={() => setViewingLedger(ledger)}
+                                            onClick={() =>
+                                                setViewingLedger(ledger)
+                                            }
                                         >
                                             <IconEye />
                                         </button>
-
                                     </td>
 
-
                                     {!showDeleted && (
-
                                         <td className="lm-action-col">
-
                                             <button
                                                 className="lm-icon-btn"
                                                 title="Edit Ledger"
-                                                onClick={() => openEdit(ledger)}
+                                                onClick={() =>
+                                                    openEdit(ledger)
+                                                }
                                             >
                                                 <IconPencil />
                                             </button>
-
                                         </td>
-
                                     )}
 
-
                                     <td className="lm-action-col">
-
                                         {showDeleted ? (
-
                                             <>
                                                 <button
                                                     className="lm-icon-btn lm-restore"
                                                     title="Restore"
-                                                    onClick={() => restoreLedger(ledger)}
+                                                    onClick={() =>
+                                                        restoreLedger(ledger)
+                                                    }
                                                 >
                                                     <IconRestore />
                                                 </button>
@@ -829,68 +1096,59 @@ export default function LedgerMaster() {
                                                 <button
                                                     className="lm-icon-btn lm-danger"
                                                     title="Permanently Delete"
-                                                    onClick={() => permanentlyDelete(ledger)}
+                                                    onClick={() =>
+                                                        permanentlyDelete(ledger)
+                                                    }
                                                 >
                                                     <IconTrash />
                                                 </button>
                                             </>
-
                                         ) : (
-
                                             <button
                                                 className="lm-icon-btn lm-danger"
                                                 title="Delete"
-                                                onClick={() => deleteLedger(ledger)}
+                                                onClick={() =>
+                                                    deleteLedger(ledger)
+                                                }
                                             >
                                                 <IconTrash />
                                             </button>
-
                                         )}
-
                                     </td>
-
                                 </tr>
-
                             ))}
 
-
                             {visibleLedgers.length === 0 && (
-
                                 <tr>
-
                                     <td
                                         colSpan={showDeleted ? 6 : 7}
                                         className="lm-empty-state"
                                     >
                                         No ledgers found.
                                     </td>
-
                                 </tr>
-
                             )}
-
                         </tbody>
-
                     </table>
-
                 </div>
-
             </section>
 
-
-            {/* RIGHT SIDE ADD / EDIT PANEL */}
-
+            {/* ADD / EDIT PANEL */}
             {panelOpen && !showDeleted && (
-
                 <aside className="ledger-master-panel">
 
                     <div className="lm-panel-header">
-
                         <h2>
-                            {editingId ? "Edit Ledger" : "Add New Ledger"}
+                            {editingId
+                                ? "Edit Ledger"
+                                : "Add New Ledger"}
                         </h2>
 
-                        <span className={`lm-status ${form.status.toLowerCase()}`}>
+                        <span
+                            className={`lm-status ${
+                                form.status.toLowerCase()
+                            }`}
+                        >
                             {form.status.toUpperCase()}
                         </span>
 
@@ -901,9 +1159,7 @@ export default function LedgerMaster() {
                         >
                             <IconClose />
                         </button>
-
                     </div>
-
 
                     <form
                         className="lm-form"
@@ -911,62 +1167,58 @@ export default function LedgerMaster() {
                     >
 
                         {/* BASIC DETAILS */}
-
                         <div className="lm-section">
-
                             <h3>BASIC DETAILS</h3>
 
                             <div className="lm-form-grid group-code-grid">
 
                                 <div className="lm-field">
-
                                     <label>
                                         Under Group <b>*</b>
                                     </label>
 
                                     <select
                                         value={form.group}
-                                        onChange={(e) => updateField("group", e.target.value)}
+                                        onChange={(e) =>
+                                            updateField(
+                                                "group",
+                                                e.target.value
+                                            )
+                                        }
                                     >
-
                                         <option value="">
                                             Select Group...
                                         </option>
 
                                         {ledgerGroups.map((group) => (
-
                                             <option
                                                 key={group}
                                                 value={group}
                                             >
                                                 {group}
                                             </option>
-
                                         ))}
-
                                     </select>
-
                                 </div>
 
-
                                 <div className="lm-field">
-
                                     <label>Short Code</label>
 
                                     <input
                                         type="text"
                                         placeholder="Optional"
                                         value={form.shortCode}
-                                        onChange={(e) => updateField("shortCode", e.target.value)}
+                                        onChange={(e) =>
+                                            updateField(
+                                                "shortCode",
+                                                e.target.value
+                                            )
+                                        }
                                     />
-
                                 </div>
-
                             </div>
 
-
                             <div className="lm-field lm-name-field">
-
                                 <label>
                                     Ledger Name <b>*</b>
                                 </label>
@@ -974,113 +1226,528 @@ export default function LedgerMaster() {
                                 <input
                                     type="text"
                                     autoFocus
-                                    placeholder="e.g., General Ledger"
+                                    placeholder={
+                                        isBank
+                                            ? "e.g., HDFC Current A/c"
+                                            : isPurchase
+                                                ? "e.g., Inter-state Purchase"
+                                                : form.group.startsWith("Sundry Creditors")
+                                                ? "e.g., Alpha Suppliers"
+                                                : "e.g., General Ledger"
+                                    }
                                     value={form.name}
-                                    onChange={(e) => updateField("name", e.target.value)}
+                                    onChange={(e) =>
+                                        updateField(
+                                            "name",
+                                            e.target.value
+                                        )
+                                    }
                                 />
-
                             </div>
-
                         </div>
 
+                        {/* TAX / MSME / PARTY (only for Current Assets) */}
+                        {isParty && (
+                            <>
+                                {/* TAX & REGISTRATION */}
+                                <div className="lm-section">
+                                    <h3>TAX &amp; REGISTRATION</h3>
 
-                        {/* OPENING BALANCE */}
+                                    <div className="lm-form-grid tax-grid">
 
-                        <div className="lm-section">
+                                        <div className="lm-field">
+                                            <label>
+                                                Reg. Type <b>*</b>
+                                            </label>
 
-                            <h3>OPENING BALANCE</h3>
+                                            <select
+                                                value={form.regType}
+                                                onChange={(e) =>
+                                                    updateField(
+                                                        "regType",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            >
+                                                {regTypes.map((type) => (
+                                                    <option key={type} value={type}>
+                                                        {type}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
 
-                            <div className="lm-form-grid balance-grid">
+                                        <div className="lm-field">
+                                            <label>
+                                                GSTIN{" "}
+                                                {form.regType === "Regular" && (
+                                                    <b>*</b>
+                                                )}
+                                            </label>
 
-                                <div className="lm-field">
+                                            <input
+                                                type="text"
+                                                placeholder="15 ALPHANUMERIC"
+                                                maxLength={15}
+                                                value={form.gstin}
+                                                onChange={(e) =>
+                                                    updateField(
+                                                        "gstin",
+                                                        e.target.value.toUpperCase()
+                                                    )
+                                                }
+                                            />
+                                        </div>
 
-                                    <label>Opening Balance (₹)</label>
+                                        <div className="lm-field">
+                                            <label>PAN No.</label>
 
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        placeholder="0.00"
-                                        value={form.openingBalance}
-                                        onChange={(e) => updateField("openingBalance", e.target.value)}
+                                            <input
+                                                type="text"
+                                                placeholder="10 ALPHANUMERIC"
+                                                maxLength={10}
+                                                value={form.panNo}
+                                                onChange={(e) =>
+                                                    updateField(
+                                                        "panNo",
+                                                        e.target.value.toUpperCase()
+                                                    )
+                                                }
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* MSME DETAILS */}
+                                <div className="lm-section">
+                                    <h3>MSME DETAILS</h3>
+
+                                    <div className="lm-form-grid tax-grid">
+
+                                        <div className="lm-field">
+                                            <label>Enterprise Type</label>
+
+                                            <select
+                                                value={form.enterpriseType}
+                                                onChange={(e) =>
+                                                    updateField(
+                                                        "enterpriseType",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            >
+                                                <option value="">-- Select --</option>
+
+                                                {enterpriseTypes.map((type) => (
+                                                    <option key={type} value={type}>
+                                                        {type}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+
+                                        <div className="lm-field">
+                                            <label>Udyam Reg. No.</label>
+
+                                            <input
+                                                type="text"
+                                                placeholder="UDYAM-XX-00-0000000"
+                                                maxLength={19}
+                                                value={form.udyamRegNo}
+                                                onChange={(e) =>
+                                                    updateField(
+                                                        "udyamRegNo",
+                                                        e.target.value.toUpperCase()
+                                                    )
+                                                }
+                                            />
+                                        </div>
+
+                                        <div className="lm-field">
+                                            <label>Major Activity</label>
+
+                                            <input
+                                                type="text"
+                                                placeholder="Mfg / Services / Trading"
+                                                value={form.majorActivity}
+                                                onChange={(e) =>
+                                                    updateField(
+                                                        "majorActivity",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* PARTY & CONTACT DETAILS */}
+                                <div className="lm-section">
+                                    <h3>PARTY &amp; CONTACT DETAILS</h3>
+
+                                    <div className="lm-field">
+                                        <textarea
+                                            rows={3}
+                                            placeholder="Street Address"
+                                            value={form.address}
+                                            onChange={(e) =>
+                                                updateField(
+                                                    "address",
+                                                    e.target.value
+                                                )
+                                            }
+                                        />
+                                    </div>
+
+                                    <div className="lm-form-grid tax-grid">
+
+                                        <div className="lm-field">
+                                            <input
+                                                type="text"
+                                                placeholder="City"
+                                                value={form.city}
+                                                onChange={(e) =>
+                                                    updateField(
+                                                        "city",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            />
+                                        </div>
+
+                                        <div className="lm-field">
+                                            <select
+                                                value={form.state}
+                                                onChange={(e) =>
+                                                    updateField(
+                                                        "state",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            >
+                                                <option value="">
+                                                    -- Select State --
+                                                </option>
+
+                                                {indianStates.map((st) => (
+                                                    <option key={st} value={st}>
+                                                        {st}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+
+                                        <div className="lm-field">
+                                            <input
+                                                type="tel"
+                                                placeholder="Mobile No."
+                                                maxLength={10}
+                                                value={form.partyMobile}
+                                                onChange={(e) =>
+                                                    updateField(
+                                                        "partyMobile",
+                                                        e.target.value.replace(/\D/g, "")
+                                                    )
+                                                }
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="lm-form-grid">
+
+                                        <div className="lm-field">
+                                            <input
+                                                type="text"
+                                                placeholder="Contact Person"
+                                                value={form.partyContactPerson}
+                                                onChange={(e) =>
+                                                    updateField(
+                                                        "partyContactPerson",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            />
+                                        </div>
+
+                                        <div className="lm-field">
+                                            <input
+                                                type="email"
+                                                placeholder="Email Address"
+                                                value={form.email}
+                                                onChange={(e) =>
+                                                    updateField(
+                                                        "email",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            </>
+                        )}
+
+                        {/* BANK & CONTACT DETAILS (only for Bank Accounts) */}
+                        {isBank && (
+                            <div className="lm-section">
+                                <h3>BANK &amp; CONTACT DETAILS</h3>
+
+                                <div className="lm-form-grid bank-grid">
+
+                                    <div className="lm-field">
+                                        <label>
+                                            Account No. <b>*</b>
+                                        </label>
+
+                                        <input
+                                            type="text"
+                                            placeholder="A/c Number"
+                                            value={form.accountNo}
+                                            onChange={(e) =>
+                                                updateField(
+                                                    "accountNo",
+                                                    e.target.value.replace(/\D/g, "")
+                                                )
+                                            }
+                                        />
+                                    </div>
+
+                                    <div className="lm-field">
+                                        <label>
+                                            IFSC Code <b>*</b>
+                                        </label>
+
+                                        <input
+                                            type="text"
+                                            placeholder="IFSC"
+                                            maxLength={11}
+                                            value={form.ifscCode}
+                                            onChange={(e) =>
+                                                updateField(
+                                                    "ifscCode",
+                                                    e.target.value.toUpperCase()
+                                                )
+                                            }
+                                        />
+                                    </div>
+
+                                    <div className="lm-field">
+                                        <label>UPI ID</label>
+
+                                        <input
+                                            type="text"
+                                            placeholder="Optional"
+                                            value={form.upiId}
+                                            onChange={(e) =>
+                                                updateField(
+                                                    "upiId",
+                                                    e.target.value
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="lm-field lm-name-field">
+                                    <label>Branch Address</label>
+
+                                    <textarea
+                                        rows={3}
+                                        placeholder="Branch Address"
+                                        value={form.branchAddress}
+                                        onChange={(e) =>
+                                            updateField(
+                                                "branchAddress",
+                                                e.target.value
+                                            )
+                                        }
                                     />
-
                                 </div>
 
+                                <div className="lm-form-grid">
 
-                                <div className="lm-field">
+                                    <div className="lm-field">
+                                        <label>Contact Person</label>
 
-                                    <label>Balance Type</label>
+                                        <input
+                                            type="text"
+                                            placeholder="Contact Person"
+                                            value={form.bankContactPerson}
+                                            onChange={(e) =>
+                                                updateField(
+                                                    "bankContactPerson",
+                                                    e.target.value
+                                                )
+                                            }
+                                        />
+                                    </div>
 
-                                    <select
-                                        value={form.balanceType}
-                                        onChange={(e) => updateField("balanceType", e.target.value)}
-                                    >
+                                    <div className="lm-field">
+                                        <label>Mobile No.</label>
 
-                                        <option value="Dr">Debit (Dr.)</option>
-                                        <option value="Cr">Credit (Cr.)</option>
-
-                                    </select>
-
+                                        <input
+                                            type="tel"
+                                            placeholder="Mobile No."
+                                            maxLength={10}
+                                            value={form.bankMobile}
+                                            onChange={(e) =>
+                                                updateField(
+                                                    "bankMobile",
+                                                    e.target.value.replace(/\D/g, "")
+                                                )
+                                            }
+                                        />
+                                    </div>
                                 </div>
-
                             </div>
+                        )}
 
+                        {/* FINANCIALS (Bank Accounts + Current Assets) */}
+                        {hasFinancials && (
+                            <div className="lm-section">
+                                <h3>FINANCIALS</h3>
 
-                            <div className="lm-balance-note">
+                                <div className="lm-form-grid fin-grid">
 
-                                <span>ⓘ</span>
+                                    <div className="lm-field">
+                                        <label>Opening Balance</label>
 
-                                <p>
-                                    Enter the opening balance of this ledger.
-                                    Select Debit or Credit according to your
-                                    account balance.
-                                </p>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            placeholder="0.00"
+                                            value={form.openingBalance}
+                                            onChange={(e) =>
+                                                updateField(
+                                                    "openingBalance",
+                                                    e.target.value
+                                                )
+                                            }
+                                        />
+                                    </div>
 
+                                    <div className="lm-radio-group">
+                                        <label>
+                                            <input
+                                                type="radio"
+                                                name="balanceType"
+                                                value="Dr"
+                                                checked={form.balanceType === "Dr"}
+                                                onChange={() =>
+                                                    updateField("balanceType", "Dr")
+                                                }
+                                            />
+                                            Dr
+                                        </label>
+
+                                        <label>
+                                            <input
+                                                type="radio"
+                                                name="balanceType"
+                                                value="Cr"
+                                                checked={form.balanceType === "Cr"}
+                                                onChange={() =>
+                                                    updateField("balanceType", "Cr")
+                                                }
+                                            />
+                                            Cr
+                                        </label>
+                                    </div>
+
+                                    <div className="lm-field">
+                                        <label>Credit Limit</label>
+
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            placeholder="0.00 (No Limit)"
+                                            value={form.creditLimit}
+                                            onChange={(e) =>
+                                                updateField(
+                                                    "creditLimit",
+                                                    e.target.value
+                                                )
+                                            }
+                                        />
+                                    </div>
+
+                                    <div className="lm-field">
+                                        <label>Credit Days</label>
+
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            placeholder="Days"
+                                            value={form.creditDays}
+                                            onChange={(e) =>
+                                                updateField(
+                                                    "creditDays",
+                                                    e.target.value
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                </div>
                             </div>
+                        )}
 
-                        </div>
+                        {/* FINANCIALS (Purchase : only Opening Stock) */}
+                        {isPurchase && (
+                            <div className="lm-section">
+                                <h3>FINANCIALS</h3>
 
+                                <div className="lm-form-grid tax-grid">
+                                    <div className="lm-field">
+                                        <label>Opening Stock</label>
 
-                        {/* STATUS */}
-
-                        <div className="lm-section">
-
-                            <h3>LEDGER STATUS</h3>
-
-                            <div className="lm-field">
-
-                                <label>Status</label>
-
-                                <select
-                                    value={form.status}
-                                    onChange={(e) => updateField("status", e.target.value)}
-                                >
-
-                                    <option value="Active">Active</option>
-                                    <option value="Inactive">Inactive</option>
-
-                                </select>
-
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            placeholder="0.00"
+                                            value={form.openingBalance}
+                                            onChange={(e) =>
+                                                updateField(
+                                                    "openingBalance",
+                                                    e.target.value
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                </div>
                             </div>
-
-                        </div>
-
+                        )}
 
                         {/* ERROR */}
-
                         {error && (
-
                             <p className="lm-form-error">
                                 {error}
                             </p>
-
                         )}
 
-
                         {/* BUTTONS */}
-
                         <div className="lm-form-actions">
+                            {editingId && (
+                                <button
+                                    type="button"
+                                    className="lm-btn lm-btn-outline-danger"
+                                    onClick={() =>
+                                        updateField(
+                                            "status",
+                                            form.status === "Active"
+                                                ? "Inactive"
+                                                : "Active"
+                                        )
+                                    }
+                                >
+                                    {form.status === "Active"
+                                        ? "Disable"
+                                        : "Enable"}
+                                </button>
+                            )}
 
                             <button
                                 type="button"
@@ -1090,173 +1757,20 @@ export default function LedgerMaster() {
                                 Cancel
                             </button>
 
-
                             <button
                                 type="submit"
                                 className="lm-btn lm-btn-primary"
                             >
-                                {editingId ? "Update Ledger" : "Save Ledger"}
+                                {editingId
+                                    ? "Update Ledger"
+                                    : "Save Ledger"}
                             </button>
-
                         </div>
-
                     </form>
-
                 </aside>
-
             )}
 
-
-            {/* VIEW LEDGER MODAL */}
-
-            {/* VIEW LEDGER MODAL */}
-
-            {viewingLedger && (
-                <div
-                    className="lm-modal-backdrop"
-                    onClick={() => setViewingLedger(null)}
-                >
-
-                    <section
-                        className="lm-view-modal"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-
-                        {/* MODAL HEADER */}
-
-                        <div className="lm-panel-header">
-
-                            <h2>Ledger Details</h2>
-
-                            <button
-                                className="lm-close-btn"
-                                onClick={() => setViewingLedger(null)}
-                            >
-                                <IconClose />
-                            </button>
-
-                        </div>
-
-
-                        {/* LEDGER DETAILS */}
-
-                        <div className="lm-detail-list">
-
-                            {/* Ledger Name */}
-
-                            <div>
-                                <span>Ledger Name</span>
-                                <strong>
-                                    {viewingLedger.name}
-                                </strong>
-                            </div>
-
-
-                            {/* Under Group */}
-
-                            <div>
-                                <span>Under Group</span>
-                                <strong>
-                                    {viewingLedger.group}
-                                </strong>
-                            </div>
-
-
-                            {/* Short Code */}
-
-                            <div>
-                                <span>Short Code</span>
-                                <strong>
-                                    {viewingLedger.shortCode || "—"}
-                                </strong>
-                            </div>
-
-
-                            {/* OPENING BALANCE */}
-
-                            <div>
-                                <span>Opening Balance</span>
-
-                                <strong>
-                                    {formatBalance(
-                                        viewingLedger.openingBalance,
-                                        viewingLedger.balanceType
-                                    )}
-                                </strong>
-                            </div>
-
-
-                            {/* TOTAL DEBIT */}
-
-                            <div>
-                                <span>Total Debit</span>
-
-                                <strong>
-                                    {formatCurrency(
-                                        viewingLedger.totalDebit
-                                    )}
-                                </strong>
-                            </div>
-
-
-                            {/* TOTAL CREDIT */}
-
-                            <div>
-                                <span>Total Credit</span>
-
-                                <strong>
-                                    {formatCurrency(
-                                        viewingLedger.totalCredit
-                                    )}
-                                </strong>
-                            </div>
-
-
-                            {/* CLOSING BALANCE */}
-
-                            <div>
-                                <span>Closing Balance</span>
-
-                                <strong>
-                                    {formatBalance(
-                                        viewingLedger.closingBalance,
-                                        viewingLedger.closingBalanceType
-                                    )}
-                                </strong>
-                            </div>
-
-
-                            {/* STATUS */}
-
-                            <div>
-                                <span>Status</span>
-
-                                <span
-                                    className={`lm-status ${viewingLedger.status.toLowerCase()}`}
-                                >
-                                    {viewingLedger.status.toUpperCase()}
-                                </span>
-                            </div>
-
-                        </div>
-
-
-                        {/* DONE BUTTON */}
-
-                        <button
-                            className="lm-btn lm-btn-primary lm-modal-done"
-                            onClick={() => setViewingLedger(null)}
-                        >
-                            Done
-                        </button>
-
-                    </section>
-
-                </div>
-            )}
 
         </main>
-
     );
-
 }

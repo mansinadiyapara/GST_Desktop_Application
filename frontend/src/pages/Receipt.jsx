@@ -12,13 +12,26 @@ import "../css/Receipt.css";
 
 const API = "http://127.0.0.1:8000/receipt";
 
+// Login token and opened company
+const authHeaders = () => {
+    const token = localStorage.getItem("access");
+    const company = JSON.parse(localStorage.getItem("openedCompany") || "null");
+
+    return {
+        ...(token && { Authorization: `Bearer ${token}` }),
+        ...(company && { "X-Company-ID": String(company.id) })
+    };
+};
+
 const request = async (url, options = {}) => {
     try {
         const res = await fetch(`${API}${url}`, {
+            ...options,
             headers: {
                 "Content-Type": "application/json",
+                ...authHeaders(),
+                ...options.headers,
             },
-            ...options,
         });
 
         const data = await res.json();
@@ -944,7 +957,7 @@ export default function Receipt() {
     const [receiptSettings, setReceiptSettings] = useState({ receipt_prefix: "RCT-", receipt_start_sequence: 26001 });
 
     useEffect(() => {
-        fetch("http://127.0.0.1:8000/api/settings/receipt-voucher/")
+        fetch("http://127.0.0.1:8000/api/settings/receipt-voucher/", { headers: authHeaders() })
             .then((res) => { if (!res.ok) throw new Error("Unable to load Receipt settings"); return res.json(); })
             .then((data) => { if (data.success && data.settings) setReceiptSettings(data.settings); })
             .catch((err) => console.error("Receipt settings:", err));
