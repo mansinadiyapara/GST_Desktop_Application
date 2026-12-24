@@ -56,11 +56,15 @@ function ItemGroup() {
 
     // Get selected company's registration type
     const registrationType = openedCompany?.registrationType || "Regular";
+    const type = registrationType.trim().toLowerCase();
+
+    // Unregistered company: HSN and GST are disabled
+    const isUnregistered = type.replace(/[^a-z]/g, "").startsWith("unregist");
 
     // GST rates based on registration type
     const gstOptions =
-        registrationType.trim().toLowerCase() === "composition"
-            ? ["1%", "2%", "3%", "4%", "5%"]
+        type === "composition"
+            ? ["0%", "1%", "2%", "3%", "4%", "5%"]
             : ["0%", "5%", "12%", "18%", "28%"];
 
     const [groups, setGroups] = useState([]);
@@ -102,6 +106,7 @@ function ItemGroup() {
     // clear GST value if it is not valid for the new type.
     useEffect(() => {
         if (
+            !isUnregistered &&
             form.gst &&
             !gstOptions.includes(form.gst)
         ) {
@@ -192,7 +197,7 @@ function ItemGroup() {
             return;
         }
 
-        if (!form.gst || !gstOptions.includes(form.gst)) {
+        if (!isUnregistered && (!form.gst || !gstOptions.includes(form.gst))) {
             setError(
                 "Please select a valid GST rate for this company."
             );
@@ -703,23 +708,25 @@ function ItemGroup() {
                                     <input
                                         type="text"
                                         name="hsn"
-                                        placeholder="E.G., 8443"
-                                        value={form.hsn}
+                                        placeholder={isUnregistered ? "Not applicable" : "E.G., 8443"}
+                                        value={isUnregistered ? "" : form.hsn}
                                         maxLength={8}
                                         onChange={handleChange}
+                                        disabled={isUnregistered}
                                     />
                                 </div>
 
                                 <div>
-                                    <label>GST % *</label>
+                                    <label>GST %{!isUnregistered && " *"}</label>
 
                                     <select
                                         name="gst"
-                                        value={form.gst}
+                                        value={isUnregistered ? "" : form.gst}
                                         onChange={handleChange}
+                                        disabled={isUnregistered}
                                     >
                                         <option value="">
-                                            Select GST Rate
+                                            {isUnregistered ? "Not applicable" : "Select GST Rate"}
                                         </option>
 
                                         {gstOptions.map(rate => (

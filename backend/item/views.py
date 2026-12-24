@@ -130,7 +130,7 @@ def delete_group(request, id):
     return JsonResponse({"message": "Deleted"})
 
 
-def item_to_dict(i, movement=0):
+def item_to_dict(i, inward=0, outward=0):
     return {
         "id": i.id,
         "name": i.name,
@@ -146,7 +146,9 @@ def item_to_dict(i, movement=0):
         "sales_tax_inclusive": i.sales_tax_inclusive,
         "purchase_tax_inclusive": i.purchase_tax_inclusive,
         "opening_qty": float(i.opening_qty),
-        "stock": float(i.opening_qty + movement),
+        "inward": float(inward),
+        "outward": float(outward),
+        "stock": float(i.opening_qty + inward - outward),
         "valuation_rate": float(i.valuation_rate),
         "reorder_level": float(i.reorder_level),
         "maintain_batch": i.maintain_batch,
@@ -201,41 +203,47 @@ def fill_item(item, data):
 
 
 def stock_movement(items):
-    """Stock change per item id: purchases - sales + sales returns - purchase returns."""
+    """Returns two dicts per item id: inward and outward quantity.
+    inward  = purchases + sales returns
+    outward = sales + purchase returns
+    """
     # sale and return rows store only the item name, so match them by name
     ids_by_name = {i.name.strip().lower(): i.id for i in items if not i.is_deleted}
-    moved = {}
+    inward, outward = {}, {}
 
     # purchases store the item id
     rows = (PurchaseItem.objects
             .filter(purchase__in=Purchase.objects.filter(deleted=False, status__iexact="POSTED"))
             .values_list("item_master_id", "qty"))
     for item_id, qty in rows:
-        moved[item_id] = moved.get(item_id, 0) + qty
+        inward[item_id] = inward.get(item_id, 0) + qty
 
     # Sale.objects etc. return only the opened company's vouchers
     sources = (
         (SaleItem.objects.filter(
-            sale__in=Sale.objects.filter(deleted=False, status__iexact="Saved")), -1),
+            sale__in=Sale.objects.filter(deleted=False, status__iexact="Saved")), outward),
         (SalesReturnItem.objects.filter(
-            sales_return__in=SalesReturn.objects.filter(deleted=False)), 1),
+            sales_return__in=SalesReturn.objects.filter(deleted=False)), inward),
         (PurchaseReturnItem.objects.filter(
-            purchase_return__in=PurchaseReturn.objects.filter(deleted=False)), -1),
+            purchase_return__in=PurchaseReturn.objects.filter(deleted=False)), outward),
     )
-    for queryset, sign in sources:
+    for queryset, total in sources:
         for name, qty in queryset.values_list("item_name", "qty"):
             item_id = ids_by_name.get(name.strip().lower())
             if item_id:
-                moved[item_id] = moved.get(item_id, 0) + sign * qty
+                total[item_id] = total.get(item_id, 0) + qty
 
-    return moved
+    return inward, outward
 
 
 # 1. DISPLAY all items (active + deleted)
 def get_items(request):
     items = list(Item.objects.select_related("group").order_by("id"))
-    moved = stock_movement(items)
-    return JsonResponse([item_to_dict(i, moved.get(i.id, 0)) for i in items], safe=False)
+    inward, outward = stock_movement(items)
+    return JsonResponse(
+        [item_to_dict(i, inward.get(i.id, 0), outward.get(i.id, 0)) for i in items],
+        safe=False,
+    )
 
 
 # 2. ADD item

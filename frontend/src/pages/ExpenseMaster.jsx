@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "../css/ExpenseMaster.css";
 
 /* =====================================================
@@ -6,8 +6,10 @@ import "../css/ExpenseMaster.css";
 
    - "Record Expense"  : opens the voucher entry
    - View / Edit       : opens the same entry from the list
+   - Back              : returns to the list
    - Delete            : moves to Deleted Expenses (restore / permanent delete)
    - "Pay Full in 1-Click" fills one payment line with the total
+   - Dates are shown as dd/mm/yy
    - F2 = Save
    ===================================================== */
 
@@ -44,6 +46,28 @@ const gstRates = [0, 5, 12, 18, 28];
 const todayISO = () => {
     const d = new Date();
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
+// yyyy-mm-dd  ->  dd/mm/yy  (screen)
+const formatDate = (iso) => {
+    if (!iso) return "";
+    const [y, m, d] = iso.slice(0, 10).split("-");
+    return `${d}/${m}/${y.slice(2)}`;
+};
+
+// dd/mm/yy  ->  yyyy-mm-dd  (server). Returns "" if the date is not valid
+const parseDate = (text) => {
+    const match = text.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+    if (!match) return "";
+
+    const day = Number(match[1]);
+    const month = Number(match[2]);
+    const year = match[3].length === 2 ? 2000 + Number(match[3]) : Number(match[3]);
+
+    const d = new Date(year, month - 1, day);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return "";
+
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 };
 
 const round = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -105,6 +129,17 @@ const IconPlus = () => (
     <svg {...svgProps}><path d="M12 5v14M5 12h14" /></svg>
 );
 
+const IconBack = () => (
+    <svg {...svgProps}><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
+);
+
+const IconCalendar = () => (
+    <svg {...svgProps} width={15} height={15}>
+        <rect x="3" y="5" width="18" height="16" rx="2" />
+        <path d="M16 3v4M8 3v4M3 10h18" />
+    </svg>
+);
+
 const IconTrash = () => (
     <svg {...svgProps}>
         <path d="M3 6h18" />
@@ -145,6 +180,75 @@ const IconChevronUp = () => (
 const IconClose = () => (
     <svg {...svgProps} width={14} height={14}><path d="M18 6L6 18M6 6l12 12" /></svg>
 );
+
+
+/* =====================================================
+   DATE INPUT  (type dd/mm/yy or pick from calendar)
+   value / onChange use yyyy-mm-dd
+   ===================================================== */
+
+function DateInput({ value, onChange, className }) {
+
+    const [text, setText] = useState(formatDate(value));
+    const pickerRef = useRef(null);
+
+    useEffect(() => setText(formatDate(value)), [value]);
+
+    const invalid = !parseDate(text);
+
+    const handleType = (typed) => {
+        setText(typed);
+        const iso = parseDate(typed);
+        if (iso) onChange(iso);
+    };
+
+    const handlePick = (iso) => {
+        if (!iso) return;
+        setText(formatDate(iso));
+        onChange(iso);
+    };
+
+    return (
+
+        <div style={{ display: "flex", alignItems: "center", gap: 4, position: "relative" }}>
+
+            <input
+                type="text"
+                className={className}
+                placeholder="dd/mm/yy"
+                maxLength={10}
+                value={text}
+                aria-invalid={invalid}
+                style={{ flex: 1, minWidth: 0, ...(invalid && { borderColor: "#dc2626" }) }}
+                onChange={(e) => handleType(e.target.value)}
+                onBlur={() => !invalid && setText(formatDate(parseDate(text)))}
+            />
+
+            <button
+                type="button"
+                title="Open calendar"
+                style={{ background: "none", border: 0, padding: 4, cursor: "pointer" }}
+                onClick={() => pickerRef.current.showPicker()}
+            >
+                <IconCalendar />
+            </button>
+
+            {/* hidden native picker, only used for the calendar popup */}
+            <input
+                ref={pickerRef}
+                type="date"
+                tabIndex={-1}
+                aria-hidden="true"
+                value={value}
+                onChange={(e) => handlePick(e.target.value)}
+                style={{ position: "absolute", right: 0, bottom: 0, width: 0, minWidth: 0, height: 0, padding: 0, border: 0, opacity: 0 }}
+            />
+
+        </div>
+
+    );
+
+}
 
 
 /* =====================================================
@@ -242,6 +346,11 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
 
         if (readOnly || saving) return;
 
+        if (document.querySelector('.ex-page [aria-invalid="true"]')) {
+            setError("Enter dates as dd/mm/yy.");
+            return;
+        }
+
         if (!date) {
             setError("Please select Expense Date.");
             return;
@@ -330,48 +439,52 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
 
         <main className="ex-page">
 
+            {/* HEADER (outside fieldset so Back also works in View) */}
+
+            <header className="ex-header">
+
+                <div className="ex-header-left">
+                    <button type="button" className="ex-btn ex-btn-light" onClick={handleCancel}>
+                        <IconBack />
+                        Back
+                    </button>
+                    <h1>{title}</h1>
+                    <span className="ex-badge">Standard Entry</span>
+                </div>
+
+                <div className="ex-voucher">
+
+                    <span>VOUCHER NO</span>
+
+                    {editingNo ? (
+
+                        <input
+                            autoFocus
+                            className="ex-voucher-input"
+                            value={vNo}
+                            onChange={(e) => setVNo(e.target.value)}
+                            onBlur={() => setEditingNo(false)}
+                            onKeyDown={(e) => e.key === "Enter" && setEditingNo(false)}
+                        />
+
+                    ) : (
+
+                        <strong className="ex-voucher-box">{vNo}</strong>
+
+                    )}
+
+                    {!readOnly && (
+                        <button type="button" className="ex-edit-link" onClick={() => setEditingNo(true)}>
+                            Edit
+                        </button>
+                    )}
+
+                </div>
+
+            </header>
+
+
             <fieldset className="ex-fieldset" disabled={readOnly}>
-
-                {/* HEADER */}
-
-                <header className="ex-header">
-
-                    <div className="ex-header-left">
-                        <h1>{title}</h1>
-                        <span className="ex-badge">Standard Entry</span>
-                    </div>
-
-                    <div className="ex-voucher">
-
-                        <span>VOUCHER NO</span>
-
-                        {editingNo ? (
-
-                            <input
-                                autoFocus
-                                className="ex-voucher-input"
-                                value={vNo}
-                                onChange={(e) => setVNo(e.target.value)}
-                                onBlur={() => setEditingNo(false)}
-                                onKeyDown={(e) => e.key === "Enter" && setEditingNo(false)}
-                            />
-
-                        ) : (
-
-                            <strong className="ex-voucher-box">{vNo}</strong>
-
-                        )}
-
-                        {!readOnly && (
-                            <button type="button" className="ex-edit-link" onClick={() => setEditingNo(true)}>
-                                Edit
-                            </button>
-                        )}
-
-                    </div>
-
-                </header>
-
 
                 {/* TOP FORM */}
 
@@ -379,7 +492,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
 
                     <div className="ex-field ex-date">
                         <label>Expense Date *</label>
-                        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+                        <DateInput value={date} onChange={setDate} />
                     </div>
 
                     <div className="ex-field ex-grow-2">
@@ -395,7 +508,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                     {l.name} ({l.groupName})
                                 </option>
                             ))}
-                        </select>                        
+                        </select>
                     </div>
 
                     <div className="ex-field ex-grow-1">
@@ -637,11 +750,10 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                             </td>
 
                                             <td>
-                                                <input
-                                                    type="date"
+                                                <DateInput
                                                     className="ex-input"
                                                     value={p.date || date}
-                                                    onChange={(e) => updatePay(p.key, { date: e.target.value })}
+                                                    onChange={(iso) => updatePay(p.key, { date: iso })}
                                                 />
                                             </td>
 
@@ -809,9 +921,11 @@ export default function Expense() {
 
         Object.entries(columnFilters).forEach(([key, text]) => {
             if (!text) return;
-            rows = rows.filter((item) =>
-                String(sortableColumns[key](item)).toLowerCase().includes(text.toLowerCase())
-            );
+            rows = rows.filter((item) => {
+                // date filter matches what is on screen (dd/mm/yy)
+                const value = key === "date" ? formatDate(item.date) : sortableColumns[key](item);
+                return String(value).toLowerCase().includes(text.toLowerCase());
+            });
         });
 
         if (sort.key) {
@@ -1048,7 +1162,7 @@ export default function Expense() {
 
                             <tr key={item.id}>
 
-                                <td className="ex-muted">{item.date}</td>
+                                <td className="ex-muted">{formatDate(item.date)}</td>
                                 <td className="ex-bold">{item.voucherNo}</td>
                                 <td>{item.primaryLedger}</td>
                                 <td className="ex-muted">{item.vendor || "—"}</td>

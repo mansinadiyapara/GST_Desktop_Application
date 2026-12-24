@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import api from "../api/axios";
+import { useCompany } from "../context/CompanyContext";
 import "../css/SaleReturn.css";
 
 const COMPANY_STATE = "Gujarat";
@@ -50,7 +51,22 @@ const states = [
     "Puducherry"
 ];
 
-const taxRates = [0, 5, 12, 18, 28];
+const REGULAR_RATES = [0, 5, 12, 18, 28];
+const COMPOSITION_RATES = [0, 1, 2, 3, 4, 5];
+
+// GST rules that depend on the company's Registration Type
+const useGstRules = () => {
+    const { openedCompany } = useCompany();
+    const type = (openedCompany?.registrationType || "Regular").trim().toLowerCase();
+    const isComposition = type === "composition";
+    const isUnregistered = type.replace(/[^a-z]/g, "").startsWith("unregist");
+
+    return {
+        isComposition,
+        isUnregistered,
+        taxRates: isComposition ? COMPOSITION_RATES : REGULAR_RATES
+    };
+};
 
 const DEFAULT_SALES_RETURN_SETTINGS = {
     show_sku: false, show_batch: false, show_expiry: false, show_remark: false,
@@ -63,6 +79,44 @@ const todayISO = () => {
     d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
     return d.toISOString().slice(0, 10);
 };
+
+// "2026-12-24" -> "24/12/26"
+const showDate = (iso) => {
+    if (!iso) return "";
+    const [y, m, d] = String(iso).slice(0, 10).split("-");
+    return `${d}/${m}/${y.slice(2)}`;
+};
+
+// "24/12/26" -> "2026-12-24", or "" when the date is not valid
+const toISODate = (text) => {
+    const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
+    if (!match) return "";
+    const [, d, m, y] = match;
+    const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
+    return date.getUTCDate() === Number(d) && date.getUTCMonth() === m - 1
+        ? `20${y}-${m}-${d}`
+        : "";
+};
+
+// adds the slashes while the user types
+const maskDate = (value) => {
+    const digits = value.replace(/\D/g, "").slice(0, 6);
+    return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
+        .filter(Boolean)
+        .join("/");
+};
+
+// "2026-12-24" + 30 days -> "2027-01-23"
+const addDays = (iso, days) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    d.setUTCDate(d.getUTCDate() + Number(days || 0));
+    return d.toISOString().slice(0, 10);
+};
+
+// number of days from one date to another
+const daysBetween = (from, to) =>
+    Math.round((new Date(to) - new Date(from)) / 86400000);
 
 const newRow = () => ({
     key: Date.now() + Math.random(),
@@ -127,6 +181,37 @@ const partyKeyFor = (name, ledgers) => {
     return ledger ? String(ledger.id) : `name:${name}`;
 };
 
+/* ---------- RETURN QUANTITY LIMITS ---------- */
+
+const itemKey = (name) => String(name || "").trim().toLowerCase();
+
+// For one sales invoice: how much of each item was sold,
+// and how much can still be returned
+const quantityLimits = (sale, returns, excludeReturnId) => {
+    const limits = new Map();
+
+    sale.items.forEach((item) => {
+        const key = itemKey(item.name);
+        const entry = limits.get(key) || { sold: 0, left: 0 };
+
+        entry.sold = round3(entry.sold + item.qty);
+        entry.left = entry.sold;
+        limits.set(key, entry);
+    });
+
+    // subtract what other (not deleted) returns already took
+    returns
+        .filter((r) => r.id !== excludeReturnId && r.origInwardNo === sale.inwardNo)
+        .forEach((r) =>
+            r.items.forEach((item) => {
+                const entry = limits.get(itemKey(item.name));
+                if (entry) entry.left = Math.max(0, round3(entry.left - item.qty));
+            })
+        );
+
+    return limits;
+};
+
 /* ---------- Django -> screen ---------- */
 
 // a saved sales invoice (the thing being returned)
@@ -158,6 +243,8 @@ const returnFromApi = (r) => ({
     id: r.id,
     creditNoteNo: r.credit_note_no,
     date: r.return_date,
+    creditDays: r.credit_days ?? 0,
+    dueDate: r.due_date || "",
     cash: r.cash_invoice,
     partyName: r.customer_name,
     address: r.address || "",
@@ -197,6 +284,8 @@ const returnFromApi = (r) => ({
 const returnToApi = (payload) => ({
     credit_note_no: payload.creditNoteNo,
     return_date: payload.date,
+    credit_days: Number(payload.creditDays || 0),
+    due_date: payload.dueDate || null,
     original_invoice_no: payload.origInwardNo,
     sale_invoice_no: payload.origInvoiceNo || "",
     customer_name: payload.partyName,
@@ -228,23 +317,32 @@ const returnToApi = (payload) => ({
 });
 
 // Build form values from a sale invoice
-const fromSale = (sale, ledgers) => ({
-    cash: sale.cash,
-    partyKey: sale.cash ? "" : partyKeyFor(sale.partyName, ledgers),
-    address:
-        sale.address ||
-        ledgers.find((l) => l.name.toLowerCase() === sale.partyName.toLowerCase())?.address ||
-        "",
-    stateOfSupply: sale.stateOfSupply,
-    salesLedger: sale.salesLedger,
-    customerRef: sale.customerRef || "",
-    origInwardNo: sale.inwardNo,
-    items: sale.items.map((item) => ({
-        ...item,
-        key: Math.random(),
-        maxQty: item.qty
-    }))
-});
+const fromSale = (sale, ledgers, returns) => {
+    const pool = new Map(
+        [...quantityLimits(sale, returns, null)].map(([key, entry]) => [key, entry.left])
+    );
+
+    return {
+        cash: sale.cash,
+        partyKey: sale.cash ? "" : partyKeyFor(sale.partyName, ledgers),
+        address:
+            sale.address ||
+            ledgers.find((l) => l.name.toLowerCase() === sale.partyName.toLowerCase())?.address ||
+            "",
+        stateOfSupply: sale.stateOfSupply,
+        salesLedger: sale.salesLedger,
+        customerRef: sale.customerRef || "",
+        origInwardNo: sale.inwardNo,
+        // start with the quantity that can still be returned
+        items: sale.items.map((item) => {
+            const key = itemKey(item.name);
+            const qty = Math.min(item.qty, pool.get(key));
+            pool.set(key, round3(pool.get(key) - qty));
+
+            return { ...item, key: Math.random(), qty };
+        })
+    };
+};
 
 // Build form values from a saved return (edit / view)
 const fromReturn = (record, ledgers) => ({
@@ -320,6 +418,74 @@ const IconArrowLeft = () => (
     <svg {...svgProps}><path d="M19 12H5" /><path d="M12 19l-7-7 7-7" /></svg>
 );
 
+const IconCalendar = () => (
+    <svg {...svgProps}>
+        <rect x="3" y="4" width="18" height="18" rx="2" />
+        <path d="M16 2v4M8 2v4M3 10h18" />
+    </svg>
+);
+
+
+/* ---------- DATE INPUT (type dd/mm/yy or pick from calendar) ---------- */
+
+function DateInput({ value, onChange, disabled }) {
+
+    const [text, setText] = useState(showDate(value));
+    const picker = useRef(null);
+
+    useEffect(() => {
+        setText((current) =>
+            toISODate(current) === (value || "") ? current : showDate(value)
+        );
+    }, [value]);
+
+    return (
+        <div style={{ display: "flex", alignItems: "center", gap: 4, position: "relative" }}>
+
+            <input
+                type="text"
+                inputMode="numeric"
+                placeholder="dd/mm/yy"
+                value={text}
+                disabled={disabled}
+                style={{
+                    flex: 1,
+                    minWidth: 0,
+                    ...(text.length === 8 && !toISODate(text) && { borderColor: "#dc2626" })
+                }}
+                onChange={(e) => {
+                    const next = maskDate(e.target.value);
+                    setText(next);
+                    onChange(toISODate(next));
+                }}
+            />
+
+            {!disabled && (
+                <button
+                    type="button"
+                    title="Open calendar"
+                    style={{ background: "none", border: 0, padding: 2, cursor: "pointer" }}
+                    onClick={() => picker.current?.showPicker()}
+                >
+                    <IconCalendar />
+                </button>
+            )}
+
+            <input
+                ref={picker}
+                type="date"
+                tabIndex={-1}
+                aria-hidden="true"
+                value={value || ""}
+                onChange={(e) => onChange(e.target.value)}
+                style={{ position: "absolute", right: 0, bottom: 0, width: 1, minWidth: 0, height: 1, padding: 0, border: 0, opacity: 0, pointerEvents: "none" }}
+            />
+
+        </div>
+    );
+
+}
+
 
 /* =====================================================
    SCREEN 2 : SELECT SALES INVOICE TO RETURN
@@ -386,11 +552,7 @@ function InvoicePicker({ sales, onBack, onCreate, onSkip }) {
 
                     <label>From Date</label>
 
-                    <input
-                        type="date"
-                        value={fromDate}
-                        onChange={(e) => setFromDate(e.target.value)}
-                    />
+                    <DateInput value={fromDate} onChange={setFromDate} />
 
                 </div>
 
@@ -398,11 +560,7 @@ function InvoicePicker({ sales, onBack, onCreate, onSkip }) {
 
                     <label>To Date</label>
 
-                    <input
-                        type="date"
-                        value={toDate}
-                        onChange={(e) => setToDate(e.target.value)}
-                    />
+                    <DateInput value={toDate} onChange={setToDate} />
 
                 </div>
 
@@ -445,7 +603,7 @@ function InvoicePicker({ sales, onBack, onCreate, onSkip }) {
                             <tr key={sale.id}>
 
                                 <td className="srs-bold">{sale.invoiceNo}</td>
-                                <td className="srs-muted">{sale.date}</td>
+                                <td className="srs-muted">{showDate(sale.date)}</td>
                                 <td className="srs-ledger">{sale.partyName}</td>
 
                                 <td className="srs-right srs-bold">
@@ -501,20 +659,24 @@ function ReturnEntry({
     source = null,
     nextNo = "CN-1001",
     sales,
+    returns = [],
     ledgers = [],
     itemMaster = [],
     settings = DEFAULT_SALES_RETURN_SETTINGS,
     onSave,
-    onCancel
+    onCancel,
+    onBack
 }) {
 
     const readOnly = mode === "view";
+
+    const { isComposition, isUnregistered, taxRates } = useGstRules();
 
     // saved return (edit / view)  or  invoice chosen on the previous page
     const seed = data
         ? fromReturn(data, ledgers)
         : source
-            ? fromSale(source, ledgers)
+            ? fromSale(source, ledgers, returns)
             : null;
 
     const title =
@@ -543,6 +705,25 @@ function ReturnEntry({
     const [date, setDate] = useState(data?.date ?? todayISO());
     const [origInwardNo, setOrigInwardNo] = useState(seed?.origInwardNo ?? "");
 
+    const [creditDays, setCreditDays] = useState(String(data?.creditDays ?? "0"));
+    const [dueDate, setDueDate] = useState(data?.dueDate ?? "");
+
+    // Date, Credit Days and Due Date stay linked
+    const handleDateChange = (value) => {
+        setDate(value);
+        if (value && Number(creditDays) > 0) setDueDate(addDays(value, creditDays));
+    };
+
+    const handleCreditDays = (value) => {
+        setCreditDays(value);
+        setDueDate(value === "" ? "" : addDays(date, value));
+    };
+
+    const handleDueDate = (value) => {
+        setDueDate(value);
+        if (value && date) setCreditDays(String(daysBetween(date, value)));
+    };
+
     const [rows, setRows] = useState(() => {
         if (seed?.items?.length) {
             return readOnly ? seed.items : [...seed.items, newRow()];
@@ -556,6 +737,34 @@ function ReturnEntry({
 
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
+
+
+    // Quantity check against the original sale (not needed in View)
+    const originalSale = readOnly
+        ? null
+        : sales.find((sale) => sale.inwardNo === origInwardNo);
+
+    const limits = originalSale
+        ? quantityLimits(originalSale, returns, data?.id ?? null)
+        : null;
+
+    // one error text (or "") for every row
+    const usedQty = new Map();
+
+    const qtyErrors = rows.map((row) => {
+        const qty = Number(row.qty || 0);
+        const key = itemKey(row.name);
+
+        if (!limits || !row.itemId || qty <= 0) return "";
+
+        const limit = limits.get(key);
+        if (!limit) return "Item is not in this invoice";
+
+        const used = round3((usedQty.get(key) || 0) + qty);
+        usedQty.set(key, used);
+
+        return used > limit.left ? `Only ${limit.left} can be returned` : "";
+    });
 
 
     // Party -> address
@@ -584,12 +793,14 @@ function ReturnEntry({
     const handleOriginalChange = (value) => {
 
         setOrigInwardNo(value);
+        setError("");
 
         const sale = sales.find((p) => p.inwardNo === value);
 
-        if (!sale) return;
+        // while editing, keep the saved rows
+        if (!sale || mode === "edit") return;
 
-        const filled = fromSale(sale, ledgers);
+        const filled = fromSale(sale, ledgers, returns);
 
         setIsCash(filled.cash);
         setPartyId(filled.partyKey);
@@ -604,9 +815,17 @@ function ReturnEntry({
 
     // Row helpers
     const updateRow = (key, changes) => {
+        setError("");
         setRows((current) =>
             current.map((row) => (row.key === key ? { ...row, ...changes } : row))
         );
+    };
+
+    // GST rate to use when an item is picked
+    const rateForItem = (item) => {
+        if (isUnregistered) return 0;
+        const rate = Number(item.tax || 0);
+        return isComposition && !COMPOSITION_RATES.includes(rate) ? 0 : rate;
     };
 
     const pickItem = (rowKey, item) => {
@@ -622,7 +841,7 @@ function ReturnEntry({
             }
             const updated = current.map((row) => row.key === rowKey
                 ? { ...row, itemId: item.id, name: item.name, unit: item.unit,
-                    price: item.price, tax: item.tax, sku: item.sku || "",
+                    price: item.price, tax: rateForItem(item), sku: item.sku || "",
                     batch: item.batch || "", expiry: item.expiry || "" }
                 : row
             );
@@ -663,7 +882,9 @@ function ReturnEntry({
         const net = autoRound ? Math.round(gross) : gross;
         const roundOff = net - gross;
 
-        return { items: filled.length, taxable, tax, roundOff, net };
+        const items = filled.filter((row) => Number(row.qty) > 0).length;
+
+        return { items, taxable, tax, roundOff, net };
 
     }, [rows, autoRound]);
 
@@ -690,6 +911,8 @@ function ReturnEntry({
         setSalesLedger("Local Sales");
         setCustomerRef("");
         setDate(todayISO());
+        setCreditDays("0");
+        setDueDate("");
         setOrigInwardNo("");
         setRows([newRow()]);
         setRemark("");
@@ -722,7 +945,12 @@ function ReturnEntry({
         }
 
         if (!date) {
-            setError("Please select Date.");
+            setError("Please enter Date as dd/mm/yy.");
+            return;
+        }
+
+        if (Number(creditDays) < 0 || (dueDate && dueDate < date)) {
+            setError("Due Date cannot be before the return date.");
             return;
         }
 
@@ -736,7 +964,19 @@ function ReturnEntry({
             return;
         }
 
-        const filled = rows.filter((row) => row.itemId);
+        const badRow = qtyErrors.findIndex(Boolean);
+
+        if (badRow !== -1) {
+            setError(`Row ${badRow + 1} (${rows[badRow].name}): ${qtyErrors[badRow]}.`);
+            return;
+        }
+
+        // leave out items that are already fully returned (quantity 0)
+        const filled = rows.filter(
+            (row) =>
+                row.itemId &&
+                !(Number(row.qty) === 0 && limits?.get(itemKey(row.name))?.left === 0)
+        );
 
         if (filled.length === 0) {
             setError("Please add at least one item.");
@@ -747,17 +987,6 @@ function ReturnEntry({
 
         if (invalidQty) {
             setError(`Enter a valid return quantity for "${invalidQty.name}".`);
-            return;
-        }
-
-        const overQty = filled.find(
-            (row) => row.maxQty !== undefined && Number(row.qty) > Number(row.maxQty)
-        );
-
-        if (overQty) {
-            setError(
-                `Return quantity of "${overQty.name}" cannot be more than sold quantity (${overQty.maxQty}).`
-            );
             return;
         }
 
@@ -784,6 +1013,8 @@ function ReturnEntry({
             salesLedger,
             customerRef,
             date,
+            creditDays,
+            dueDate,
             origInwardNo,
             origInvoiceNo: original?.invoiceNo ?? data?.origInvoiceNo ?? "",
             items: filled,
@@ -838,75 +1069,104 @@ function ReturnEntry({
 
         <main className="sre-page">
 
-            <fieldset className="sre-fieldset" disabled={readOnly}>
+            {/* HEADER (outside fieldset so Back also works in View) */}
 
-                {/* HEADER */}
+            <header className="sre-header">
 
-                <header className="sre-header">
+                <div className="sre-header-left">
 
-                    <div className="sre-header-left">
+                    <button
+                        type="button"
+                        onClick={onBack || handleCancel}
+                        style={{
+                            display: "inline-flex",
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 6,
+                            flex: "0 0 auto",
+                            width: "auto",
+                            height: 36,
+                            padding: "0 14px",
+                            marginRight: 12,
+                            whiteSpace: "nowrap",
+                            fontSize: 14,
+                            fontWeight: 600,
+                            color: "#334155",
+                            background: "#ffffff",
+                            border: "1px solid #cbd5e1",
+                            borderRadius: 8,
+                            cursor: "pointer"
+                        }}
+                    >
+                        <IconArrowLeft />
+                        Back
+                    </button>
 
-                        <h1>{title}</h1>
+                    <h1>{title}</h1>
 
-                        <span className="sre-divider" />
+                    <span className="sre-divider" />
 
-                        <label className="sre-switch">
+                    <label className="sre-switch">
+
+                        <input
+                            type="checkbox"
+                            checked={isCash}
+                            disabled={readOnly}
+                            onChange={handleCashToggle}
+                        />
+
+                        <span className="sre-slider" />
+
+                        <span className="sre-switch-label">Cash Invoice</span>
+
+                    </label>
+
+                </div>
+
+
+                <div className="sre-inward">
+
+                    <span>CREDIT NOTE NO</span>
+
+                    <div className="sre-inward-box">
+
+                        {editingNo ? (
 
                             <input
-                                type="checkbox"
-                                checked={isCash}
-                                onChange={handleCashToggle}
+                                autoFocus
+                                value={creditNoteNo}
+                                onChange={(e) => setCreditNoteNo(e.target.value)}
+                                onBlur={() => setEditingNo(false)}
+                                onKeyDown={(e) => e.key === "Enter" && setEditingNo(false)}
                             />
 
-                            <span className="sre-slider" />
+                        ) : (
 
-                            <span className="sre-switch-label">Cash Invoice</span>
+                            <strong>{creditNoteNo}</strong>
 
-                        </label>
+                        )}
 
-                    </div>
+                        {!readOnly && (
 
+                            <button
+                                type="button"
+                                title="Edit Credit Note No"
+                                onClick={() => setEditingNo(true)}
+                            >
+                                <IconPencil />
+                            </button>
 
-                    <div className="sre-inward">
-
-                        <span>CREDIT NOTE NO</span>
-
-                        <div className="sre-inward-box">
-
-                            {editingNo ? (
-
-                                <input
-                                    autoFocus
-                                    value={creditNoteNo}
-                                    onChange={(e) => setCreditNoteNo(e.target.value)}
-                                    onBlur={() => setEditingNo(false)}
-                                    onKeyDown={(e) => e.key === "Enter" && setEditingNo(false)}
-                                />
-
-                            ) : (
-
-                                <strong>{creditNoteNo}</strong>
-
-                            )}
-
-                            {!readOnly && (
-
-                                <button
-                                    type="button"
-                                    title="Edit Credit Note No"
-                                    onClick={() => setEditingNo(true)}
-                                >
-                                    <IconPencil />
-                                </button>
-
-                            )}
-
-                        </div>
+                        )}
 
                     </div>
 
-                </header>
+                </div>
 
+            </header>
+
+
+            <fieldset className="sre-fieldset" disabled={readOnly}>
 
                 {/* TOP FORM */}
 
@@ -1019,10 +1279,10 @@ function ReturnEntry({
 
                             <label>Date *</label>
 
-                            <input
-                                type="date"
+                            <DateInput
                                 value={date}
-                                onChange={(e) => setDate(e.target.value)}
+                                disabled={readOnly}
+                                onChange={handleDateChange}
                             />
 
                         </div>
@@ -1071,7 +1331,9 @@ function ReturnEntry({
                                 <th>Item Name</th>
                                 {settings.show_batch && <th>Batch</th>}
                                 {settings.show_expiry && <th>Expiry</th>}
-                                <th className="sre-col-qty">Qty</th>
+                                {limits && <th>Sold Qty</th>}
+                                {limits && <th>Can Return</th>}
+                                <th className="sre-col-qty">Return Qty</th>
                                 <th className="sre-col-unit">Unit</th>
                                 <th className="sre-col-price">Price/Unit</th>
                                 <th className="sre-col-tax">Tax %</th>
@@ -1094,6 +1356,13 @@ function ReturnEntry({
                                 const matches = itemMaster.filter((item) =>
                                     item.name.toLowerCase().includes(row.name.toLowerCase())
                                 );
+
+                                const limit = row.itemId ? limits?.get(itemKey(row.name)) : null;
+
+                                // keep a saved rate visible even if it is not in today's list
+                                const rowRates = taxRates.includes(Number(row.tax || 0))
+                                    ? taxRates
+                                    : [...taxRates, Number(row.tax)];
 
                                 return (
 
@@ -1167,18 +1436,27 @@ function ReturnEntry({
 
 
                                         {settings.show_batch && <td>{row.batch || "—"}</td>}
-                                        {settings.show_expiry && <td>{row.expiry || "—"}</td>}
+                                        {settings.show_expiry && <td>{showDate(row.expiry) || "—"}</td>}
+                                        {limits && <td>{limit ? limit.sold : "—"}</td>}
+                                        {limits && <td>{limit ? limit.left : "—"}</td>}
                                         <td className="sre-col-qty">
 
                                             <input
                                                 type="number"
                                                 min="0"
                                                 step="0.001"
-                                                max={row.maxQty}
+                                                max={limit?.left}
                                                 className="sre-num"
                                                 value={row.qty}
+                                                style={qtyErrors[index] ? { borderColor: "#dc2626" } : undefined}
                                                 onChange={(e) => updateRow(row.key, { qty: e.target.value })}
                                             />
+
+                                            {qtyErrors[index] && (
+                                                <small style={{ display: "block", color: "#dc2626" }}>
+                                                    {qtyErrors[index]}
+                                                </small>
+                                            )}
 
                                         </td>
 
@@ -1206,10 +1484,11 @@ function ReturnEntry({
 
                                             <select
                                                 className="sre-tax-select"
-                                                value={row.tax}
+                                                value={Number(row.tax || 0)}
+                                                disabled={isUnregistered}
                                                 onChange={(e) => updateRow(row.key, { tax: Number(e.target.value) })}
                                             >
-                                                {taxRates.map((rate) => (
+                                                {rowRates.map((rate) => (
                                                     <option key={rate} value={rate}>
                                                         {rate}%
                                                     </option>
@@ -1247,6 +1526,29 @@ function ReturnEntry({
                 <section className="sre-footer">
 
                     <div className="sre-footer-left">
+
+                        <div className="sre-row">
+
+                            <div className="sre-field sre-grow-1">
+                                <label>Credit Days</label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    value={creditDays}
+                                    onChange={(e) => handleCreditDays(e.target.value)}
+                                />
+                            </div>
+
+                            <div className="sre-field sre-grow-1">
+                                <label>Due Date</label>
+                                <DateInput
+                                    value={dueDate}
+                                    disabled={readOnly}
+                                    onChange={handleDueDate}
+                                />
+                            </div>
+
+                        </div>
 
                         <div className="sre-field">
 
@@ -1485,7 +1787,7 @@ export default function SaleReturn() {
         Object.entries(columnFilters).forEach(([key, text]) => {
             if (!text) return;
             rows = rows.filter((item) =>
-                String(sortableColumns[key](item))
+                String(key === "date" ? showDate(item.date) : sortableColumns[key](item))
                     .toLowerCase()
                     .includes(text.toLowerCase())
             );
@@ -1745,10 +2047,12 @@ export default function SaleReturn() {
                 nextNo={getNextNo()}
                 settings={settings}
                 sales={sales}
+                returns={returns}
                 ledgers={ledgers}
                 itemMaster={itemMaster}
                 onSave={handleSave}
                 onCancel={goList}
+                onBack={screen.mode === "add" ? openSelect : goList}
             />
 
         );
@@ -1853,7 +2157,7 @@ export default function SaleReturn() {
 
                             <tr key={item.id}>
 
-                                <td className="srm-muted">{item.date}</td>
+                                <td className="srm-muted">{showDate(item.date)}</td>
 
                                 <td className="srm-bold">{item.creditNoteNo}</td>
 

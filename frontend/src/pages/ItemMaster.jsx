@@ -15,7 +15,8 @@ const fromApi = (i) => ({
     group: i.group_name,
     uom: i.uom,
     hsn: i.hsn,
-    gstRate: String(i.gst_rate ?? "18"),
+    // Number() turns "5.00" into "5" so it matches the dropdown
+    gstRate: String(Number(i.gst_rate ?? 18)),
     salesPrice: i.sales_price,
     purchasePrice: i.purchase_price,
     salesTaxInclusive: i.sales_tax_inclusive,
@@ -36,19 +37,6 @@ const sendJson = (url, body = {}) =>
         method: "POST",
         body: JSON.stringify(body)
     });
-
-const uomOptions = [
-    "PCS",
-    "NOS",
-    "KG",
-    "GRAM",
-    "LTR",
-    "ML",
-    "BOX",
-    "SET",
-    "MTR",
-    "DOZEN"
-];
 
 const emptyForm = {
     name: "",
@@ -170,14 +158,20 @@ export default function ItemMaster() {
     const registrationType =
         openedCompany?.registrationType || "Regular";
 
+    const type = registrationType.trim().toLowerCase();
+    const isComposition = type === "composition";
+
+    // Unregistered company: HSN and GST are disabled
+    const isUnregistered = type.replace(/[^a-z]/g, "").startsWith("unregist");
+
     // GST rates based on Registration Type
     const gstRateOptions = useMemo(() => {
-        if (registrationType === "Composition") {
-            return ["1", "2", "3", "4", "5"];
+        if (isComposition) {
+            return ["0", "1", "2", "3", "4", "5"];
         }
 
         return ["0", "5", "12", "18", "28"];
-    }, [registrationType]);
+    }, [isComposition]);
 
     // can the logged-in user see this item field?
     const show = (field) => canSeeField("item", field);
@@ -185,6 +179,8 @@ export default function ItemMaster() {
     const [items, setItems] = useState([]);
     const [deletedItems, setDeletedItems] = useState([]);
     const [groupList, setGroupList] = useState([]);
+    const [unitList, setUnitList] = useState([]);
+    const [unitError, setUnitError] = useState("");
 
     const [panelOpen, setPanelOpen] = useState(false);
     const [showDeleted, setShowDeleted] = useState(false);
@@ -204,6 +200,13 @@ export default function ItemMaster() {
 
     // Dropdown options for Item Group
     const itemGroups = groupList.map((g) => g.groupName);
+
+    // UOM options from Unit Master. An item saved with a unit that is
+    // no longer in the list keeps it, so editing does not blank the field
+    const uomOptions =
+        form.uom && !unitList.some((u) => u.code === form.uom)
+            ? [...unitList, { code: form.uom, name: "" }]
+            : unitList;
 
     // which form sections have anything to show
     const showPricing =
@@ -239,14 +242,13 @@ export default function ItemMaster() {
             if (!gstRateOptions.includes(currentRate)) {
                 return {
                     ...prev,
-                    gstRate:
-                        registrationType === "Composition" ? "1" : "0"
+                    gstRate: isComposition ? "1" : "0"
                 };
             }
 
             return prev;
         });
-    }, [registrationType, gstRateOptions]);
+    }, [isComposition, gstRateOptions]);
 
     /* ---------- LOAD DATA FROM DJANGO ---------- */
 
@@ -295,9 +297,32 @@ export default function ItemMaster() {
         }
     };
 
+    // Active units from the Unit model
+    const loadUnits = async () => {
+        try {
+            const res = await authFetch(`${API}units/`);
+
+            if (!res.ok) {
+                throw new Error("Unable to load units.");
+            }
+
+            const data = await res.json();
+
+            setUnitList(
+                data.filter((u) => !u.is_deleted && u.status === "Active")
+            );
+            setUnitError("");
+
+        } catch (err) {
+            console.error("Load Units Error:", err);
+            setUnitError("Cannot load units from server.");
+        }
+    };
+
     useEffect(() => {
         loadItems();
         loadGroups();
+        loadUnits();
     }, []);
 
     // Search, filter and sort items
@@ -394,8 +419,7 @@ export default function ItemMaster() {
 
         setForm({
             ...emptyForm,
-            gstRate:
-                registrationType === "Composition" ? "1" : "18"
+            gstRate: isComposition ? "1" : "18"
         });
 
         setError("");
@@ -422,7 +446,7 @@ export default function ItemMaster() {
 
             gstRate: gstRateOptions.includes(itemRate)
                 ? itemRate
-                : registrationType === "Composition"
+                : isComposition
                     ? "1"
                     : "0",
 
@@ -478,6 +502,7 @@ export default function ItemMaster() {
         }
 
         if (
+            !isUnregistered &&
             show("hsn") &&
             !/^\d{4,8}$/.test((form.hsn || "").trim())
         ) {
@@ -487,6 +512,7 @@ export default function ItemMaster() {
 
         // GST rate validation based on company registration type
         if (
+            !isUnregistered &&
             show("gst_rate") &&
             !gstRateOptions.includes(String(form.gstRate))
         ) {
@@ -563,6 +589,18 @@ export default function ItemMaster() {
             maintain_expiry: form.maintainExpiry,
             status: form.status
         };
+
+        // Unregistered company: a new item gets no HSN and 0% GST,
+        // an existing item keeps what is already saved
+        if (isUnregistered) {
+            if (editingId) {
+                delete payload.hsn;
+                delete payload.gst_rate;
+            } else {
+                payload.hsn = "";
+                payload.gst_rate = "0";
+            }
+        }
 
         // Do not send fields this user cannot see
         Object.keys(payload).forEach((key) => {
@@ -1073,12 +1111,14 @@ export default function ItemMaster() {
                                                     -- Select UOM --
                                                 </option>
 
-                                                {uomOptions.map((uom) => (
-                                                    <option key={uom} value={uom}>
-                                                        {uom}
+                                                {uomOptions.map((u) => (
+                                                    <option key={u.code} value={u.code}>
+                                                        {u.name ? `${u.code} - ${u.name}` : u.code}
                                                     </option>
                                                 ))}
                                             </select>
+
+                                            {unitError && <small>{unitError}</small>}
                                         </div>
                                     )}
 
@@ -1099,19 +1139,20 @@ export default function ItemMaster() {
 
                                         {show("hsn") && (
                                             <div className="item-field">
-                                                <label>HSN Code *</label>
+                                                <label>HSN Code{!isUnregistered && " *"}</label>
 
                                                 <input
                                                     type="text"
                                                     maxLength="8"
-                                                    value={form.hsn}
+                                                    value={isUnregistered ? "" : form.hsn}
                                                     onChange={(e) =>
                                                         updateField(
                                                             "hsn",
                                                             e.target.value.replace(/\D/g, "")
                                                         )
                                                     }
-                                                    placeholder="Enter HSN Code"
+                                                    placeholder={isUnregistered ? "Not applicable" : "Enter HSN Code"}
+                                                    disabled={isUnregistered}
                                                 />
                                             </div>
                                         )}
@@ -1121,11 +1162,16 @@ export default function ItemMaster() {
                                                 <label>GST Rate %</label>
 
                                                 <select
-                                                    value={form.gstRate}
+                                                    value={isUnregistered ? "" : form.gstRate}
                                                     onChange={(e) =>
                                                         updateField("gstRate", e.target.value)
                                                     }
+                                                    disabled={isUnregistered}
                                                 >
+                                                    {isUnregistered && (
+                                                        <option value="">Not applicable</option>
+                                                    )}
+
                                                     {gstRateOptions.map((rate) => (
                                                         <option key={rate} value={rate}>
                                                             {rate}%

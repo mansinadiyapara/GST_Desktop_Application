@@ -1,5 +1,4 @@
-
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import api from "../api/axios";
 import "../css/PurchaseReturn.css";
 
@@ -15,6 +14,9 @@ const STATES = [
   "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
 ];
 
+// GST rates and composition rates together, for every company type
+const TAX_RATES = [0, 1, 2, 3, 4, 5, 12, 18, 28];
+
 const money = (value) =>
   Number(value || 0).toLocaleString("en-IN", {
     minimumFractionDigits: 2,
@@ -22,12 +24,159 @@ const money = (value) =>
   });
 
 const round2 = (value) => Number(Number(value || 0).toFixed(2));
+const round3 = (value) => Number(Number(value || 0).toFixed(3));
 
 const today = () => {
   const d = new Date();
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
   return d.toISOString().slice(0, 10);
 };
+
+// ---------- DATE HELPERS (screen: dd/mm/yy, server: yyyy-mm-dd) ----------
+
+const showDate = (iso) => {
+  if (!iso) return "";
+  const [y, m, d] = String(iso).slice(0, 10).split("-");
+  return `${d}/${m}/${y.slice(2)}`;
+};
+
+const toISODate = (text) => {
+  const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
+  if (!match) return "";
+  const [, d, m, y] = match;
+  const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
+  return date.getUTCDate() === Number(d) && date.getUTCMonth() === m - 1
+    ? `20${y}-${m}-${d}`
+    : "";
+};
+
+// adds the slashes while the user types
+const maskDate = (value) => {
+  const digits = value.replace(/\D/g, "").slice(0, 6);
+  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
+    .filter(Boolean)
+    .join("/");
+};
+
+// ---------- ICONS ----------
+
+const Icon = ({ children }) => (
+  <svg
+    width="17"
+    height="17"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    {children}
+  </svg>
+);
+
+const IconEye = () => (
+  <Icon>
+    <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </Icon>
+);
+
+const IconPencil = () => (
+  <Icon>
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z" />
+  </Icon>
+);
+
+const IconTrash = () => (
+  <Icon>
+    <path d="M3 6h18" />
+    <path d="M8 6V4h8v2" />
+    <path d="M19 6l-1 14H6L5 6" />
+    <path d="M10 11v6M14 11v6" />
+  </Icon>
+);
+
+const IconRestore = () => (
+  <Icon>
+    <path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8" />
+    <path d="M3 3v5h5" />
+  </Icon>
+);
+
+const IconDeleteForever = () => (
+  <Icon>
+    <path d="M3 6h18" />
+    <path d="M8 6V4h8v2" />
+    <path d="M19 6l-1 14H6L5 6" />
+    <path d="M9.5 10.5l5 5M14.5 10.5l-5 5" />
+  </Icon>
+);
+
+const IconCalendar = () => (
+  <Icon>
+    <rect x="3" y="4" width="18" height="18" rx="2" />
+    <path d="M16 2v4M8 2v4M3 10h18" />
+  </Icon>
+);
+
+// ---------- DATE INPUT (type dd/mm/yy or pick from calendar) ----------
+
+function DateInput({ value, onChange, className, disabled }) {
+  const [text, setText] = useState(showDate(value));
+  const picker = useRef(null);
+
+  useEffect(() => {
+    setText((current) =>
+      toISODate(current) === (value || "") ? current : showDate(value)
+    );
+  }, [value]);
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 4, position: "relative" }}>
+      <input
+        type="text"
+        inputMode="numeric"
+        placeholder="dd/mm/yy"
+        className={className}
+        value={text}
+        disabled={disabled}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          ...(text.length === 8 && !toISODate(text) && { borderColor: "#dc2626" }),
+        }}
+        onChange={(e) => {
+          const next = maskDate(e.target.value);
+          setText(next);
+          onChange(toISODate(next));
+        }}
+      />
+
+      {!disabled && (
+        <button
+          type="button"
+          title="Open calendar"
+          style={{ background: "none", border: 0, padding: 2, cursor: "pointer" }}
+          onClick={() => picker.current?.showPicker()}
+        >
+          <IconCalendar />
+        </button>
+      )}
+
+      <input
+        ref={picker}
+        type="date"
+        tabIndex={-1}
+        aria-hidden="true"
+        value={value || ""}
+        onChange={(e) => onChange(e.target.value)}
+        style={{ position: "absolute", right: 0, bottom: 0, width: 1, minWidth: 0, height: 1, padding: 0, border: 0, opacity: 0, pointerEvents: "none" }}
+      />
+    </div>
+  );
+}
 
 const asList = (data) => (Array.isArray(data) ? data : data?.results || []);
 
@@ -53,6 +202,73 @@ function calculateLine(item) {
   const taxable = Number(item.qty || 0) * Number(item.price || 0);
   const tax = taxable * (Number(item.taxRate || 0) / 100);
   return { taxable, tax, total: taxable + tax };
+}
+
+// ---------- RETURN QUANTITY LIMITS ----------
+
+const itemKey = (name) => String(name || "").trim().toLowerCase();
+
+// For one purchase invoice: how much of each item was bought,
+// and how much can still be returned
+function quantityLimits(purchase, returns, excludeReturnId) {
+  const limits = new Map();
+
+  purchase.items.forEach((item) => {
+    const key = itemKey(item.itemName);
+    const entry = limits.get(key) || { bought: 0, left: 0 };
+
+    entry.bought = round3(entry.bought + item.qty);
+    entry.left = entry.bought;
+    limits.set(key, entry);
+  });
+
+  // subtract what other (not deleted) returns already took
+  returns
+    .filter(
+      (r) =>
+        r.id !== excludeReturnId &&
+        r.form.originalInvoiceNo === purchase.inwardNo
+    )
+    .forEach((r) =>
+      r.form.items.forEach((item) => {
+        const entry = limits.get(itemKey(item.itemName));
+        if (entry) entry.left = Math.max(0, round3(entry.left - item.qty));
+      })
+    );
+
+  return limits;
+}
+
+// Form fields filled from a purchase invoice
+function fromInvoice(purchase, returns) {
+  const limits = quantityLimits(purchase, returns, null);
+  const pool = new Map(
+    [...limits].map(([key, entry]) => [key, entry.left])
+  );
+
+  const items = purchase.items.map((item) => {
+    const key = itemKey(item.itemName);
+    const qty = Math.min(item.qty, pool.get(key));
+    pool.set(key, round3(pool.get(key) - qty));
+
+    return {
+      ...item,
+      id: `p-${purchase.id}-${item.id}`,
+      qty,
+      returnReason: "",
+    };
+  });
+
+  return {
+    partyLedger: purchase.ledger || "",
+    purchaseLedger: purchase.purchaseLedger || "Local Purchase",
+    address: purchase.address || "",
+    stateOfSupply: purchase.stateOfSupply || "Gujarat",
+    originalInvoiceNo: purchase.inwardNo || "",
+    supplierInvoiceNo: purchase.invoiceNo || "",
+    hsnCode: purchase.hsnCode || "",
+    items,
+  };
 }
 
 const blankItem = () => ({
@@ -157,7 +373,7 @@ const returnToApi = (form, totals, roundOffValue, returnAmount) => ({
   return_amount: round2(returnAmount),
   status: "Saved",
   items: form.items
-    .filter((item) => item.itemName.trim())
+    .filter((item) => item.itemName.trim() && Number(item.qty) > 0)
     .map((item) => ({
       item_name: item.itemName.trim(),
       sku: item.sku || "",
@@ -213,7 +429,6 @@ export default function PurchaseReturn() {
   const [saving, setSaving] = useState(false);
 
   const [showDeleted, setShowDeleted] = useState(false);
-  const [selectedPurchase, setSelectedPurchase] = useState(null);
 
   const [search, setSearch] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -318,6 +533,7 @@ export default function PurchaseReturn() {
 
     return visibleReturns.filter((row) =>
       [
+        showDate(row.date),
         row.originalInvoiceNo,
         row.ledger,
         row.debitNoteNo,
@@ -359,7 +575,7 @@ export default function PurchaseReturn() {
         acc.tax += line.tax;
         acc.total += line.total;
 
-        if (item.itemName.trim()) acc.items += 1;
+        if (item.itemName.trim() && Number(item.qty) > 0) acc.items += 1;
 
         return acc;
       },
@@ -376,6 +592,36 @@ export default function PurchaseReturn() {
 
   const returnAmount = totals.total + roundOffValue;
 
+  // Purchase invoice linked to the open form (not checked in View)
+  const sourcePurchase =
+    page === "entry" && form
+      ? purchases.find((p) => p.inwardNo === form.originalInvoiceNo)
+      : null;
+
+  const limits = sourcePurchase
+    ? quantityLimits(sourcePurchase, purchaseReturns, editingId)
+    : null;
+
+  // one error text (or "") for every item row
+  const usedQty = new Map();
+
+  const qtyErrors = (form?.items || []).map((item) => {
+    const qty = Number(item.qty || 0);
+    const key = itemKey(item.itemName);
+
+    if (!limits || !key || qty <= 0) return "";
+
+    const limit = limits.get(key);
+    if (!limit) return "Item is not in this invoice";
+
+    const used = round3((usedQty.get(key) || 0) + qty);
+    usedQty.set(key, used);
+
+    return used > limit.left
+      ? `Only ${limit.left} can be returned`
+      : "";
+  });
+
   // ---------- OPEN INVOICE SELECTION ----------
 
   function openInvoiceSelection() {
@@ -391,32 +637,30 @@ export default function PurchaseReturn() {
   // ---------- START NEW RETURN ----------
 
   function startReturn(purchase) {
-    setSelectedPurchase(purchase || null);
-    setFormError("");
+    const invoiceFields = purchase
+      ? fromInvoice(purchase, purchaseReturns)
+      : {
+          partyLedger: "",
+          purchaseLedger: "Local Purchase",
+          address: "",
+          stateOfSupply: "Gujarat",
+          originalInvoiceNo: "",
+          supplierInvoiceNo: "",
+          hsnCode: "",
+          items: [blankItem()],
+        };
 
-    const items = purchase
-      ? purchase.items.map((item) => ({
-          ...item,
-          id: `p-${purchase.id}-${item.id}`,
-          returnReason: "",
-          sku: item.sku || "",
-          batch: item.batch || "",
-          expiry: item.expiry || "",
-          itemRemark: item.itemRemark || "",
-        }))
-      : [blankItem()];
+    setFormError(
+      purchase && invoiceFields.items.every((item) => item.qty <= 0)
+        ? "All items of this invoice are already returned."
+        : ""
+    );
 
     setEditingId(null);
 
     setForm({
-      partyLedger: purchase?.ledger || "",
-      purchaseLedger: purchase?.purchaseLedger || "Local Purchase",
-      address: purchase?.address || "",
-      stateOfSupply: purchase?.stateOfSupply || "Gujarat",
+      ...invoiceFields,
       returnDate: today(),
-      originalInvoiceNo: purchase?.inwardNo || "",
-      supplierInvoiceNo: purchase?.invoiceNo || "",
-      hsnCode: purchase?.hsnCode || "",
       debitNoteNo: nextDebitNoteNumber(
         returnSettings,
         [...purchaseReturns, ...deletedReturns]
@@ -425,10 +669,26 @@ export default function PurchaseReturn() {
       remark: "",
       autoRoundOff: true,
       roundOff: 0,
-      items,
     });
 
     setPage("entry");
+  }
+
+  // ---------- CHOOSE ORIGINAL INVOICE ----------
+
+  function chooseInvoice(inwardNo) {
+    const purchase = purchases.find((p) => p.inwardNo === inwardNo);
+    setFormError("");
+
+    // new return: load the items and quantities of that invoice
+    if (purchase && !editingId) {
+      setForm((current) => ({
+        ...current,
+        ...fromInvoice(purchase, purchaseReturns),
+      }));
+    } else {
+      updateForm("originalInvoiceNo", inwardNo);
+    }
   }
 
   // ---------- UPDATE FORM ----------
@@ -441,6 +701,7 @@ export default function PurchaseReturn() {
   }
 
   function updateItem(index, field, value) {
+    setFormError("");
     setForm((current) => ({
       ...current,
       items: current.items.map((item, i) =>
@@ -476,7 +737,7 @@ export default function PurchaseReturn() {
     }
 
     if (!form.returnDate || !form.debitNoteNo.trim()) {
-      setFormError("Please enter Return Date and Debit Note Number.");
+      setFormError("Please enter Return Date (dd/mm/yy) and Debit Note Number.");
       return;
     }
 
@@ -487,6 +748,15 @@ export default function PurchaseReturn() {
     ) {
       setFormError(
         "Add at least one item with return quantity greater than zero."
+      );
+      return;
+    }
+
+    const badRow = qtyErrors.findIndex(Boolean);
+
+    if (badRow !== -1) {
+      setFormError(
+        `Row ${badRow + 1} (${form.items[badRow].itemName}): ${qtyErrors[badRow]}.`
       );
       return;
     }
@@ -541,7 +811,6 @@ export default function PurchaseReturn() {
       items: row.form.items.map((item) => ({ ...item })),
     });
 
-    setSelectedPurchase(null);
     setPage("entry");
   }
 
@@ -556,7 +825,6 @@ export default function PurchaseReturn() {
       items: row.form.items.map((item) => ({ ...item })),
     });
 
-    setSelectedPurchase(null);
     setPage("view");
   }
 
@@ -635,9 +903,20 @@ export default function PurchaseReturn() {
   function backToList() {
     setPage("list");
     setForm(null);
-    setSelectedPurchase(null);
     setEditingId(null);
     setFormError("");
+  }
+
+  // Back from the entry screen:
+  // new return -> invoice selection, edit / view -> list
+  function goBack() {
+    if (page === "entry" && !editingId) {
+      setForm(null);
+      setFormError("");
+      setPage("select");
+    } else {
+      backToList();
+    }
   }
 
   // F2 = Save
@@ -680,20 +959,12 @@ export default function PurchaseReturn() {
         <div className="pr-filter-row">
           <label>
             From Date
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-            />
+            <DateInput value={fromDate} onChange={setFromDate} />
           </label>
 
           <label>
             To Date
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-            />
+            <DateInput value={toDate} onChange={setToDate} />
           </label>
 
           <label className="pr-search-wide">
@@ -738,7 +1009,7 @@ export default function PurchaseReturn() {
                 return (
                   <tr key={purchase.id}>
                     <td>{purchase.inwardNo}</td>
-                    <td>{purchase.invoiceDate}</td>
+                    <td>{showDate(purchase.invoiceDate)}</td>
                     <td>
                       <strong>{purchase.invoiceNo}</strong>
                     </td>
@@ -786,6 +1057,14 @@ export default function PurchaseReturn() {
     return (
       <div className="pr-app">
         <div className="pr-entry-heading">
+          <button
+            type="button"
+            className="pr-btn pr-btn-light"
+            onClick={goBack}
+          >
+            ← Back
+          </button>
+
           <h2>Purchase Return Entry</h2>
 
           <label className="pr-cash-toggle">
@@ -895,13 +1174,10 @@ export default function PurchaseReturn() {
 
           <label>
             Return Date *
-            <input
-              type="date"
+            <DateInput
               value={form.returnDate}
               disabled={readOnly}
-              onChange={(e) =>
-                updateForm("returnDate", e.target.value)
-              }
+              onChange={(value) => updateForm("returnDate", value)}
             />
           </label>
 
@@ -910,9 +1186,7 @@ export default function PurchaseReturn() {
             <select
               value={form.originalInvoiceNo}
               disabled={readOnly}
-              onChange={(e) =>
-                updateForm("originalInvoiceNo", e.target.value)
-              }
+              onChange={(e) => chooseInvoice(e.target.value)}
             >
               <option value="">Select Original Invoice</option>
 
@@ -948,7 +1222,9 @@ export default function PurchaseReturn() {
                 {returnSettings.show_expiry && <th>Expiry</th>}
                 {returnSettings.show_remark && <th>Item Remark</th>}
 
-                <th>Qty</th>
+                {limits && <th>Purchased Qty</th>}
+                {limits && <th>Can Return</th>}
+                <th>Return Qty</th>
                 <th>Unit</th>
                 <th>Price/Unit</th>
                 <th>Tax %</th>
@@ -962,6 +1238,12 @@ export default function PurchaseReturn() {
             <tbody>
               {form.items.map((item, index) => {
                 const line = calculateLine(item);
+                const limit = limits?.get(itemKey(item.itemName));
+
+                // keep a saved rate visible even if it is not in today's list
+                const rowRates = TAX_RATES.includes(Number(item.taxRate))
+                  ? TAX_RATES
+                  : [...TAX_RATES, Number(item.taxRate)];
 
                 return (
                   <tr key={item.id}>
@@ -1019,17 +1301,12 @@ export default function PurchaseReturn() {
 
                     {returnSettings.show_expiry && (
                       <td>
-                        <input
+                        <DateInput
                           className="pr-cell-input"
-                          type="date"
                           value={item.expiry || ""}
                           disabled={readOnly}
-                          onChange={(e) =>
-                            updateItem(
-                              index,
-                              "expiry",
-                              e.target.value
-                            )
+                          onChange={(value) =>
+                            updateItem(index, "expiry", value)
                           }
                         />
                       </td>
@@ -1052,23 +1329,29 @@ export default function PurchaseReturn() {
                       </td>
                     )}
 
+                    {limits && <td>{limit ? limit.bought : "—"}</td>}
+                    {limits && <td>{limit ? limit.left : "—"}</td>}
+
                     <td>
                       <input
                         className="pr-cell-input pr-number"
                         type="number"
                         min="0"
                         step="0.001"
-                        max={
-                          selectedPurchase?.items.find(
-                            (x) => x.itemName === item.itemName
-                          )?.qty || undefined
-                        }
+                        max={limit?.left}
                         value={item.qty}
                         disabled={readOnly}
+                        style={qtyErrors[index] ? { borderColor: "#dc2626" } : undefined}
                         onChange={(e) =>
                           updateItem(index, "qty", e.target.value)
                         }
                       />
+
+                      {qtyErrors[index] && (
+                        <small style={{ display: "block", color: "#dc2626" }}>
+                          {qtyErrors[index]}
+                        </small>
+                      )}
                     </td>
 
                     <td>
@@ -1099,7 +1382,7 @@ export default function PurchaseReturn() {
                     <td>
                       <select
                         className="pr-cell-input"
-                        value={item.taxRate}
+                        value={Number(item.taxRate)}
                         disabled={readOnly}
                         onChange={(e) =>
                           updateItem(
@@ -1109,7 +1392,7 @@ export default function PurchaseReturn() {
                           )
                         }
                       >
-                        {[0, 5, 12, 18, 28].map((rate) => (
+                        {rowRates.map((rate) => (
                           <option key={rate} value={rate}>
                             {rate}%
                           </option>
@@ -1229,7 +1512,7 @@ export default function PurchaseReturn() {
             className="pr-btn pr-btn-light"
             onClick={backToList}
           >
-            Back / Cancel
+            Cancel
           </button>
 
           {!readOnly && (
@@ -1321,7 +1604,7 @@ export default function PurchaseReturn() {
             <tbody>
               {filteredReturns.map((row) => (
                 <tr key={row.id}>
-                  <td>{row.date}</td>
+                  <td>{showDate(row.date)}</td>
                   <td>{row.originalInvoiceNo}</td>
                   <td>{row.ledger}</td>
 
@@ -1340,9 +1623,11 @@ export default function PurchaseReturn() {
                   <td>
                     <button
                       className="pr-text-btn"
+                      title="View"
+                      aria-label="View"
                       onClick={() => viewReturn(row)}
                     >
-                      View
+                      <IconEye />
                     </button>
                   </td>
 
@@ -1350,9 +1635,11 @@ export default function PurchaseReturn() {
                     {!showDeleted && (
                       <button
                         className="pr-text-btn"
+                        title="Edit"
+                        aria-label="Edit"
                         onClick={() => editReturn(row)}
                       >
-                        Edit
+                        <IconPencil />
                       </button>
                     )}
                   </td>
@@ -1362,26 +1649,32 @@ export default function PurchaseReturn() {
                       <>
                         <button
                           className="pr-text-btn"
+                          title="Restore"
+                          aria-label="Restore"
                           onClick={() => restoreReturn(row)}
                         >
-                          Restore
+                          <IconRestore />
                         </button>
 
                         <button
                           className="pr-text-btn pr-danger"
+                          title="Delete Forever"
+                          aria-label="Delete Forever"
                           onClick={() =>
                             permanentlyDeleteReturn(row)
                           }
                         >
-                          Delete Forever
+                          <IconDeleteForever />
                         </button>
                       </>
                     ) : (
                       <button
                         className="pr-text-btn pr-danger"
+                        title="Delete"
+                        aria-label="Delete"
                         onClick={() => deleteReturn(row)}
                       >
-                        Delete
+                        <IconTrash />
                       </button>
                     )}
                   </td>

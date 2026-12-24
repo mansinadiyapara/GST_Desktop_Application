@@ -19,6 +19,8 @@ function Sidebar({ onOpenPage, activePage }) {
     const PAGE_MODULE = {
         "Item Groups": "item_group",
         "Item Master": "item",
+        "Unit Master": "unit",
+        "Stock Summary": "item",
         "Ledger Groups": "ledger_group",
         "Ledger Master": "ledger",
         "Purchase Master": "purchase",
@@ -49,10 +51,11 @@ function Sidebar({ onOpenPage, activePage }) {
             icon: Package,
             children: [
                 "Item Groups",
-                "Item Master"
+                "Item Master",
+                "Unit Master",
+                "Stock Summary"
             ]
         },
-
         {
             name: "Accounts",
             icon: BookOpen,

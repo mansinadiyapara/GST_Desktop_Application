@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import api from "../api/axios";
 import EWayBillModal from "./EWayBillModal";
 import { useCompany } from "../context/CompanyContext";
@@ -43,6 +43,44 @@ const today = () => {
 
 const asList = (data) =>
   Array.isArray(data) ? data : data?.results || [];
+
+// "2026-12-23" -> "23/12/26"
+const showDate = (iso) => {
+  if (!iso) return "";
+  const [y, m, d] = String(iso).slice(0, 10).split("-");
+  return `${d}/${m}/${y.slice(2)}`;
+};
+
+// "23/12/26" -> "2026-12-23", or "" when the date is not valid
+const toISODate = (text) => {
+  const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
+  if (!match) return "";
+  const [, d, m, y] = match;
+  const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
+  return date.getUTCDate() === Number(d) && date.getUTCMonth() === m - 1
+    ? `20${y}-${m}-${d}`
+    : "";
+};
+
+// adds the slashes while the user types
+const maskDate = (value) => {
+  const digits = value.replace(/\D/g, "").slice(0, 6);
+  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
+    .filter(Boolean)
+    .join("/");
+};
+
+// "2026-12-24" + 30 days -> "2027-01-23"
+const addDays = (iso, days) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    d.setUTCDate(d.getUTCDate() + Number(days || 0));
+    return d.toISOString().slice(0, 10);
+};
+
+// number of days from one date to another
+const daysBetween = (from, to) =>
+    Math.round((new Date(to) - new Date(from)) / 86400000);
 
 function nextNumber(prefix, start, pad, values) {
   const highest = values.reduce((max, value) => {
@@ -221,6 +259,8 @@ const saleFromApi = (r) => ({
     invoiceRef: r.invoice_ref,
     invoiceNo: r.invoice_no,
     invoiceDate: r.invoice_date,
+    creditDays: String(r.credit_days ?? 0),
+    dueDate: r.due_date || "",
     customer: r.customer_name,
     cashInvoice: r.cash_invoice,
     salesLedger: r.sales_ledger || "Local Sales",
@@ -238,6 +278,8 @@ const saleToApi = (form, totals, roundOff, grandTotal, taxType) => ({
   invoice_ref: form.invoiceRef.trim(),
   invoice_no: form.invoiceNo.trim(),
   invoice_date: form.invoiceDate,
+  credit_days: Number(form.creditDays || 0),
+  due_date: form.dueDate || null,
   customer_name: form.customer.trim(),
   cash_invoice: form.cashInvoice,
   sales_ledger: form.salesLedger,
@@ -362,7 +404,7 @@ function printSale(sale) {
 
         <div>
           Invoice No: <strong>${escapeHtml(sale.invoiceNo)}</strong><br />
-          Date: ${escapeHtml(sale.date)}<br />
+          Date: ${escapeHtml(showDate(sale.date))}<br />
           Ref: ${escapeHtml(sale.invoiceRef)}
           ${f.customerRef ? `<br />PO / Ref: ${escapeHtml(f.customerRef)}` : ""}
         </div>
@@ -476,6 +518,69 @@ const IconRestore = () => (
     <path d="M3 3v5h5" />
   </svg>
 );
+
+/* =====================================================
+   DATE BOX (dd/mm/yy)
+===================================================== */
+
+// value / onChange use yyyy-mm-dd (what Django needs)
+function DateInput({ value, onChange, disabled }) {
+  const [text, setText] = useState(showDate(value));
+  const picker = useRef(null);
+
+  // follow changes made outside this box (calendar)
+  useEffect(() => {
+    setText((current) =>
+      toISODate(current) === (value || "") ? current : showDate(value)
+    );
+  }, [value]);
+
+  return (
+    <span style={{ display: "flex", alignItems: "center", gap: 4, position: "relative" }}>
+      <input
+        type="text"
+        inputMode="numeric"
+        placeholder="dd/mm/yy"
+        value={text}
+        disabled={disabled}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          ...(text.length === 8 && !toISODate(text) ? { borderColor: "#dc2626" } : {}),
+        }}
+        onChange={(e) => {
+          const next = maskDate(e.target.value);
+          setText(next);
+          onChange(toISODate(next));
+        }}
+      />
+
+      {!disabled && (
+        <button
+          type="button"
+          title="Open calendar"
+          style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "inline-flex", color: "#64748b" }}
+          onClick={() => picker.current?.showPicker()}
+        >
+          <svg {...svgProps}>
+            <rect x="3" y="4" width="18" height="18" rx="2" />
+            <path d="M16 2v4M8 2v4M3 10h18" />
+          </svg>
+        </button>
+      )}
+
+      <input
+        ref={picker}
+        type="date"
+        tabIndex={-1}
+        aria-hidden="true"
+        value={value || ""}
+        onChange={(e) => onChange(e.target.value)}
+        style={{ position: "absolute", right: 0, bottom: 0, width: 1, height: 1, minHeight: 0, padding: 0, border: 0, opacity: 0, pointerEvents: "none" }}
+      />
+    </span>
+  );
+}
 
 /* =====================================================
    ITEMS TABLE
@@ -653,6 +758,30 @@ function BottomPanel({
   return (
     <div className="sr-bottom-panel">
       <div className="sr-left-bottom">
+        <div style={{ display: "flex", gap: 12, marginBottom: 10 }}>
+          <label style={{ flex: 1 }}>
+            Credit Days
+
+            <input
+              type="number"
+              min="0"
+              value={form.creditDays}
+              disabled={readOnly}
+              onChange={(e) => onChange("creditDays", e.target.value)}
+            />
+          </label>
+
+          <label style={{ flex: 1 }}>
+            Due Date
+
+            <DateInput
+              value={form.dueDate}
+              disabled={readOnly}
+              onChange={(value) => onChange("dueDate", value)}
+            />
+          </label>
+        </div>
+
         <label>
           Overall Sales Remark
 
@@ -923,10 +1052,22 @@ export default function SaleMaster() {
   }
 
   function updateForm(field, value) {
-    setForm((current) => ({
-      ...current,
-      [field]: value,
-    }));
+    setForm((current) => {
+      const next = { ...current, [field]: value };
+
+      // Date, Credit Days and Due Date stay linked
+      if (field === "creditDays") {
+        next.dueDate = value === "" ? "" : addDays(next.invoiceDate, value);
+      }
+      if (field === "invoiceDate" && value && Number(next.creditDays) > 0) {
+        next.dueDate = addDays(value, next.creditDays);
+      }
+      if (field === "dueDate" && value && next.invoiceDate) {
+        next.creditDays = String(daysBetween(next.invoiceDate, value));
+      }
+
+      return next;
+    });
   }
 
   function updateItem(index, field, value) {
@@ -1034,6 +1175,8 @@ export default function SaleMaster() {
       ),
 
       invoiceDate: today(),
+      creditDays: "0",
+      dueDate: "",
       customer: "",
       cashInvoice: false,
       salesLedger: "Local Sales",
@@ -1080,6 +1223,11 @@ export default function SaleMaster() {
 
     if (!form.customer.trim()) {
       setFormError("Please select or enter Customer Ledger.");
+      return;
+    }
+
+    if (Number(form.creditDays) < 0 || (form.dueDate && form.dueDate < form.invoiceDate)) {
+      setFormError("Due Date cannot be before the invoice date.");
       return;
     }
 
@@ -1256,6 +1404,18 @@ export default function SaleMaster() {
       <div className="sr-app">
 
         <div className="sr-entry-heading">
+          <button
+            type="button"
+            title="Back to List"
+            onClick={goToList}
+            style={{ background: "none", border: "none", padding: 4, cursor: "pointer", display: "inline-flex", color: "#475569" }}
+          >
+            <svg {...svgProps} width={20} height={20}>
+              <path d="M19 12H5" />
+              <path d="M12 19l-7-7 7-7" />
+            </svg>
+          </button>
+
           <h2>
             {readOnly
               ? "View Sale"
@@ -1367,13 +1527,10 @@ export default function SaleMaster() {
           <label>
             Date *
 
-            <input
-              type="date"
+            <DateInput
               value={form.invoiceDate}
               disabled={readOnly}
-              onChange={(e) =>
-                updateForm("invoiceDate", e.target.value)
-              }
+              onChange={(value) => updateForm("invoiceDate", value)}
             />
           </label>
 
@@ -1620,7 +1777,7 @@ export default function SaleMaster() {
               {visibleSales.map((sale) => (
                 <tr key={sale.id}>
 
-                  <td>{sale.date}</td>
+                  <td>{showDate(sale.date)}</td>
 
                   <td>
                     <strong>{sale.invoiceNo}</strong>

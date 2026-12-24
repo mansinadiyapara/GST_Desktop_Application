@@ -5,6 +5,9 @@ class Sale(CompanyModel):
     invoice_ref = models.CharField(max_length=50)      # e.g. S-1001
     invoice_no = models.CharField(max_length=50)       # e.g. SAL-10001
     invoice_date = models.DateField()
+    
+    credit_days = models.PositiveIntegerField(default=0)   # new
+    due_date = models.DateField(null=True, blank=True)
 
     customer_name = models.CharField(max_length=200)
     cash_invoice = models.BooleanField(default=False)
@@ -62,6 +65,9 @@ class SaleItem(models.Model):
 class SalesReturn(CompanyModel):
     credit_note_no = models.CharField(max_length=50)
     return_date = models.DateField()
+
+    credit_days = models.PositiveIntegerField(default=0)   # new
+    due_date = models.DateField(null=True, blank=True)  
 
     # the sale this return is against (text, so manual returns also work)
     original_invoice_no = models.CharField(max_length=50, blank=True, default="")

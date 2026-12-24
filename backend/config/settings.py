@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     "Payment",
     "Receipt",
     "Expense",
+    "units",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
