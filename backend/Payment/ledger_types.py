@@ -16,24 +16,31 @@ def active_ledgers():
         Ledger.objects
         .filter(
             is_deleted=False,
-            status__iexact="Active"
+            status__iexact="Active",
+            group__is_deleted=False,
+            group__status__iexact="Active"
         )
         .select_related("group")
         .order_by("name")
     )
 
-def parties():
-    return Ledger.objects.filter(
-        balance_type="Cr",
-        status="Active",
-        is_deleted=False,
-        group__status="Active",
-        group__is_deleted=False
-    ).select_related("group").order_by("name")
 
+# Credit nature ledgers: Party / Supplier
+def parties():
+    return (
+        active_ledgers()
+        .filter(balance_type__iexact="Cr")
+        .order_by("name")
+    )
+
+
+# Debit nature Bank / Cash ledgers
 def banks():
     return (
         active_ledgers()
+        .filter(
+            balance_type__iexact="Dr"
+        )
         .filter(
             Q(group__name__icontains="Bank") |
             Q(group__name__icontains="Cash")
@@ -41,9 +48,6 @@ def banks():
         .distinct()
     )
 
-
+# All active ledgers with their Dr/Cr nature
 def all_ledgers():
-    return Ledger.objects.filter(
-        status="Active",
-        is_deleted=False
-    ).select_related("group").order_by("name")
+    return active_ledgers()

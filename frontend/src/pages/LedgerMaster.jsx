@@ -20,8 +20,11 @@ const authFetch = (url, options = {}) => {
     });
 };
 
-// STATIC LEDGER GROUPS
-const ledgerGroups = [
+// Ledger groups are loaded from Ledger Group Master.
+const LEDGER_GROUPS_API = `${API}ledger-groups/`;
+
+// Keep built-in groups as fallbacks while loading custom groups from the API.
+const DEFAULT_LEDGER_GROUP_NAMES = [
     "Bank Accounts",
     "Capital Account",
     "Cash",
@@ -37,22 +40,43 @@ const ledgerGroups = [
     "Rent Expenses(Indirect Expenses)",
     "Salary Expenses(Indirect Expenses)",
     "Sales",
+    "Sundry Creditors",
+    "Sundry Debtors",
+    "Expense",
+    "Bank",
     "Sundry Creditors(Current Liabilities)",
     "Sundry Debtors(Current Assets)"
 ];
 
-// Je groups select karo tyare Tax / MSME / Party sections khule
-// (biji group add karvi hoy to ahiya naam umero)
+// Groups that display party tax, MSME and contact details.
 const partyGroups = [
     "Current Assets",
     "Current Liabilities",
     "Duties & Taxes",
+    "Sundry Creditors",
+    "Sundry Debtors",
     "Sundry Creditors(Current Liabilities)",
     "Sundry Debtors(Current Assets)"
 ];
 
-// Group select karo tyare Dr/Cr aapo-aap set thay (Creditors = Cr, Debtors = Dr)
+// Bank groups
+const bankGroups = ["Bank", "Bank Accounts"];
+
+// These groups use an opening balance with an automatic Dr/Cr type.
+const openingOnlyGroups = {
+    "expense": "Dr",
+    "expenses": "Dr",
+    "direct expense": "Dr",
+    "direct expenses": "Dr",
+    "cash": "Dr",
+    "sale": "Cr",
+    "sales": "Cr"
+};
+
+// Set the default balance type for creditor/debtor groups.
 const groupBalanceType = {
+    "Sundry Creditors": "Cr",
+    "Sundry Debtors": "Dr",
     "Sundry Creditors(Current Liabilities)": "Cr",
     "Sundry Debtors(Current Assets)": "Dr"
 };
@@ -67,7 +91,6 @@ const regTypes = [
 ];
 
 const enterpriseTypes = ["Micro", "Small", "Medium"];
-
 const indianStates = [
     "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar",
     "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh",
@@ -309,6 +332,8 @@ const sortableColumns = {
 export default function LedgerMaster() {
     const [ledgers, setLedgers] = useState([]);
     const [deletedLedgers, setDeletedLedgers] = useState([]);
+    const [ledgerGroups, setLedgerGroups] = useState([]);
+    const [groupsLoading, setGroupsLoading] = useState(false);
 
     const [panelOpen, setPanelOpen] = useState(false);
     const [showDeleted, setShowDeleted] = useState(false);
@@ -330,17 +355,48 @@ export default function LedgerMaster() {
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
 
-    // Bank Accounts group select thay tyare bank design khule
-    const isBank = form.group === "Bank Accounts";
+    // Bank group select thay tyare bank design khule
+    const isBank = bankGroups.includes(form.group);
 
     // Current Assets select thay tyare Tax / MSME / Party design khule
     const isParty = partyGroups.includes(form.group);
 
-    // Bank / Current Assets mate "FINANCIALS" design (Dr/Cr radio + Credit Limit + Credit Days)
+    // Bank groups show opening balance; party groups also show Dr/Cr and credit details.
     const hasFinancials = isBank || isParty;
 
     // Purchase select thay tyare fakt "Opening Stock" vali simple design khule
     const isPurchase = form.group === "Purchase";
+
+    // Expense / Sales / Cash / Direct Expense
+    const openingOnlyType = openingOnlyGroups[form.group.trim().toLowerCase()];
+
+    // LOAD LEDGER GROUPS FROM LEDGER GROUP MASTER
+    const loadLedgerGroups = async () => {
+        setGroupsLoading(true);
+
+        try {
+            const res = await authFetch(LEDGER_GROUPS_API);
+            if (!res.ok) throw new Error("Cannot load ledger groups.");
+
+            const responseData = await res.json();
+            const rows = Array.isArray(responseData)
+                ? responseData
+                : responseData.results || responseData.data || [];
+
+            const names = rows
+                .filter((group) => !group.is_deleted)
+                .map((group) => group.name || group.group_name)
+                .filter(Boolean);
+
+            setLedgerGroups([...new Set([...DEFAULT_LEDGER_GROUP_NAMES, ...names])]);
+        } catch (err) {
+            console.error("Ledger groups loading error:", err);
+            setLedgerGroups(DEFAULT_LEDGER_GROUP_NAMES);
+            setError("Ledger Group API could not be loaded. Showing default groups; custom groups may be missing.");
+        } finally {
+            setGroupsLoading(false);
+        }
+    };
 
     // LOAD LEDGERS
     const loadLedgers = async () => {
@@ -368,6 +424,7 @@ export default function LedgerMaster() {
 
     useEffect(() => {
         loadLedgers();
+        loadLedgerGroups();
     }, []);
 
     // SEARCH, FILTER AND SORT
@@ -547,8 +604,8 @@ export default function LedgerMaster() {
             }
         }
 
-        // Financials validation
-        if (hasFinancials) {
+        // Credit Limit / Credit Days validation (party groups only)
+        if (isParty) {
             if (
                 form.creditLimit !== "" &&
                 (!Number.isFinite(Number(form.creditLimit)) ||
@@ -642,7 +699,10 @@ export default function LedgerMaster() {
             short_code: shortCode,
             name,
             opening_balance: Number(form.openingBalance),
-            balance_type: isPurchase ? "Dr" : form.balanceType,
+            // Dr/Cr option na hoy tya group pramane set thay (Sales = Cr)
+            balance_type:
+                openingOnlyType ||
+                (isPurchase || isBank ? "Dr" : form.balanceType),
             status: form.status,
 
             account_no: isBank ? form.accountNo.trim() : "",
@@ -666,11 +726,11 @@ export default function LedgerMaster() {
             email: isParty ? form.email.trim() : "",
 
             credit_limit:
-                hasFinancials && form.creditLimit !== ""
+                isParty && form.creditLimit !== ""
                     ? Number(form.creditLimit)
                     : 0,
             credit_days:
-                hasFinancials && form.creditDays !== ""
+                isParty && form.creditDays !== ""
                     ? Number(form.creditDays)
                     : 0
         };
@@ -893,16 +953,18 @@ export default function LedgerMaster() {
                                 readOnly
                             />
                         </label>
-                        <div className="lm-view-balance-type" aria-label="Opening balance type">
-                            <label>
-                                <input type="radio" checked={viewingLedger.balanceType === "Dr"} readOnly />
-                                <span>Dr</span>
-                            </label>
-                            <label>
-                                <input type="radio" checked={viewingLedger.balanceType === "Cr"} readOnly />
-                                <span>Cr</span>
-                            </label>
-                        </div>
+                        {!bankGroups.includes(viewingLedger.group) && (
+                            <div className="lm-view-balance-type" aria-label="Opening balance type">
+                                <label>
+                                    <input type="radio" checked={viewingLedger.balanceType === "Dr"} readOnly />
+                                    <span>Dr</span>
+                                </label>
+                                <label>
+                                    <input type="radio" checked={viewingLedger.balanceType === "Cr"} readOnly />
+                                    <span>Cr</span>
+                                </label>
+                            </div>
+                        )}
                     </div>
 
                     {partyGroups.includes(viewingLedger.group) && (
@@ -915,7 +977,7 @@ export default function LedgerMaster() {
                         </div>
                     )}
 
-                    {viewingLedger.group === "Bank Accounts" && (
+                    {bankGroups.includes(viewingLedger.group) && (
                         <div className="lm-view-extra-grid">
                             <label className="lm-view-field"><span>Account No.</span><input value={viewingLedger.accountNo || "—"} readOnly /></label>
                             <label className="lm-view-field"><span>IFSC Code</span><input value={viewingLedger.ifscCode || "—"} readOnly /></label>
@@ -1187,7 +1249,7 @@ export default function LedgerMaster() {
                                         }
                                     >
                                         <option value="">
-                                            Select Group...
+                                            {groupsLoading ? "Loading groups..." : "Select Group..."}
                                         </option>
 
                                         {ledgerGroups.map((group) => (
@@ -1602,7 +1664,7 @@ export default function LedgerMaster() {
                             </div>
                         )}
 
-                        {/* FINANCIALS (Bank Accounts + Current Assets) */}
+                        {/* FINANCIALS (Bank: opening balance only; Party: full financial details) */}
                         {hasFinancials && (
                             <div className="lm-section">
                                 <h3>FINANCIALS</h3>
@@ -1627,69 +1689,56 @@ export default function LedgerMaster() {
                                         />
                                     </div>
 
-                                    <div className="lm-radio-group">
-                                        <label>
-                                            <input
-                                                type="radio"
-                                                name="balanceType"
-                                                value="Dr"
-                                                checked={form.balanceType === "Dr"}
-                                                onChange={() =>
-                                                    updateField("balanceType", "Dr")
-                                                }
-                                            />
-                                            Dr
-                                        </label>
+                                    {isParty && (
+                                        <>
+                                            <div className="lm-radio-group">
+                                                <label>
+                                                    <input
+                                                        type="radio"
+                                                        name="balanceType"
+                                                        value="Dr"
+                                                        checked={form.balanceType === "Dr"}
+                                                        onChange={() => updateField("balanceType", "Dr")}
+                                                    />
+                                                    Dr
+                                                </label>
+                                                <label>
+                                                    <input
+                                                        type="radio"
+                                                        name="balanceType"
+                                                        value="Cr"
+                                                        checked={form.balanceType === "Cr"}
+                                                        onChange={() => updateField("balanceType", "Cr")}
+                                                    />
+                                                    Cr
+                                                </label>
+                                            </div>
 
-                                        <label>
-                                            <input
-                                                type="radio"
-                                                name="balanceType"
-                                                value="Cr"
-                                                checked={form.balanceType === "Cr"}
-                                                onChange={() =>
-                                                    updateField("balanceType", "Cr")
-                                                }
-                                            />
-                                            Cr
-                                        </label>
-                                    </div>
+                                            <div className="lm-field">
+                                                <label>Credit Limit</label>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.01"
+                                                    placeholder="0.00 (No Limit)"
+                                                    value={form.creditLimit}
+                                                    onChange={(e) => updateField("creditLimit", e.target.value)}
+                                                />
+                                            </div>
 
-                                    <div className="lm-field">
-                                        <label>Credit Limit</label>
-
-                                        <input
-                                            type="number"
-                                            min="0"
-                                            step="0.01"
-                                            placeholder="0.00 (No Limit)"
-                                            value={form.creditLimit}
-                                            onChange={(e) =>
-                                                updateField(
-                                                    "creditLimit",
-                                                    e.target.value
-                                                )
-                                            }
-                                        />
-                                    </div>
-
-                                    <div className="lm-field">
-                                        <label>Credit Days</label>
-
-                                        <input
-                                            type="number"
-                                            min="0"
-                                            step="1"
-                                            placeholder="Days"
-                                            value={form.creditDays}
-                                            onChange={(e) =>
-                                                updateField(
-                                                    "creditDays",
-                                                    e.target.value
-                                                )
-                                            }
-                                        />
-                                    </div>
+                                            <div className="lm-field">
+                                                <label>Credit Days</label>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    step="1"
+                                                    placeholder="Days"
+                                                    value={form.creditDays}
+                                                    onChange={(e) => updateField("creditDays", e.target.value)}
+                                                />
+                                            </div>
+                                        </>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -1715,6 +1764,27 @@ export default function LedgerMaster() {
                                                     e.target.value
                                                 )
                                             }
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+
+                        {/* FINANCIALS (Expense / Sales / Cash / Direct Expense) */}
+                        {openingOnlyType && (
+                            <div className="lm-section">
+                                <h3>FINANCIALS</h3>
+                                <div className="lm-form-grid tax-grid">
+                                    <div className="lm-field">
+                                        <label>Opening Balance</label>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            step="0.01"
+                                            placeholder="0.00"
+                                            value={form.openingBalance}
+                                            onChange={(e) => updateField("openingBalance", e.target.value)}
                                         />
                                     </div>
                                 </div>

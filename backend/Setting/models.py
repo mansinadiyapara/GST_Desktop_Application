@@ -8,8 +8,9 @@ class PurchaseEntrySettings(CompanyModel):
     show_expiry = models.BooleanField(default=False)
     show_remark = models.BooleanField(default=False)
     merge_similar = models.BooleanField(default=False)
-    inward_prefix = models.CharField(max_length=20,default="P-")
+    inward_prefix = models.CharField(max_length=20, default="P-")
     inward_start_sequence = models.PositiveIntegerField(default=1001)
+    number_series = models.JSONField(default=list, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -22,6 +23,7 @@ class PurchaseReturnSettings(CompanyModel):
     show_expiry = models.BooleanField(default=False)
     show_remark = models.BooleanField(default=False)
     debit_note_prefix = models.CharField(max_length=20, default="DN-")
+    number_series = models.JSONField(default=list, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -42,6 +44,7 @@ class SalesEntrySettings(CompanyModel):
     # Invoice Number Settings
     invoice_prefix = models.CharField(max_length=20, default="SAL-")
     invoice_start_sequence = models.PositiveIntegerField(default=10001)
+    number_series = models.JSONField(default=list, blank=True)
 
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -57,6 +60,7 @@ class SalesReturnSettings(CompanyModel):
 
     credit_note_prefix = models.CharField(max_length=20, default="CN-")
     credit_note_start_sequence = models.PositiveIntegerField(default=1001)
+    number_series = models.JSONField(default=list, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -66,6 +70,7 @@ class SalesReturnSettings(CompanyModel):
 class ReceiptVoucherSettings(CompanyModel):
     receipt_prefix = models.CharField(max_length=20, default="RCT-")
     receipt_start_sequence = models.PositiveIntegerField(default=26001)
+    number_series = models.JSONField(default=list, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -75,6 +80,7 @@ class ReceiptVoucherSettings(CompanyModel):
 class PaymentVoucherSettings(CompanyModel):
     payment_prefix = models.CharField(max_length=20, default="PMT-")
     payment_start_sequence = models.PositiveIntegerField(default=27001)
+    number_series = models.JSONField(default=list, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
