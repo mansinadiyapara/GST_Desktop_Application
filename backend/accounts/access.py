@@ -22,6 +22,7 @@ MODULES = {
     "payment": "payment",
     "receipt": "receipt",
     "expense": "expense",
+    "units": "unit",
 }
 
 ACTIONS = {"GET": "view", "HEAD": "view", "OPTIONS": "view", "POST": "add",

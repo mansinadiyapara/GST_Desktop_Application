@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import api from "../api/axios";
 import "../css/PurchaseMaster.css";
 
@@ -54,7 +54,8 @@ const states = [
     "Puducherry"
 ];
 
-const taxRates = [0, 5, 12, 18, 28];
+// GST rates and composition rates together, for every company type
+const taxRates = [0, 1, 2, 3, 4, 5, 12, 18, 28];
 
 // today's date in the user's own time zone (not UTC)
 const todayISO = () => {
@@ -64,10 +65,98 @@ const todayISO = () => {
 };
 
 const addDays = (isoDate, days) => {
+    if (!isoDate) return "";
     const d = new Date(isoDate);
     d.setDate(d.getDate() + Number(days || 0));
     return d.toISOString().slice(0, 10);
 };
+
+// "2026-12-23" -> "23/12/26"
+const showDate = (iso) => {
+    if (!iso) return "";
+    const [y, m, d] = String(iso).slice(0, 10).split("-");
+    return `${d}/${m}/${y.slice(2)}`;
+};
+
+// "23/12/26" -> "2026-12-23", or "" when the date is not valid
+const toISODate = (text) => {
+    const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
+    if (!match) return "";
+    const [, d, m, y] = match;
+    const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
+    return date.getUTCDate() === Number(d) && date.getUTCMonth() === m - 1
+        ? `20${y}-${m}-${d}`
+        : "";
+};
+
+// adds the slashes while the user types
+const maskDate = (value) => {
+    const digits = value.replace(/\D/g, "").slice(0, 6);
+    return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
+        .filter(Boolean)
+        .join("/");
+};
+
+/*
+  Date box that shows dd/mm/yy. value / onChange use yyyy-mm-dd
+  (what Django needs). The button opens the browser calendar.
+*/
+function DateInput({ value, onChange, className, readOnly }) {
+
+    const [text, setText] = useState(showDate(value));
+    const picker = useRef(null);
+
+    // follow changes made outside this box (due date, reset, calendar)
+    useEffect(() => {
+        setText((current) =>
+            toISODate(current) === (value || "") ? current : showDate(value)
+        );
+    }, [value]);
+
+    return (
+        <span style={{ display: "flex", alignItems: "center", gap: 4, position: "relative" }}>
+
+            <input
+                type="text"
+                inputMode="numeric"
+                placeholder="dd/mm/yy"
+                className={className}
+                value={text}
+                style={text.length === 8 && !toISODate(text) ? { borderColor: "#dc2626" } : undefined}
+                onChange={(e) => {
+                    const next = maskDate(e.target.value);
+                    setText(next);
+                    onChange(toISODate(next));
+                }}
+            />
+
+            {!readOnly && (
+                <button
+                    type="button"
+                    className="pe-icon-link"
+                    title="Open calendar"
+                    onClick={() => picker.current?.showPicker()}
+                >
+                    <svg {...svgProps}>
+                        <rect x="3" y="4" width="18" height="18" rx="2" />
+                        <path d="M16 2v4M8 2v4M3 10h18" />
+                    </svg>
+                </button>
+            )}
+
+            <input
+                ref={picker}
+                type="date"
+                tabIndex={-1}
+                aria-hidden="true"
+                value={value || ""}
+                onChange={(e) => onChange(e.target.value)}
+                style={{ position: "absolute", right: 0, bottom: 0, width: 1, height: 1, padding: 0, border: 0, opacity: 0, pointerEvents: "none" }}
+            />
+
+        </span>
+    );
+}
 
 const newRow = () => ({
     key: Date.now() + Math.random(),
@@ -130,6 +219,13 @@ const IconTrash = () => (
         <path d="M8 6V4h8v2" />
         <path d="M19 6l-1 14H6L5 6" />
         <path d="M10 11v6M14 11v6" />
+    </svg>
+);
+
+const IconBack = () => (
+    <svg {...svgProps} width={20} height={20}>
+        <path d="M19 12H5" />
+        <path d="M12 19l-7-7 7-7" />
     </svg>
 );
 
@@ -285,6 +381,9 @@ function PurchaseEntry({
         );
     };
 
+    // GST rate to use when an item is picked
+    const rateForItem = (item) => Number(item.tax || 0);
+
     const pickItem = (rowKey, item) => {
 
         setRows((current) => {
@@ -297,7 +396,7 @@ function PurchaseEntry({
                         name: item.name,
                         unit: item.unit,
                         price: item.price,
-                        tax: item.tax,
+                        tax: rateForItem(item),
                         sku: item.sku || "",
                         batch: item.batch || "",
                         expiry: item.expiry || "",
@@ -411,7 +510,7 @@ function PurchaseEntry({
         }
 
         if (!date) {
-            setError("Please select Date.");
+            setError("Please enter Date as dd/mm/yy.");
             return;
         }
 
@@ -522,75 +621,85 @@ function PurchaseEntry({
 
         <main className="pe-page">
 
-            <fieldset className="pe-fieldset" disabled={readOnly}>
+            {/* HEADER */}
 
-                {/* HEADER */}
+            <header className="pe-header">
 
-                <header className="pe-header">
+                <div className="pe-header-left">
 
-                    <div className="pe-header-left">
+                    <button
+                        type="button"
+                        className="pe-icon-link"
+                        title="Back to List"
+                        onClick={handleCancel}
+                    >
+                        <IconBack />
+                    </button>
 
-                        <h1>{title}</h1>
+                    <h1>{title}</h1>
 
-                        <span className="pe-divider" />
+                    <span className="pe-divider" />
 
-                        <label className="pe-switch">
+                    <label className="pe-switch">
+
+                        <input
+                            type="checkbox"
+                            checked={isCash}
+                            disabled={readOnly}
+                            onChange={handleCashToggle}
+                        />
+
+                        <span className="pe-slider" />
+
+                        <span className="pe-switch-label">Cash</span>
+
+                    </label>
+
+                </div>
+
+
+                <div className="pe-inward">
+
+                    <span>INWARD NO</span>
+
+                    <div className="pe-inward-box">
+
+                        {editingInward ? (
 
                             <input
-                                type="checkbox"
-                                checked={isCash}
-                                onChange={handleCashToggle}
+                                autoFocus
+                                value={inwardNo}
+                                onChange={(e) => setInwardNo(e.target.value)}
+                                onBlur={() => setEditingInward(false)}
+                                onKeyDown={(e) => e.key === "Enter" && setEditingInward(false)}
                             />
 
-                            <span className="pe-slider" />
+                        ) : (
 
-                            <span className="pe-switch-label">Cash</span>
+                            <strong>{inwardNo}</strong>
 
-                        </label>
+                        )}
 
-                    </div>
+                        {!readOnly && (
 
+                            <button
+                                type="button"
+                                title="Edit Inward No"
+                                onClick={() => setEditingInward(true)}
+                            >
+                                <IconPencil />
+                            </button>
 
-                    <div className="pe-inward">
-
-                        <span>INWARD NO</span>
-
-                        <div className="pe-inward-box">
-
-                            {editingInward ? (
-
-                                <input
-                                    autoFocus
-                                    value={inwardNo}
-                                    onChange={(e) => setInwardNo(e.target.value)}
-                                    onBlur={() => setEditingInward(false)}
-                                    onKeyDown={(e) => e.key === "Enter" && setEditingInward(false)}
-                                />
-
-                            ) : (
-
-                                <strong>{inwardNo}</strong>
-
-                            )}
-
-                            {!readOnly && (
-
-                                <button
-                                    type="button"
-                                    title="Edit Inward No"
-                                    onClick={() => setEditingInward(true)}
-                                >
-                                    <IconPencil />
-                                </button>
-
-                            )}
-
-                        </div>
+                        )}
 
                     </div>
 
-                </header>
+                </div>
 
+            </header>
+
+
+            <fieldset className="pe-fieldset" disabled={readOnly}>
 
                 {/* TOP FORM */}
 
@@ -716,10 +825,10 @@ function PurchaseEntry({
 
                             <label>Date *</label>
 
-                            <input
-                                type="date"
+                            <DateInput
                                 value={date}
-                                onChange={(e) => handleDateChange(e.target.value)}
+                                readOnly={readOnly}
+                                onChange={handleDateChange}
                             />
 
                         </div>
@@ -779,6 +888,11 @@ function PurchaseEntry({
                                 const matches = itemMaster.filter((item) =>
                                     item.name.toLowerCase().includes((row.name || "").toLowerCase())
                                 );
+
+                                // keep a saved rate visible even if it is not in today's list
+                                const rowRates = taxRates.includes(Number(row.tax || 0))
+                                    ? taxRates
+                                    : [...taxRates, Number(row.tax)];
 
                                 return (
 
@@ -851,7 +965,7 @@ function PurchaseEntry({
 
                                         {entrySettings.show_sku && <td><input className="pe-num" value={row.sku || ""} onChange={(e) => updateRow(row.key, { sku: e.target.value })} /></td>}
                                         {entrySettings.show_batch && <td><input className="pe-num" value={row.batch || ""} onChange={(e) => updateRow(row.key, { batch: e.target.value })} /></td>}
-                                        {entrySettings.show_expiry && <td><input className="pe-num" type="date" value={row.expiry || ""} onChange={(e) => updateRow(row.key, { expiry: e.target.value })} /></td>}
+                                        {entrySettings.show_expiry && <td><DateInput className="pe-num" value={row.expiry || ""} readOnly={readOnly} onChange={(value) => updateRow(row.key, { expiry: value })} /></td>}
                                         {entrySettings.show_remark && <td><input className="pe-num" value={row.itemRemark || ""} onChange={(e) => updateRow(row.key, { itemRemark: e.target.value })} /></td>}
 
                                         <td className="pe-col-qty">
@@ -891,10 +1005,10 @@ function PurchaseEntry({
 
                                             <select
                                                 className="pe-tax-select"
-                                                value={row.tax}
+                                                value={Number(row.tax || 0)}
                                                 onChange={(e) => updateRow(row.key, { tax: Number(e.target.value) })}
                                             >
-                                                {taxRates.map((rate) => (
+                                                {rowRates.map((rate) => (
                                                     <option key={rate} value={rate}>
                                                         {rate}%
                                                     </option>
@@ -952,10 +1066,10 @@ function PurchaseEntry({
 
                                 <label>Due Date</label>
 
-                                <input
-                                    type="date"
+                                <DateInput
                                     value={dueDate}
-                                    onChange={(e) => setDueDate(e.target.value)}
+                                    readOnly={readOnly}
+                                    onChange={setDueDate}
                                 />
 
                             </div>
@@ -1317,7 +1431,11 @@ export default function PurchaseMaster() {
         Object.entries(columnFilters).forEach(([key, text]) => {
             if (!text) return;
             rows = rows.filter((purchase) =>
-                String(sortableColumns[key](purchase))
+                String(
+                    key === "date"
+                        ? showDate(purchase.date)
+                        : sortableColumns[key](purchase)
+                )
                     .toLowerCase()
                     .includes(text.toLowerCase())
             );
@@ -1658,7 +1776,7 @@ export default function PurchaseMaster() {
 
                             <tr key={purchase.id}>
 
-                                <td className="pm-muted">{purchase.date}</td>
+                                <td className="pm-muted">{showDate(purchase.date)}</td>
 
                                 <td className="pm-bold">{purchase.invoiceNo}</td>
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "../css/Payment.css";
 
 /* ==============================
@@ -14,7 +14,38 @@ const paymentAgainst = [
     "Credit Notes"
 ];
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
+// today's date in the user's own time zone (not UTC)
+const todayISO = () => {
+    const d = new Date();
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return d.toISOString().slice(0, 10);
+};
+
+// "2026-12-23" -> "23/12/26"
+const showDate = (iso) => {
+    if (!iso) return "";
+    const [y, m, d] = String(iso).slice(0, 10).split("-");
+    return `${d}/${m}/${y.slice(2)}`;
+};
+
+// "23/12/26" -> "2026-12-23", or "" when the date is not valid
+const toISODate = (text) => {
+    const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
+    if (!match) return "";
+    const [, d, m, y] = match;
+    const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
+    return date.getUTCDate() === Number(d) && date.getUTCMonth() === m - 1
+        ? `20${y}-${m}-${d}`
+        : "";
+};
+
+// adds the slashes while the user types
+const maskDate = (value) => {
+    const digits = value.replace(/\D/g, "").slice(0, 6);
+    return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
+        .filter(Boolean)
+        .join("/");
+};
 const num = (value) => Number(value || 0);
 
 const money = (value) =>
@@ -186,6 +217,76 @@ const IconArrowDown = () => (
     </svg>
 );
 
+const IconBack = () => (
+    <svg {...svgProps} width={20} height={20}>
+        <path d="M19 12H5" />
+        <path d="M12 19l-7-7 7-7" />
+    </svg>
+);
+
+/* ==============================
+   DATE BOX (dd/mm/yy)
+   value / onChange use yyyy-mm-dd
+============================== */
+
+function DateInput({ value, onChange, className, readOnly }) {
+    const [text, setText] = useState(showDate(value));
+    const picker = useRef(null);
+
+    // follow changes made outside this box (reset, calendar)
+    useEffect(() => {
+        setText((current) =>
+            toISODate(current) === (value || "") ? current : showDate(value)
+        );
+    }, [value]);
+
+    return (
+        <span style={{ display: "flex", alignItems: "center", gap: 4, position: "relative" }}>
+            <input
+                type="text"
+                inputMode="numeric"
+                placeholder="dd/mm/yy"
+                className={className}
+                value={text}
+                style={{
+                    flex: 1,
+                    minWidth: 0,
+                    ...(text.length === 8 && !toISODate(text) ? { borderColor: "#dc2626" } : {})
+                }}
+                onChange={(e) => {
+                    const next = maskDate(e.target.value);
+                    setText(next);
+                    onChange(toISODate(next));
+                }}
+            />
+
+            {!readOnly && (
+                <button
+                    type="button"
+                    title="Open calendar"
+                    style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "inline-flex", color: "#64748b" }}
+                    onClick={() => picker.current?.showPicker()}
+                >
+                    <svg {...svgProps}>
+                        <rect x="3" y="4" width="18" height="18" rx="2" />
+                        <path d="M16 2v4M8 2v4M3 10h18" />
+                    </svg>
+                </button>
+            )}
+
+            <input
+                ref={picker}
+                type="date"
+                tabIndex={-1}
+                aria-hidden="true"
+                value={value || ""}
+                onChange={(e) => onChange(e.target.value)}
+                style={{ position: "absolute", right: 0, bottom: 0, width: 1, height: 1, minHeight: 0, padding: 0, border: 0, opacity: 0, pointerEvents: "none" }}
+            />
+        </span>
+    );
+}
+
 /* ==============================
    PAYMENT ENTRY
 ============================== */
@@ -267,7 +368,17 @@ function PaymentEntry({
         0
     );
 
-    const unallocated = totalPaid - totalAllocated;
+    // rounded to paise so that 0.1 + 0.2 does not leave a tiny balance
+    const unallocated =
+        Math.round((totalPaid - totalAllocated) * 100) / 100 || 0;
+
+    // only invoice payments must be fully allocated
+    const mustBalance = against === "Purchase Invoices";
+    const notBalanced = mustBalance && unallocated !== 0;
+
+    useEffect(() => {
+        setError("");
+    }, [totalPaid, totalAllocated]);
 
     /* Auto allocation */
 
@@ -346,7 +457,7 @@ function PaymentEntry({
         }
 
         if (!date) {
-            setError("Please select Payment Date.");
+            setError("Please enter Payment Date as dd/mm/yy.");
             return;
         }
 
@@ -360,8 +471,10 @@ function PaymentEntry({
             return;
         }
 
-        if (totalAllocated > totalPaid) {
-            setError("Total allocated cannot be more than total paid.");
+        if (notBalanced) {
+            setError(
+                `Unallocated Balance must be 0. It is ₹ ${money(unallocated)}.`
+            );
             return;
         }
 
@@ -444,59 +557,68 @@ function PaymentEntry({
 
     return (
         <main className="pay-page">
+            {/* HEADER */}
+
+            <header className="pay-header">
+                <div className="pay-header-left">
+                    <button
+                        type="button"
+                        title="Back to List"
+                        onClick={handleCancel}
+                        style={{ background: "none", border: "none", padding: 4, cursor: "pointer", display: "inline-flex", color: "#475569" }}
+                    >
+                        <IconBack />
+                    </button>
+
+                    <h1>
+                        {mode === "view"
+                            ? "View Payment"
+                            : mode === "edit"
+                                ? "Edit Payment"
+                                : "Payment Entry"}
+                    </h1>
+
+                    <span className="pay-divider" />
+
+                    <div className="pay-shortcuts">
+                        <b>SHORTCUTS:</b>
+                        <kbd>Alt+A</kbd> Auto-Allocate
+                        <kbd>F2</kbd> Save
+                    </div>
+                </div>
+
+                <div className="pay-voucher">
+                    <span>VOUCHER NO</span>
+
+                    <div className="pay-voucher-box">
+                        {editingNo ? (
+                            <input
+                                autoFocus
+                                value={vNo}
+                                onChange={(e) => setVNo(e.target.value)}
+                                onBlur={() => setEditingNo(false)}
+                                onKeyDown={(e) =>
+                                    e.key === "Enter" && setEditingNo(false)
+                                }
+                            />
+                        ) : (
+                            <strong>{vNo}</strong>
+                        )}
+
+                        {!readOnly && (
+                            <button
+                                type="button"
+                                title="Edit Voucher No"
+                                onClick={() => setEditingNo(true)}
+                            >
+                                <IconPencil />
+                            </button>
+                        )}
+                    </div>
+                </div>
+            </header>
+
             <fieldset className="pay-fieldset" disabled={readOnly}>
-
-                {/* HEADER */}
-
-                <header className="pay-header">
-                    <div className="pay-header-left">
-                        <h1>
-                            {mode === "view"
-                                ? "View Payment"
-                                : mode === "edit"
-                                    ? "Edit Payment"
-                                    : "Payment Entry"}
-                        </h1>
-
-                        <span className="pay-divider" />
-
-                        <div className="pay-shortcuts">
-                            <b>SHORTCUTS:</b>
-                            <kbd>Alt+A</kbd> Auto-Allocate
-                            <kbd>F2</kbd> Save
-                        </div>
-                    </div>
-
-                    <div className="pay-voucher">
-                        <span>VOUCHER NO</span>
-
-                        <div className="pay-voucher-box">
-                            {editingNo ? (
-                                <input
-                                    autoFocus
-                                    value={vNo}
-                                    onChange={(e) => setVNo(e.target.value)}
-                                    onBlur={() => setEditingNo(false)}
-                                    onKeyDown={(e) =>
-                                        e.key === "Enter" && setEditingNo(false)
-                                    }
-                                />
-                            ) : (
-                                <strong>{vNo}</strong>
-                            )}
-
-                            {!readOnly && (
-                                <button
-                                    type="button"
-                                    title="Edit Voucher No"
-                                    onClick={() => setEditingNo(true)}
-                                >
-                                    <IconPencil />
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                </header>
 
                 {/* TOP FORM */}
 
@@ -582,10 +704,10 @@ function PaymentEntry({
                     <div className="pay-field pay-date">
                         <label>Payment Date *</label>
 
-                        <input
-                            type="date"
+                        <DateInput
                             value={date}
-                            onChange={(e) => setDate(e.target.value)}
+                            readOnly={readOnly}
+                            onChange={setDate}
                         />
                     </div>
 
@@ -643,7 +765,7 @@ function PaymentEntry({
                                 <tbody>
                                     {showInvoices.map((invoice) => (
                                         <tr key={invoice.id}>
-                                            <td>{invoice.date}</td>
+                                            <td>{showDate(invoice.date)}</td>
                                             <td className="pay-bold">
                                                 {invoice.invoiceNo}
                                             </td>
@@ -771,13 +893,13 @@ function PaymentEntry({
                                         </td>
 
                                         <td>
-                                            <input
-                                                type="date"
+                                            <DateInput
                                                 className="pay-cell"
                                                 value={item.date}
-                                                onChange={(e) =>
+                                                readOnly={readOnly}
+                                                onChange={(value) =>
                                                     updateMode(item.key, {
-                                                        date: e.target.value
+                                                        date: value
                                                     })
                                                 }
                                             />
@@ -853,7 +975,10 @@ function PaymentEntry({
                         Ledger Posting Status:
                     </span>
 
-                    <div className="pay-unalloc">
+                    <div
+                        className="pay-unalloc"
+                        style={notBalanced ? { color: "#dc2626" } : undefined}
+                    >
                         Unallocated Balance: ₹ {money(unallocated)}
                     </div>
                 </div>
@@ -1077,32 +1202,21 @@ export default function Payment() {
 
     /* SAFE PAYMENT ALLOCATIONS */
 
-    const paidByInvoice = (excludeId = null) => {
-        const paid = {};
+    // The server's pending amount already subtracts all saved payments.
+    // While editing, add back what this payment had allocated.
+    const invoicesWithPending = (editingId = null) => {
+        const editing = payments.find((payment) => payment.id === editingId);
+        const own = {};
 
-        payments
-            .filter((payment) => payment.id !== excludeId)
-            .forEach((payment) => {
-                (payment.allocations || []).forEach((allocation) => {
-                    paid[allocation.invoiceId] =
-                        (paid[allocation.invoiceId] || 0) +
-                        num(allocation.amount);
-                });
-            });
-
-        return paid;
-    };
-
-    const invoicesWithPending = (excludeId = null) => {
-        const paid = paidByInvoice(excludeId);
+        (editing?.allocations || []).forEach((allocation) => {
+            own[allocation.invoiceId] =
+                (own[allocation.invoiceId] || 0) + num(allocation.amount);
+        });
 
         return masters.invoices.map((invoice) => ({
             ...invoice,
-            pending: Math.max(
-                0,
-                num(invoice.pending ?? invoice.total) -
-                (paid[invoice.id] || 0)
-            )
+            pending:
+                num(invoice.pending ?? invoice.total) + (own[invoice.id] || 0)
         }));
     };
 
@@ -1162,7 +1276,11 @@ export default function Payment() {
             if (!value || !sortableColumns[key]) return;
 
             rows = rows.filter((item) =>
-                String(sortableColumns[key](item) || "")
+                String(
+                    key === "date"
+                        ? showDate(item.date)
+                        : sortableColumns[key](item) || ""
+                )
                     .toLowerCase()
                     .includes(value.toLowerCase())
             );
@@ -1529,7 +1647,7 @@ export default function Payment() {
                     <tbody>
                         {visiblePayments.map((item) => (
                             <tr key={item.id}>
-                                <td className="pay-muted">{item.date}</td>
+                                <td className="pay-muted">{showDate(item.date)}</td>
 
                                 <td className="pay-bold">
                                     {item.voucherNo}

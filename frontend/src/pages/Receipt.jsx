@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "../css/Receipt.css";
 
 /* =====================================================
@@ -60,6 +60,32 @@ const againstOptions = ["Sales Invoices", "Advance Receipt", "Debit Notes" ];
 const todayISO = () => {
     const d = new Date();
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
+// "2026-12-23" -> "23/12/26"
+const showDate = (iso) => {
+    if (!iso) return "";
+    const [y, m, d] = String(iso).slice(0, 10).split("-");
+    return `${d}/${m}/${y.slice(2)}`;
+};
+
+// "23/12/26" -> "2026-12-23", or "" when the date is not valid
+const toISODate = (text) => {
+    const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
+    if (!match) return "";
+    const [, d, m, y] = match;
+    const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
+    return date.getUTCDate() === Number(d) && date.getUTCMonth() === m - 1
+        ? `20${y}-${m}-${d}`
+        : "";
+};
+
+// adds the slashes while the user types
+const maskDate = (value) => {
+    const digits = value.replace(/\D/g, "").slice(0, 6);
+    return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
+        .filter(Boolean)
+        .join("/");
 };
 
 const newMode = () => ({
@@ -158,6 +184,76 @@ const IconArrowDown = () => (
 );
 
 
+const IconBack = () => (
+    <svg {...svgProps} width={20} height={20}>
+        <path d="M19 12H5" />
+        <path d="M12 19l-7-7 7-7" />
+    </svg>
+);
+
+/* ==============================
+   DATE BOX (dd/mm/yy)
+   value / onChange use yyyy-mm-dd
+============================== */
+
+function DateInput({ value, onChange, className, readOnly }) {
+    const [text, setText] = useState(showDate(value));
+    const picker = useRef(null);
+
+    // follow changes made outside this box (reset, calendar)
+    useEffect(() => {
+        setText((current) =>
+            toISODate(current) === (value || "") ? current : showDate(value)
+        );
+    }, [value]);
+
+    return (
+        <span style={{ display: "flex", alignItems: "center", gap: 4, position: "relative" }}>
+            <input
+                type="text"
+                inputMode="numeric"
+                placeholder="dd/mm/yy"
+                className={className}
+                value={text}
+                style={{
+                    flex: 1,
+                    minWidth: 0,
+                    ...(text.length === 8 && !toISODate(text) ? { borderColor: "#dc2626" } : {})
+                }}
+                onChange={(e) => {
+                    const next = maskDate(e.target.value);
+                    setText(next);
+                    onChange(toISODate(next));
+                }}
+            />
+
+            {!readOnly && (
+                <button
+                    type="button"
+                    title="Open calendar"
+                    style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "inline-flex", color: "#64748b" }}
+                    onClick={() => picker.current?.showPicker()}
+                >
+                    <svg {...svgProps}>
+                        <rect x="3" y="4" width="18" height="18" rx="2" />
+                        <path d="M16 2v4M8 2v4M3 10h18" />
+                    </svg>
+                </button>
+            )}
+
+            <input
+                ref={picker}
+                type="date"
+                tabIndex={-1}
+                aria-hidden="true"
+                value={value || ""}
+                onChange={(e) => onChange(e.target.value)}
+                style={{ position: "absolute", right: 0, bottom: 0, width: 1, height: 1, minHeight: 0, padding: 0, border: 0, opacity: 0, pointerEvents: "none" }}
+            />
+        </span>
+    );
+}
+
 /* =====================================================
    PAYMENT ENTRY  (add / edit / view)
    ===================================================== */
@@ -229,7 +325,18 @@ function ReceiptEntry({
         0
     );
 
-    const unallocated = totalReceived - totalAllocated;
+    // rounded to paise so that 0.1 + 0.2 does not leave a tiny balance
+    const unallocated =
+        Math.round((totalReceived - totalAllocated) * 100) / 100 || 0;
+
+    // only invoice receipts must be fully allocated
+    const notBalanced = against === "Sales Invoices" && unallocated !== 0;
+
+
+    // clear an old error when the amounts change
+    useEffect(() => {
+        setError("");
+    }, [totalReceived, totalAllocated]);
 
 
     // Auto-allocate received amount to oldest invoices first
@@ -307,7 +414,7 @@ function ReceiptEntry({
         }
 
         if (!date) {
-            setError("Please select Receipt Date.");
+            setError("Please enter Receipt Date as dd/mm/yy.");
             return;
         }
 
@@ -321,8 +428,10 @@ function ReceiptEntry({
             return;
         }
 
-        if (totalAllocated > totalReceived) {
-            setError("Total allocated amount cannot be more than total received.");
+        if (notBalanced) {
+            setError(
+                `Unallocated Balance must be 0. It is ₹ ${money(unallocated)}.`
+            );
             return;
         }
 
@@ -393,67 +502,76 @@ function ReceiptEntry({
 
         <main className="rc-page">
 
+            {/* HEADER */}
+
+            <header className="rc-header">
+
+                <div className="rc-header-left">
+
+                    <button
+                        type="button"
+                        title="Back to List"
+                        onClick={handleCancel}
+                        style={{ background: "none", border: "none", padding: 4, cursor: "pointer", display: "inline-flex", color: "#475569" }}
+                    >
+                        <IconBack />
+                    </button>
+
+                    <h1>{title}</h1>
+
+                    <span className="rc-divider" />
+
+                    <div className="rc-shortcuts">
+                        <b>SHORTCUTS:</b>
+                        <kbd>Alt+A</kbd> Auto-Allocate
+                        <kbd>F2</kbd> Save
+                    </div>
+
+                </div>
+
+
+                <div className="rc-voucher">
+
+                    <span>VOUCHER NO</span>
+
+                    <div className="rc-voucher-box">
+
+                        {editingNo ? (
+
+                            <input
+                                autoFocus
+                                value={vNo}
+                                onChange={(e) => setVNo(e.target.value)}
+                                onBlur={() => setEditingNo(false)}
+                                onKeyDown={(e) => e.key === "Enter" && setEditingNo(false)}
+                            />
+
+                        ) : (
+
+                            <strong>{vNo}</strong>
+
+                        )}
+
+                        {!readOnly && (
+
+                            <button
+                                type="button"
+                                title="Edit Voucher No"
+                                onClick={() => setEditingNo(true)}
+                            >
+                                <IconPencil />
+                            </button>
+
+                        )}
+
+                    </div>
+
+                </div>
+
+            </header>
+
+
             <fieldset className="rc-fieldset" disabled={readOnly}>
-
-                {/* HEADER */}
-
-                <header className="rc-header">
-
-                    <div className="rc-header-left">
-
-                        <h1>{title}</h1>
-
-                        <span className="rc-divider" />
-
-                        <div className="rc-shortcuts">
-                            <b>SHORTCUTS:</b>
-                            <kbd>Alt+A</kbd> Auto-Allocate
-                            <kbd>F2</kbd> Save
-                        </div>
-
-                    </div>
-
-
-                    <div className="rc-voucher">
-
-                        <span>VOUCHER NO</span>
-
-                        <div className="rc-voucher-box">
-
-                            {editingNo ? (
-
-                                <input
-                                    autoFocus
-                                    value={vNo}
-                                    onChange={(e) => setVNo(e.target.value)}
-                                    onBlur={() => setEditingNo(false)}
-                                    onKeyDown={(e) => e.key === "Enter" && setEditingNo(false)}
-                                />
-
-                            ) : (
-
-                                <strong>{vNo}</strong>
-
-                            )}
-
-                            {!readOnly && (
-
-                                <button
-                                    type="button"
-                                    title="Edit Voucher No"
-                                    onClick={() => setEditingNo(true)}
-                                >
-                                    <IconPencil />
-                                </button>
-
-                            )}
-
-                        </div>
-
-                    </div>
-
-                </header>
-
 
                 {/* TOP FORM */}
 
@@ -519,10 +637,10 @@ function ReceiptEntry({
 
                         <label>Receipt Date *</label>
 
-                        <input
-                            type="date"
+                        <DateInput
                             value={date}
-                            onChange={(e) => setDate(e.target.value)}
+                            readOnly={readOnly}
+                            onChange={setDate}
                         />
 
                     </div>
@@ -595,7 +713,7 @@ function ReceiptEntry({
 
                                         <tr key={inv.id}>
 
-                                            <td>{inv.date}</td>
+                                            <td>{showDate(inv.date)}</td>
                                             <td className="rc-bold">{inv.invoiceNo}</td>
                                             <td className="rc-link-text">{inv.partyName}</td>
                                             <td className="rc-muted">{inv.remark || "—"}</td>
@@ -747,11 +865,11 @@ function ReceiptEntry({
 
                                         <td>
 
-                                            <input
-                                                type="date"
+                                            <DateInput
                                                 className="rc-cell"
                                                 value={m.date}
-                                                onChange={(e) => updateMode(m.key, { date: e.target.value })}
+                                                readOnly={readOnly}
+                                                onChange={(value) => updateMode(m.key, { date: value })}
                                             />
 
                                         </td>
@@ -824,7 +942,10 @@ function ReceiptEntry({
 
                     <span className="rc-posting">Ledger Posting Status:</span>
 
-                    <div className="rc-unalloc">
+                    <div
+                        className="rc-unalloc"
+                        style={notBalanced ? { color: "#dc2626" } : undefined}
+                    >
                         Unallocated Balance: ₹ {money(unallocated)}
                     </div>
 
@@ -1036,7 +1157,9 @@ export default function Receipt() {
         Object.entries(columnFilters).forEach(([key, text]) => {
             if (!text) return;
             rows = rows.filter((item) =>
-                String(sortableColumns[key](item)).toLowerCase().includes(text.toLowerCase())
+                String(key === "date" ? showDate(item.date) : sortableColumns[key](item))
+                    .toLowerCase()
+                    .includes(text.toLowerCase())
             );
         });
 
@@ -1324,7 +1447,7 @@ export default function Receipt() {
 
                             <tr key={item.id}>
 
-                                <td className="rc-muted">{item.date}</td>
+                                <td className="rc-muted">{showDate(item.date)}</td>
                                 <td className="rc-bold">{item.voucherNo}</td>
 
                                 <td>

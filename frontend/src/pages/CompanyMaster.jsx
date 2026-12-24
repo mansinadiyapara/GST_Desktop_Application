@@ -34,6 +34,118 @@ const emptyCompany = {
     signature: null
 };
 
+// GST state code (first 2 digits of GSTIN) -> state name
+const GST_STATES = {
+    "01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab",
+    "04": "Chandigarh", "05": "Uttarakhand", "06": "Haryana", "07": "Delhi",
+    "08": "Rajasthan", "09": "Uttar Pradesh", "10": "Bihar", "11": "Sikkim",
+    "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur", "15": "Mizoram",
+    "16": "Tripura", "17": "Meghalaya", "18": "Assam", "19": "West Bengal",
+    "20": "Jharkhand", "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh",
+    "24": "Gujarat", "26": "Dadra and Nagar Haveli and Daman and Diu",
+    "27": "Maharashtra", "29": "Karnataka", "30": "Goa", "31": "Lakshadweep",
+    "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry",
+    "35": "Andaman and Nicobar Islands", "36": "Telangana",
+    "37": "Andhra Pradesh", "38": "Ladakh"
+};
+
+const stateLabel = (code) => `${code} - ${GST_STATES[code]}`;
+
+// accepts "24", "24 - Gujarat" or "gujarat" and returns the code "24"
+const findStateCode = (value) => {
+    const text = String(value || "").trim().toLowerCase();
+    if (!text) return "";
+    return Object.keys(GST_STATES).find((code) =>
+        [code, GST_STATES[code].toLowerCase(), stateLabel(code).toLowerCase()].includes(text)
+    ) || "";
+};
+
+// "2026-12-23" -> "23/12/26"
+const showDate = (iso) => {
+    if (!iso) return "";
+    const [y, m, d] = iso.split("-");
+    return `${d}/${m}/${y.slice(2)}`;
+};
+
+// "23/12/26" -> "2026-12-23", or "" when the date is not valid
+const toISODate = (text) => {
+    const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
+    if (!match) return "";
+    const [, d, m, y] = match;
+    const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
+    return date.getUTCDate() === Number(d) && date.getUTCMonth() === m - 1
+        ? `20${y}-${m}-${d}`
+        : "";
+};
+
+// adds the slashes while the user types
+const maskDate = (value) => {
+    const digits = value.replace(/\D/g, "").slice(0, 6);
+    return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
+        .filter(Boolean)
+        .join("/");
+};
+
+// error when the two state fields (or the GSTIN) do not match
+const stateMismatch = (form) => {
+    const companyCode = findStateCode(form.state);
+    const taxCode = findStateCode(form.stateCode);
+    const gstinCode = ["Regular", "Composition"].includes(form.registrationType)
+        ? String(form.gstin || "").slice(0, 2)
+        : "";
+
+    if (GST_STATES[gstinCode] && taxCode && gstinCode !== taxCode) {
+        return `GSTIN belongs to ${GST_STATES[gstinCode]}, but GST state is different.`;
+    }
+    if (companyCode && taxCode && companyCode !== taxCode) {
+        return `State mismatch: Company Details has ${GST_STATES[companyCode]}, GST details have ${GST_STATES[taxCode]}.`;
+    }
+    return "";
+};
+
+// main cities of each state; a city that is not listed is not checked
+const STATE_CITIES = {
+    "Gujarat": "ahmedabad,surat,vadodara,baroda,rajkot,bhavnagar,jamnagar,junagadh,gandhinagar,anand,nadiad,mehsana,morbi,bharuch,ankleshwar,vapi,valsad,navsari,porbandar,surendranagar,bhuj,gandhidham,palanpur,patan,amreli,botad,dahod,godhra,himatnagar,veraval",
+    "Maharashtra": "mumbai,pune,nagpur,nashik,thane,navi mumbai,solapur,kolhapur,amravati,sangli,akola,latur,jalgaon,aurangabad",
+    "Rajasthan": "jaipur,jodhpur,udaipur,kota,ajmer,bikaner,alwar,bhilwara,sikar",
+    "Madhya Pradesh": "indore,bhopal,gwalior,jabalpur,ujjain,sagar,ratlam,rewa",
+    "Uttar Pradesh": "lucknow,kanpur,agra,varanasi,noida,ghaziabad,prayagraj,meerut,bareilly,aligarh,moradabad,gorakhpur,mathura",
+    "Karnataka": "bengaluru,bangalore,mysuru,mysore,mangaluru,mangalore,hubli,belagavi,belgaum",
+    "Tamil Nadu": "chennai,coimbatore,madurai,salem,tiruchirappalli,tirunelveli,erode,vellore",
+    "Telangana": "hyderabad,warangal,nizamabad,karimnagar",
+    "Andhra Pradesh": "visakhapatnam,vijayawada,guntur,nellore,kurnool,tirupati",
+    "West Bengal": "kolkata,howrah,durgapur,asansol,siliguri",
+    "Bihar": "patna,gaya,bhagalpur,muzaffarpur,aurangabad",
+    "Kerala": "kochi,thiruvananthapuram,kozhikode,thrissur,kollam,kannur",
+    "Punjab": "ludhiana,amritsar,jalandhar,patiala,bathinda",
+    "Haryana": "gurugram,gurgaon,faridabad,panipat,ambala,karnal,rohtak,hisar",
+    "Delhi": "delhi,new delhi",
+    "Jharkhand": "ranchi,jamshedpur,dhanbad,bokaro",
+    "Odisha": "bhubaneswar,cuttack,rourkela",
+    "Chhattisgarh": "raipur,bhilai,durg,korba",
+    "Assam": "guwahati,dibrugarh,silchar",
+    "Uttarakhand": "dehradun,haridwar,haldwani,roorkee",
+    "Himachal Pradesh": "shimla,solan,dharamshala,mandi",
+    "Goa": "panaji,margao,vasco da gama,mapusa",
+    "Jammu and Kashmir": "srinagar,jammu",
+    "Chandigarh": "chandigarh",
+};
+
+// error when the city belongs to another state
+const cityMismatch = (form) => {
+    const city = String(form.city || "").trim().toLowerCase();
+    const companyCode = findStateCode(form.state);
+    if (!city || !companyCode) return "";
+
+    const states = Object.keys(STATE_CITIES).filter((name) =>
+        STATE_CITIES[name].split(",").includes(city)
+    );
+
+    return states.length && !states.includes(GST_STATES[companyCode])
+        ? `${form.city.trim()} is in ${states.join(" or ")}, not ${GST_STATES[companyCode]}.`
+        : "";
+};
+
 function CompanyMaster() {
 
     const { openedCompany, setOpenedCompany } = useCompany();
@@ -98,18 +210,32 @@ function CompanyMaster() {
     // Update form values
     const handleChange = (e) => {
 
-        const { name, value } = e.target;
+        const { name } = e.target;
+        let { value } = e.target;
 
-        setForm(prev => ({
-            ...prev,
-            [name]: value,
+        if (["gstin", "pan"].includes(name)) value = value.toUpperCase();
+        if (["validFrom", "validTo"].includes(name)) value = maskDate(value);
+
+        setForm(prev => {
+            const next = { ...prev, [name]: value };
 
             // Clear GSTIN when GSTIN is not applicable
-            ...(name === "registrationType" &&
-                ["Composition", "Unregistered"].includes(value)
-                ? { gstin: "" }
-                : {})
-        }));
+            if (name === "registrationType" && value === "Unregistered") {
+                next.gstin = "";
+            }
+
+            // GSTIN -> state and PAN
+            if (name === "gstin") {
+                const code = value.slice(0, 2);
+                if (GST_STATES[code]) {
+                    next.stateCode = stateLabel(code);
+                    if (!prev.state) next.state = GST_STATES[code];
+                }
+                if (value.length >= 12) next.pan = value.slice(2, 12);
+            }
+
+            return next;
+        });
 
         setErrors(prev => ({
             ...prev,
@@ -155,9 +281,19 @@ function CompanyMaster() {
             const companyData = {
                 ...emptyCompany,
                 ...response.data,
-                validFrom: response.data.validFrom || "",
-                validTo: response.data.validTo || ""
+                validFrom: showDate(response.data.validFrom),
+                validTo: showDate(response.data.validTo)
             };
+
+            // SEZ type was removed
+            if (companyData.registrationType === "SEZ") {
+                companyData.registrationType = "Regular";
+            }
+
+            const stateCode = findStateCode(companyData.state);
+            const taxCode = findStateCode(companyData.stateCode);
+            if (stateCode) companyData.state = GST_STATES[stateCode];
+            if (taxCode) companyData.stateCode = stateLabel(taxCode);
 
             setForm(companyData);
             setEditingId(company.id);
@@ -194,8 +330,8 @@ function CompanyMaster() {
             newErrors.companyName = "Company name is required";
         }
 
-        // GSTIN validation only for Regular and SEZ
-        if (["Regular", "SEZ"].includes(form.registrationType)) {
+        // GSTIN validation for Regular and Composition
+        if (["Regular", "Composition"].includes(form.registrationType)) {
 
             if (!form.gstin.trim()) {
                 newErrors.gstin = "GSTIN is required";
@@ -209,6 +345,10 @@ function CompanyMaster() {
             }
         }
 
+        if (cityMismatch(form)) {
+            newErrors.city = cityMismatch(form);
+        }
+
         if (
             form.email &&
             !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)
@@ -216,12 +356,21 @@ function CompanyMaster() {
             newErrors.email = "Enter a valid email";
         }
 
-        if (
-            form.validFrom &&
-            form.validTo &&
-            form.validTo < form.validFrom
-        ) {
+        const from = toISODate(form.validFrom);
+        const to = toISODate(form.validTo);
+
+        if (form.validFrom && !from) {
+            newErrors.validFrom = "Enter date as dd/mm/yy";
+        }
+
+        if (form.validTo && !to) {
+            newErrors.validTo = "Enter date as dd/mm/yy";
+        } else if (from && to && to < from) {
             newErrors.validTo = "Valid To must be after Valid From";
+        }
+
+        if (stateMismatch(form)) {
+            newErrors.state = stateMismatch(form);
         }
 
         setErrors(newErrors);
@@ -243,12 +392,13 @@ function CompanyMaster() {
             const companyData = {
                 ...form,
                 companyName: form.companyName.trim(),
-                gstin: ["Composition", "Unregistered"].includes(
-                    form.registrationType
-                )
+                gstin: form.registrationType === "Unregistered"
                     ? ""
                     : form.gstin.trim().toUpperCase(),
-                pan: form.pan.trim().toUpperCase()
+                pan: form.pan.trim().toUpperCase(),
+                // Django needs yyyy-mm-dd
+                validFrom: toISODate(form.validFrom),
+                validTo: toISODate(form.validTo)
             };
 
             // Add fields to FormData
@@ -518,16 +668,32 @@ function CompanyMaster() {
                                     onChange={handleChange}
                                     readOnly={readOnly}
                                 />
+
+                                {cityMismatch(form) && (
+                                    <small className="error">{cityMismatch(form)}</small>
+                                )}
                             </div>
 
                             <div>
                                 <label>State</label>
-                                <input
+                                <select
                                     name="state"
                                     value={form.state}
                                     onChange={handleChange}
-                                    readOnly={readOnly}
-                                />
+                                    disabled={readOnly}
+                                >
+                                    <option value="">Select State...</option>
+                                    {Object.values(GST_STATES).map(name => (
+                                        <option key={name} value={name}>{name}</option>
+                                    ))}
+                                    {form.state && !Object.values(GST_STATES).includes(form.state) && (
+                                        <option value={form.state}>{form.state}</option>
+                                    )}
+                                </select>
+
+                                {stateMismatch(form) && (
+                                    <small className="error">{stateMismatch(form)}</small>
+                                )}
                             </div>
 
                         </div>
@@ -591,43 +757,36 @@ function CompanyMaster() {
                                     <option value="Unregistered">
                                         Unregistered
                                     </option>
-
-                                    <option value="SEZ">
-                                        SEZ
-                                    </option>
-
                                 </select>
 
                             </div>
 
-                            {/* GSTIN field only for Regular and SEZ */}
+                            {/* GSTIN box: disabled for Unregistered */}
 
-                            {["Regular", "SEZ"].includes(
-                                form.registrationType
-                            ) && (
+                            <div>
 
-                                <div>
+                                <label>GSTIN{form.registrationType !== "Unregistered" && " *"}</label>
 
-                                    <label>GSTIN *</label>
+                                <input
+                                    name="gstin"
+                                    value={form.gstin || ""}
+                                    onChange={handleChange}
+                                    readOnly={readOnly}
+                                    maxLength={15}
+                                    placeholder="Enter GSTIN"
+                                    disabled={form.registrationType === "Unregistered"}
+                                    style={form.registrationType === "Unregistered"
+                                        ? { background: "#f3f4f6", cursor: "not-allowed" }
+                                        : undefined}
+                                />
 
-                                    <input
-                                        name="gstin"
-                                        value={form.gstin}
-                                        onChange={handleChange}
-                                        readOnly={readOnly}
-                                        maxLength={15}
-                                        placeholder="Enter GSTIN"
-                                    />
+                                {errors.gstin && (
+                                    <small className="error">
+                                        {errors.gstin}
+                                    </small>
+                                )}
 
-                                    {errors.gstin && (
-                                        <small className="error">
-                                            {errors.gstin}
-                                        </small>
-                                    )}
-
-                                </div>
-
-                            )}
+                            </div>
 
                         </div>
 
@@ -636,12 +795,26 @@ function CompanyMaster() {
                             <div>
                                 <label>State Code / State</label>
 
-                                <input
+                                <select
                                     name="stateCode"
                                     value={form.stateCode}
                                     onChange={handleChange}
-                                    readOnly={readOnly}
-                                />
+                                    disabled={readOnly}
+                                >
+                                    <option value="">Select State...</option>
+                                    {Object.keys(GST_STATES).map(code => (
+                                        <option key={code} value={stateLabel(code)}>
+                                            {stateLabel(code)}
+                                        </option>
+                                    ))}
+                                    {form.stateCode && !findStateCode(form.stateCode) && (
+                                        <option value={form.stateCode}>{form.stateCode}</option>
+                                    )}
+                                </select>
+
+                                {stateMismatch(form) && (
+                                    <small className="error">{stateMismatch(form)}</small>
+                                )}
                             </div>
 
                             <div>
@@ -663,19 +836,27 @@ function CompanyMaster() {
                                 <label>Valid From</label>
 
                                 <input
-                                    type="date"
+                                    type="text"
+                                    inputMode="numeric"
+                                    placeholder="dd/mm/yy"
                                     name="validFrom"
                                     value={form.validFrom}
                                     onChange={handleChange}
                                     readOnly={readOnly}
                                 />
+
+                                {errors.validFrom && (
+                                    <small className="error">{errors.validFrom}</small>
+                                )}
                             </div>
 
                             <div>
                                 <label>Valid To</label>
 
                                 <input
-                                    type="date"
+                                    type="text"
+                                    inputMode="numeric"
+                                    placeholder="dd/mm/yy"
                                     name="validTo"
                                     value={form.validTo}
                                     onChange={handleChange}
@@ -777,14 +958,20 @@ function CompanyMaster() {
 
                 <div className="company-topbar">
 
-                    <h2>View Company</h2>
+                    <div className="toolbar-left">
 
-                    <button
-                        onClick={backToList}
-                        className="cancel-btn"
-                    >
-                        <ArrowLeft size={16} /> Back to List
-                    </button>
+                        <button
+                            type="button"
+                            onClick={backToList}
+                            className="cancel-btn"
+                            title="Back to List"
+                        >
+                            <ArrowLeft size={16} />
+                        </button>
+
+                        <h2>View Company</h2>
+
+                    </div>
 
                 </div>
 
@@ -835,14 +1022,12 @@ function CompanyMaster() {
                             ["GSTIN", company.gstin],
                             ["State Code", company.stateCode],
                             ["PAN Number", company.pan],
-                            ["Valid From", company.validFrom],
-                            ["Valid To", company.validTo]
+                            ["Valid From", showDate(company.validFrom)],
+                            ["Valid To", showDate(company.validTo)]
                         ]
                             .filter(([label]) =>
                                 label !== "GSTIN" ||
-                                !["Composition", "Unregistered"].includes(
-                                    company.registrationType
-                                )
+                                company.registrationType !== "Unregistered"
                             )
                             .map(([label, value]) => (
 
@@ -930,16 +1115,22 @@ function CompanyMaster() {
 
                 <div className="company-topbar">
 
-                    <h2>
-                        {editingId ? "Edit Company" : "Add Company"}
-                    </h2>
+                    <div className="toolbar-left">
 
-                    <button
-                        className="cancel-btn"
-                        onClick={backToList}
-                    >
-                        <ArrowLeft size={16} /> Back to List
-                    </button>
+                        <button
+                            type="button"
+                            className="cancel-btn"
+                            onClick={backToList}
+                            title="Back to List"
+                        >
+                            <ArrowLeft size={16} />
+                        </button>
+
+                        <h2>
+                            {editingId ? "Edit Company" : "Add Company"}
+                        </h2>
+
+                    </div>
 
                 </div>
 
@@ -1081,7 +1272,7 @@ function CompanyMaster() {
                                 <td>{company.pan}</td>
 
                                 <td>
-                                    {company.validFrom} - {company.validTo}
+                                    {showDate(company.validFrom)} - {showDate(company.validTo)}
                                 </td>
 
                                 <td>

@@ -8,6 +8,8 @@ import Tabs from "./components/Tabs";
 import CompanyMaster from "./pages/CompanyMaster";
 import ItemGroup from "./pages/ItemGroup";
 import ItemMaster from "./pages/ItemMaster";
+import UnitMaster from "./pages/UnitMaster";
+import StockSummary from "./pages/StockSummary";
 import LedgerGroups from "./pages/LedgerGroup";
 import LedgerMaster from "./pages/LedgerMaster";
 import PurchaseMaster from "./pages/PurchaseMaster";
@@ -185,6 +187,10 @@ function App() {
                             <ItemGroup />
                         ) : activeTab === "Item Master" ? (
                             <ItemMaster />
+                        ) : activeTab === "Unit Master" ? (
+                            <UnitMaster />
+                         ) : activeTab === "Stock Summary" ? (
+                            <StockSummary />
                         ) : activeTab === "Ledger Groups" ? (
                             <LedgerGroups />
                         ) : activeTab === "Ledger Master" ? (
