@@ -2,64 +2,30 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import "../css/Receipt.css";
 
 /* =====================================================
-   PAYMENT  (Receipt Master list  ->  New Voucher entry)
-
-   - "New Voucher"      : opens Receipt Entry
-   - Edit / View        : opens the same entry from the list
-   - Delete             : moves to Deleted Receipts (restore / permanent delete)
-   - Alt+A = Auto-Allocate, F2 = Save
-   ===================================================== */
+   RECEIPT CONFIGURATION
+===================================================== */
 
 const API = "http://127.0.0.1:8000/receipt";
 
-// Login token and opened company
-const authHeaders = () => {
-    const token = localStorage.getItem("access");
-    const company = JSON.parse(localStorage.getItem("openedCompany") || "null");
+const receiptModes = [
+    "Bank Transfer",
+    "Cash",
+    "Cheque",
+    "UPI",
+    "Card",
+];
 
-    return {
-        ...(token && { Authorization: `Bearer ${token}` }),
-        ...(company && { "X-Company-ID": String(company.id) })
-    };
-};
-
-const request = async (url, options = {}) => {
-    try {
-        const res = await fetch(`${API}${url}`, {
-            ...options,
-            headers: {
-                "Content-Type": "application/json",
-                ...authHeaders(),
-                ...options.headers,
-            },
-        });
-
-        const data = await res.json();
-
-        if (!res.ok) {
-            console.error("API Error:", url, data);
-            throw new Error(data.message || `HTTP Error ${res.status}`);
-        }
-
-        if (data.success === false) {
-            throw new Error(data.message || "Request failed");
-        }
-
-        return data;
-
-    } catch (error) {
-        console.error("Receipt API Error:", error);
-        throw error;
-    }
-};
-
-const receiptModes = ["Bank Transfer", "Cash", "Cheque", "UPI", "Card"];
-
-const againstOptions = ["Sales Invoices", "Advance Receipt", "Debit Notes" ];
+const againstOptions = [
+    "Sales Invoices",
+    "Advance Receipt",
+    "Debit Notes",
+];
 
 const todayISO = () => {
     const d = new Date();
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    return new Date(
+        d.getTime() - d.getTimezoneOffset() * 60000
+    ).toISOString().slice(0, 10);
 };
 
 // "2026-12-23" -> "23/12/26"
@@ -88,6 +54,14 @@ const maskDate = (value) => {
         .join("/");
 };
 
+const num = (value) => Number(value || 0);
+
+const money = (value) =>
+    num(value).toLocaleString("en-IN", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
+
 const newMode = () => ({
     key: Date.now() + Math.random(),
     mode: "Bank Transfer",
@@ -95,18 +69,72 @@ const newMode = () => ({
     ref: "",
     date: todayISO(),
     bank: "",
-    ledgerId: ""
+    ledgerId: "",
 });
 
-const num = (value) => Number(value || 0);
+/* =====================================================
+   AUTH AND API
+===================================================== */
 
-const money = (value) =>
-    num(value).toLocaleString("en-IN", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
+const authHeaders = () => {
+    const token = localStorage.getItem("access");
+
+    let company = null;
+
+    try {
+        company = JSON.parse(
+            localStorage.getItem("openedCompany") || "null"
+        );
+    } catch {
+        company = null;
+    }
+
+    return {
+        ...(token && {
+            Authorization: `Bearer ${token}`,
+        }),
+        ...(company?.id && {
+            "X-Company-ID": String(company.id),
+        }),
+    };
+};
+
+const request = async (url, options = {}) => {
+    const res = await fetch(`${API}${url}`, {
+        ...options,
+        headers: {
+            "Content-Type": "application/json",
+            ...authHeaders(),
+            ...options.headers,
+        },
     });
 
-/* ---------- SVG ICONS ---------- */
+    const contentType = res.headers.get("content-type") || "";
+
+    const data = contentType.includes("application/json")
+        ? await res.json()
+        : {};
+
+    if (!res.ok) {
+        console.error("Receipt API Error:", url, data);
+
+        throw new Error(
+            data.message ||
+            data.error ||
+            `HTTP Error ${res.status}`
+        );
+    }
+
+    if (data.success === false) {
+        throw new Error(data.message || "Request failed");
+    }
+
+    return data;
+};
+
+/* =====================================================
+   ICONS
+===================================================== */
 
 const svgProps = {
     width: 17,
@@ -116,11 +144,13 @@ const svgProps = {
     stroke: "currentColor",
     strokeWidth: 2,
     strokeLinecap: "round",
-    strokeLinejoin: "round"
+    strokeLinejoin: "round",
 };
 
 const IconPlus = () => (
-    <svg {...svgProps}><path d="M12 5v14M5 12h14" /></svg>
+    <svg {...svgProps}>
+        <path d="M12 5v14M5 12h14" />
+    </svg>
 );
 
 const IconTrash = () => (
@@ -133,7 +163,10 @@ const IconTrash = () => (
 );
 
 const IconSearch = () => (
-    <svg {...svgProps}><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
+    <svg {...svgProps}>
+        <circle cx="11" cy="11" r="7" />
+        <path d="M21 21l-4.3-4.3" />
+    </svg>
 );
 
 const IconEye = () => (
@@ -157,11 +190,16 @@ const IconFilter = () => (
 );
 
 const IconChevronUp = () => (
-    <svg {...svgProps} width={14} height={14}><path d="M18 15l-6-6-6 6" /></svg>
+    <svg {...svgProps} width={14} height={14}>
+        <path d="M18 15l-6-6-6 6" />
+    </svg>
 );
 
 const IconRestore = () => (
-    <svg {...svgProps}><path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8" /><path d="M3 3v5h5" /></svg>
+    <svg {...svgProps}>
+        <path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8" />
+        <path d="M3 3v5h5" />
+    </svg>
 );
 
 const IconClipboard = () => (
@@ -180,9 +218,93 @@ const IconCoin = () => (
 );
 
 const IconArrowDown = () => (
-    <svg {...svgProps} width={14} height={14}><path d="M12 5v14" /><path d="M19 12l-7 7-7-7" /></svg>
+    <svg {...svgProps} width={14} height={14}>
+        <path d="M12 5v14" />
+        <path d="M19 12l-7 7-7-7" />
+    </svg>
 );
 
+/* =====================================================
+   INVOICE HELPERS
+
+   SALES INVOICE:
+   documentType = SALE
+
+   PURCHASE RETURN:
+   documentType = PURCHASE_RETURN
+
+   Separate keys prevent ID collision.
+===================================================== */
+
+const invoiceKey = (invoice) =>
+    `${invoice.documentType || "SALE"}-${invoice.id}`;
+
+const allocationDocumentType = (allocation, receipt) => {
+    if (allocation.documentType) {
+        return String(allocation.documentType).toUpperCase();
+    }
+
+    if (allocation.document_type) {
+        return String(allocation.document_type).toUpperCase();
+    }
+
+    if (
+        receipt?.against === "Debit Notes" ||
+        allocation.purchaseReturnId ||
+        allocation.purchase_return_id
+    ) {
+        return "PURCHASE_RETURN";
+    }
+
+    return "SALE";
+};
+
+const normalizeInvoice = (invoice, documentType) => {
+    const total = num(
+        invoice.total ??
+        invoice.returnAmount ??
+        invoice.return_amount ??
+        invoice.totalAmount ??
+        invoice.amount
+    );
+
+    return {
+        ...invoice,
+        id: invoice.id,
+        documentType,
+        invoiceNo:
+            invoice.invoiceNo ||
+            invoice.invoice_no ||
+            invoice.debitNoteNo ||
+            invoice.debit_note_no ||
+            invoice.returnNo ||
+            invoice.inwardNo ||
+            `#${invoice.id}`,
+        partyId:
+            invoice.partyId ??
+            invoice.party_id ??
+            invoice.ledgerId ??
+            invoice.ledger_id ??
+            "",
+        partyName:
+            invoice.partyName ||
+            invoice.party_name ||
+            invoice.supplierName ||
+            invoice.supplier_name ||
+            "",
+        date:
+            invoice.date ||
+            invoice.returnDate ||
+            invoice.return_date ||
+            "",
+        remark:
+            invoice.remark ||
+            invoice.narration ||
+            "",
+        total,
+        pending: total,
+    };
+};
 
 const IconBack = () => (
     <svg {...svgProps} width={20} height={20}>
@@ -255,20 +377,20 @@ function DateInput({ value, onChange, className, readOnly }) {
 }
 
 /* =====================================================
-   PAYMENT ENTRY  (add / edit / view)
-   ===================================================== */
+   RECEIPT ENTRY
+===================================================== */
 
 function ReceiptEntry({
     mode = "add",
     data = null,
     voucherNo = "RCT-26001",
-    invoices,           // [{...invoice, pending}]  pending already excludes other vouchers
-    ledgers,
-    bankLedgers,
+    invoices = [],
+    purchaseReturns = [],
+    ledgers = [],
+    bankLedgers = [],
     onSave,
-    onCancel
+    onCancel,
 }) {
-
     const readOnly = mode === "view";
 
     const title =
@@ -278,50 +400,114 @@ function ReceiptEntry({
                 ? "Edit Receipt"
                 : "Receipt Entry";
 
-    const [against, setAgainst] = useState(data?.against ?? "Sales Invoices");
-    const [partyId, setPartyId] = useState(data?.partyId ? String(data.partyId) : "");
-    const [bankLedger, setBankLedger] = useState(data?.bankLedgerId ? String(data.bankLedgerId) : "");
-    const [date, setDate] = useState(data?.date ?? todayISO());
-    const [remark, setRemark] = useState(data?.remark ?? "");
+    const [against, setAgainst] = useState(
+        data?.against ?? "Sales Invoices"
+    );
 
-    const [vNo, setVNo] = useState(data?.voucherNo ?? voucherNo);
+    const [partyId, setPartyId] = useState(
+        data?.partyId ? String(data.partyId) : ""
+    );
+
+    const [bankLedger, setBankLedger] = useState(
+        data?.bankLedgerId
+            ? String(data.bankLedgerId)
+            : ""
+    );
+
+    const [date, setDate] = useState(
+        data?.date ?? todayISO()
+    );
+
+    const [remark, setRemark] = useState(
+        data?.remark ?? ""
+    );
+
+    const [vNo, setVNo] = useState(
+        data?.voucherNo ?? voucherNo
+    );
+
     const [editingNo, setEditingNo] = useState(false);
 
-    // settle amounts : { invoiceId: "123" }
     const [settle, setSettle] = useState(() => {
         const start = {};
-        (data?.allocations ?? []).forEach((a) => {
-            start[a.invoiceId] = String(a.amount);
+
+        (data?.allocations || []).forEach((a) => {
+            const type = allocationDocumentType(a, data);
+
+            const id =
+                a.invoiceId ??
+                a.invoice_id ??
+                a.purchaseReturnId ??
+                a.purchase_return_id;
+
+            if (id != null) {
+                start[`${type}-${id}`] = String(a.amount);
+            }
         });
+
         return start;
     });
 
-    const [modes, setModes] = useState(
+    const [modes, setModes] = useState(() =>
         data?.modes?.length
-            ? data.modes.map((m) => ({ ...m, key: Math.random() }))
+            ? data.modes.map((m) => ({
+                ...m,
+                key: Math.random(),
+                amount: String(m.amount ?? ""),
+                ledgerId: String(
+                    m.ledgerId ?? m.ledger_id ?? ""
+                ),
+            }))
             : [newMode()]
     );
 
     const [error, setError] = useState("");
+    const [saving, setSaving] = useState(false);
 
+    /* ---------------------------------------------
+       SELECT INVOICES BASED ON RECEIPT AGAINST
+    --------------------------------------------- */
 
-    // invoices shown in knock-off table
+    const sourceInvoices = useMemo(() => {
+        if (against === "Sales Invoices") {
+            return invoices;
+        }
+
+        if (against === "Debit Notes") {
+            return purchaseReturns;
+        }
+
+        return [];
+    }, [against, invoices, purchaseReturns]);
+
+    /* ---------------------------------------------
+       PARTY FILTER
+    --------------------------------------------- */
+
     const showInvoices = useMemo(() => {
+        return sourceInvoices.filter((inv) => {
+            return (
+                num(inv.pending) > 0 &&
+                (
+                    !partyId ||
+                    String(inv.partyId) === String(partyId)
+                )
+            );
+        });
+    }, [sourceInvoices, partyId]);
 
-        if (against !== "Sales Invoices") return [];
+    /* ---------------------------------------------
+       TOTALS
+    --------------------------------------------- */
 
-        return invoices.filter(
-            (inv) => inv.pending > 0 && (!partyId || String(inv.partyId) === partyId)
-        );
-
-    }, [invoices, against, partyId]);
-
-
-    // Totals
-    const totalReceived = modes.reduce((sum, m) => sum + num(m.amount), 0);
+    const totalReceived = modes.reduce(
+        (sum, item) => sum + num(item.amount),
+        0
+    );
 
     const totalAllocated = showInvoices.reduce(
-        (sum, inv) => sum + num(settle[inv.id]),
+        (sum, inv) =>
+            sum + num(settle[invoiceKey(inv)]),
         0
     );
 
@@ -338,10 +524,11 @@ function ReceiptEntry({
         setError("");
     }, [totalReceived, totalAllocated]);
 
+    /* ---------------------------------------------
+       AUTO ALLOCATE
+    --------------------------------------------- */
 
-    // Auto-allocate received amount to oldest invoices first
     const autoAllocate = () => {
-
         if (readOnly) return;
 
         if (!partyId) {
@@ -353,31 +540,53 @@ function ReceiptEntry({
         const next = {};
 
         [...showInvoices]
-            .sort((a, b) => a.date.localeCompare(b.date))
+            .sort((a, b) =>
+                String(a.date).localeCompare(String(b.date))
+            )
             .forEach((inv) => {
-                const amount = Math.round(Math.min(left, inv.pending) * 100) / 100;
+                const amount = Math.round(
+                    Math.min(left, num(inv.pending)) * 100
+                ) / 100;
+
                 if (amount > 0) {
-                    next[inv.id] = String(amount);
+                    next[invoiceKey(inv)] = String(amount);
                     left -= amount;
                 }
             });
 
         setSettle(next);
-
+        setError("");
     };
+
+    /* ---------------------------------------------
+       MODE HANDLERS
+    --------------------------------------------- */
 
     const updateMode = (key, changes) => {
         setModes((current) =>
-            current.map((m) => (m.key === key ? { ...m, ...changes } : m))
+            current.map((m) =>
+                m.key === key
+                    ? { ...m, ...changes }
+                    : m
+            )
         );
     };
 
     const removeMode = (key) => {
         setModes((current) => {
-            const remaining = current.filter((m) => m.key !== key);
-            return remaining.length ? remaining : [newMode()];
+            const remaining = current.filter(
+                (m) => m.key !== key
+            );
+
+            return remaining.length
+                ? remaining
+                : [newMode()];
         });
     };
+
+    /* ---------------------------------------------
+       RESET
+    --------------------------------------------- */
 
     const resetForm = () => {
         setAgainst("Sales Invoices");
@@ -391,17 +600,21 @@ function ReceiptEntry({
     };
 
     const handleCancel = () => {
-        if (onCancel) onCancel();
-        else resetForm();
+        if (onCancel) {
+            onCancel();
+        } else {
+            resetForm();
+        }
     };
 
-
-    // Save (insert / update)
-    const [saving, setSaving] = useState(false);
+    /* ---------------------------------------------
+       SAVE
+    --------------------------------------------- */
 
     const handleSave = async () => {
-
         if (readOnly || saving) return;
+
+        setError("");
 
         if (!partyId) {
             setError("Please select Customer / Ledger.");
@@ -435,71 +648,134 @@ function ReceiptEntry({
             return;
         }
 
-        const over = showInvoices.find((inv) => num(settle[inv.id]) > inv.pending);
-
-        if (over) {
-            setError(`Settle amount of invoice ${over.invoiceNo} is more than pending.`);
+        if (totalAllocated > totalReceived) {
+            setError(
+                "Total allocated amount cannot be more than total received."
+            );
             return;
         }
 
-        const party = ledgers.find((l) => String(l.id) === partyId);
+        const over = showInvoices.find(
+            (inv) =>
+                num(settle[invoiceKey(inv)]) >
+                num(inv.pending)
+        );
+
+        if (over) {
+            setError(
+                `Settle amount of ${over.invoiceNo} is more than pending.`
+            );
+            return;
+        }
+
+        const party = ledgers.find(
+            (l) => String(l.id) === String(partyId)
+        );
+
+        const allocations = showInvoices
+            .filter(
+                (inv) =>
+                    num(settle[invoiceKey(inv)]) > 0
+            )
+            .map((inv) => ({
+                invoiceId:
+                    inv.documentType === "SALE"
+                        ? inv.id
+                        : null,
+
+                purchaseReturnId:
+                    inv.documentType === "PURCHASE_RETURN"
+                        ? inv.id
+                        : null,
+
+                documentType: inv.documentType,
+
+                invoiceNo: inv.invoiceNo,
+
+                amount: num(settle[invoiceKey(inv)]),
+            }));
 
         const payload = {
             voucherNo: vNo.trim(),
             against,
+
             partyId: Number(partyId),
             partyName: party?.name ?? "",
+
             bankLedgerId: Number(bankLedger),
+
             date,
             remark,
-            modes: modes.filter((m) => num(m.amount) > 0),
-            allocations: showInvoices
-                .filter((inv) => num(settle[inv.id]) > 0)
-                .map((inv) => ({
-                    invoiceId: inv.id,
-                    invoiceNo: inv.invoiceNo,
-                    amount: num(settle[inv.id])
+
+            modes: modes
+                .filter((m) => num(m.amount) > 0)
+                .map((m) => ({
+                    mode: m.mode,
+                    amount: num(m.amount),
+                    ref: m.ref,
+                    date: m.date,
+                    bank: m.bank,
+                    ledgerId: m.ledgerId
+                        ? Number(m.ledgerId)
+                        : null,
                 })),
+
+            allocations,
+
             totalReceived,
             totalAllocated,
-            unallocated
+            unallocated,
         };
 
-        setSaving(true);
-        const message = await onSave(payload);
-        if (message) {
-            setError(message);
+        try {
+            setSaving(true);
+
+            const message = await onSave(payload);
+
+            if (message) {
+                setError(message);
+            }
+        } catch (err) {
+            setError(err.message || "Unable to save receipt.");
+        } finally {
             setSaving(false);
         }
-
     };
 
+    /* ---------------------------------------------
+       KEYBOARD SHORTCUTS
+    --------------------------------------------- */
 
-    // Keyboard: F2 = Save, Alt+A = Auto-Allocate
     useEffect(() => {
-
         const onKeyDown = (event) => {
-
-            if (event.key === "F2" && !readOnly) {
+            if (
+                event.key === "F2" &&
+                !readOnly
+            ) {
                 event.preventDefault();
                 handleSave();
             }
 
-            if (event.altKey && event.key.toLowerCase() === "a") {
+            if (
+                event.altKey &&
+                event.key.toLowerCase() === "a"
+            ) {
                 event.preventDefault();
                 autoAllocate();
             }
-
         };
 
         window.addEventListener("keydown", onKeyDown);
-        return () => window.removeEventListener("keydown", onKeyDown);
 
+        return () =>
+            window.removeEventListener("keydown", onKeyDown);
     });
 
+    /* =====================================================
+       ENTRY UI
+    ===================================================== */
 
     return (
-
         <main className="rc-page">
 
             {/* HEADER */}
@@ -583,10 +859,17 @@ function ReceiptEntry({
 
                         <select
                             value={against}
-                            onChange={(e) => setAgainst(e.target.value)}
+                            onChange={(e) => {
+                                setAgainst(e.target.value);
+                                setSettle({});
+                                setError("");
+                            }}
                         >
                             {againstOptions.map((item) => (
-                                <option key={item} value={item}>
+                                <option
+                                    key={item}
+                                    value={item}
+                                >
                                     {item}
                                 </option>
                             ))}
@@ -596,7 +879,9 @@ function ReceiptEntry({
 
                     <div className="rc-field rc-grow">
 
-                        <label>Customer / Ledger (Cr Side)</label>
+                        <label>
+                            Customer / Ledger (Cr Side)
+                        </label>
 
                         <select
                             value={partyId}
@@ -605,13 +890,36 @@ function ReceiptEntry({
                                 setSettle({});
                             }}
                         >
-                            <option value="">Select Customer/Debtor...</option>
+                            <option value="">
+                                Select Customer / Ledger...
+                            </option>
 
-                            {ledgers.map((ledger) => (
-                                <option key={ledger.id} value={ledger.id}>
-                                    {ledger.name}
-                                </option>
-                            ))}
+                            {ledgers.map((ledger) => {
+                                const type = String(
+                                    ledger.balance_type ||
+                                    ledger.balanceType ||
+                                    ""
+                                ).trim().toUpperCase();
+
+                                const label =
+                                    type === "CR" ||
+                                    type === "CREDIT"
+                                        ? "Credit"
+                                        : type === "DR" ||
+                                            type === "DEBIT"
+                                            ? "Debit"
+                                            : "";
+
+                                return (
+                                    <option
+                                        key={ledger.id}
+                                        value={ledger.id}
+                                    >
+                                        {ledger.name}
+                                        {label ? ` (${label})` : ""}
+                                    </option>
+                                );
+                            })}
                         </select>
 
                     </div>
@@ -622,12 +930,21 @@ function ReceiptEntry({
 
                         <select
                             value={bankLedger}
-                            onChange={(e) => setBankLedger(e.target.value)}
+                            onChange={(e) =>
+                                setBankLedger(e.target.value)
+                            }
                         >
-                            <option value="">Select Bank/Cash...</option>
+                            <option value="">
+                                Select Bank / Cash...
+                            </option>
 
-                            {bankLedgers.map((l) => (
-                                <option key={l.id} value={l.id}>{l.name}</option>
+                            {bankLedgers.map((ledger) => (
+                                <option
+                                    key={ledger.id}
+                                    value={ledger.id}
+                                >
+                                    {ledger.name}
+                                </option>
                             ))}
                         </select>
 
@@ -651,126 +968,152 @@ function ReceiptEntry({
 
                         <textarea
                             rows="3"
-                            placeholder="E.g., Receipt received for printer repairs..."
+                            placeholder="Enter receipt remark..."
                             value={remark}
-                            onChange={(e) => setRemark(e.target.value)}
+                            onChange={(e) =>
+                                setRemark(e.target.value)
+                            }
                         />
 
                     </div>
 
                 </section>
 
-
                 <div className="rc-body">
 
-                    {/* 1. INVOICE KNOCK-OFF */}
+                    {/* INVOICE KNOCK-OFF */}
 
-                    {against === "Sales Invoices" && (
+                    {(against === "Sales Invoices" ||
+                        against === "Debit Notes") && (
 
-                        <section className="rc-card">
+                            <section className="rc-card">
 
-                            <div className="rc-card-head">
+                                <div className="rc-card-head">
 
-                                <h2>
-                                    <IconClipboard />
-                                    1. Invoice Knock-off (Allocation)
-                                </h2>
+                                    <h2>
+                                        <IconClipboard />
 
-                                {!readOnly && (
+                                        {against === "Sales Invoices"
+                                            ? "1. Sales Invoice Knock-off"
+                                            : "1. Purchase Return Knock-off"}
+                                    </h2>
 
-                                    <button
-                                        type="button"
-                                        className="rc-btn-outline"
-                                        onClick={autoAllocate}
-                                    >
-                                        <IconArrowDown />
-                                        Auto-Allocate
-                                    </button>
-
-                                )}
-
-                            </div>
-
-                            <table className="rc-table">
-
-                                <thead>
-
-                                    <tr>
-                                        <th>Inv Date</th>
-                                        <th>Inv No.</th>
-                                        <th>Customer Name</th>
-                                        <th>Remark</th>
-                                        <th className="rc-right">Total Amt</th>
-                                        <th className="rc-right">Pending</th>
-                                        <th className="rc-right rc-settle-th">Settle Amt</th>
-                                    </tr>
-
-                                </thead>
-
-                                <tbody>
-
-                                    {showInvoices.map((inv) => (
-
-                                        <tr key={inv.id}>
-
-                                            <td>{showDate(inv.date)}</td>
-                                            <td className="rc-bold">{inv.invoiceNo}</td>
-                                            <td className="rc-link-text">{inv.partyName}</td>
-                                            <td className="rc-muted">{inv.remark || "—"}</td>
-
-                                            <td className="rc-right rc-bold">
-                                                ₹ {inv.total.toFixed(2)}
-                                            </td>
-
-                                            <td className="rc-right rc-pending">
-                                                ₹ {inv.pending.toFixed(2)}
-                                            </td>
-
-                                            <td className="rc-right rc-settle-td">
-
-                                                <input
-                                                    type="number"
-                                                    min="0"
-                                                    max={inv.pending}
-                                                    step="0.01"
-                                                    placeholder="0.00"
-                                                    value={settle[inv.id] ?? ""}
-                                                    onChange={(e) =>
-                                                        setSettle((cur) => ({
-                                                            ...cur,
-                                                            [inv.id]: e.target.value
-                                                        }))
-                                                    }
-                                                />
-
-                                            </td>
-
-                                        </tr>
-
-                                    ))}
-
-                                    {showInvoices.length === 0 && (
-
-                                        <tr>
-                                            <td colSpan="7" className="rc-empty">
-                                                {partyId
-                                                    ? "No pending invoices found."
-                                                    : "Select a Customer / Ledger Account to view pending records."}
-                                            </td>
-                                        </tr>
-
+                                    {!readOnly && (
+                                        <button
+                                            type="button"
+                                            className="rc-btn-outline"
+                                            onClick={autoAllocate}
+                                        >
+                                            <IconArrowDown />
+                                            Auto-Allocate
+                                        </button>
                                     )}
 
-                                </tbody>
+                                </div>
 
-                            </table>
+                                <table className="rc-table">
 
-                        </section>
+                                    <thead>
+                                        <tr>
+                                            <th>Inv Date</th>
+                                            <th>
+                                                {against === "Debit Notes"
+                                                    ? "Debit Note No."
+                                                    : "Inv No."}
+                                            </th>
+                                            <th>Party Name</th>
+                                            <th>Remark</th>
+                                            <th className="rc-right">
+                                                Total Amt
+                                            </th>
+                                            <th className="rc-right">
+                                                Pending
+                                            </th>
+                                            <th className="rc-right rc-settle-th">
+                                                Settle Amt
+                                            </th>
+                                        </tr>
+                                    </thead>
 
-                    )}
+                                    <tbody>
 
+                                        {showInvoices.map((inv) => {
+                                            const key = invoiceKey(inv);
 
-                    {/* 2. PAYMENT MODES */}
+                                            return (
+                                                <tr key={key}>
+
+                                                    <td>
+                                                        {showDate(inv.date) || "—"}
+                                                    </td>
+
+                                                    <td className="rc-bold">
+                                                        {inv.invoiceNo}
+                                                    </td>
+
+                                                    <td className="rc-link-text">
+                                                        {inv.partyName}
+                                                    </td>
+
+                                                    <td className="rc-muted">
+                                                        {inv.remark || "—"}
+                                                    </td>
+
+                                                    <td className="rc-right rc-bold">
+                                                        ₹ {money(inv.total)}
+                                                    </td>
+
+                                                    <td className="rc-right rc-pending">
+                                                        ₹ {money(inv.pending)}
+                                                    </td>
+
+                                                    <td className="rc-right rc-settle-td">
+
+                                                        <input
+                                                            type="number"
+                                                            min="0"
+                                                            max={inv.pending}
+                                                            step="0.01"
+                                                            placeholder="0.00"
+                                                            value={settle[key] ?? ""}
+                                                            onChange={(e) =>
+                                                                setSettle((cur) => ({
+                                                                    ...cur,
+                                                                    [key]: e.target.value,
+                                                                }))
+                                                            }
+                                                        />
+
+                                                    </td>
+
+                                                </tr>
+                                            );
+                                        })}
+
+                                        {showInvoices.length === 0 && (
+                                            <tr>
+                                                <td
+                                                    colSpan="7"
+                                                    className="rc-empty"
+                                                >
+                                                    {!partyId
+                                                        ? "Select a Customer / Ledger Account to view pending records."
+                                                        : against === "Debit Notes"
+                                                            ? "No pending Purchase Return records found for this party."
+                                                            : "No pending Sales Invoices found for this party."}
+                                                </td>
+                                            </tr>
+                                        )}
+
+                                    </tbody>
+
+                                </table>
+
+                            </section>
+
+                        )}
+
+                    {/* RECEIPT MODES */}
 
                     <section className="rc-card">
 
@@ -786,59 +1129,50 @@ function ReceiptEntry({
                         <table className="rc-table">
 
                             <thead>
-
                                 <tr>
                                     <th className="rc-col-no">#</th>
                                     <th>Receipt Mode</th>
-                                    <th>Dr Ledger</th>
-                                    <th className="rc-right rc-amount-th">Amount</th>
+                                    <th className="rc-right rc-amount-th">
+                                        Amount
+                                    </th>
                                     <th>Inst / Ref No.</th>
                                     <th>Inst Date</th>
-                                    <th>Bank / Card Description</th>
+                                    <th>Bank / Card Ledger</th>
                                     <th className="rc-col-del">Del</th>
                                 </tr>
-
                             </thead>
 
                             <tbody>
 
                                 {modes.map((m, index) => (
-
                                     <tr key={m.key}>
 
-                                        <td className="rc-col-no rc-muted">{index + 1}</td>
+                                        <td className="rc-col-no rc-muted">
+                                            {index + 1}
+                                        </td>
 
                                         <td>
-
                                             <select
                                                 className="rc-cell rc-mode-select"
                                                 value={m.mode}
-                                                onChange={(e) => updateMode(m.key, { mode: e.target.value })}
+                                                onChange={(e) =>
+                                                    updateMode(m.key, {
+                                                        mode: e.target.value,
+                                                    })
+                                                }
                                             >
                                                 {receiptModes.map((name) => (
-                                                    <option key={name} value={name}>{name}</option>
+                                                    <option
+                                                        key={name}
+                                                        value={name}
+                                                    >
+                                                        {name}
+                                                    </option>
                                                 ))}
                                             </select>
-
-                                        </td>
-
-                                        <td>
-
-                                            <select
-                                                className="rc-cell"
-                                                value={m.ledgerId}
-                                                onChange={(e) => updateMode(m.key, { ledgerId: e.target.value })}
-                                            >
-                                                <option value="">Same as above</option>
-                                                {bankLedgers.map((l) => (
-                                                    <option key={l.id} value={l.id}>{l.name}</option>
-                                                ))}
-                                            </select>
-
                                         </td>
 
                                         <td className="rc-amount-td">
-
                                             <input
                                                 type="number"
                                                 min="0"
@@ -846,21 +1180,26 @@ function ReceiptEntry({
                                                 className="rc-cell rc-amount-input"
                                                 placeholder="0.00"
                                                 value={m.amount}
-                                                onChange={(e) => updateMode(m.key, { amount: e.target.value })}
+                                                onChange={(e) =>
+                                                    updateMode(m.key, {
+                                                        amount: e.target.value,
+                                                    })
+                                                }
                                             />
-
                                         </td>
 
                                         <td>
-
                                             <input
                                                 type="text"
                                                 className="rc-cell"
                                                 placeholder="REF NO."
                                                 value={m.ref}
-                                                onChange={(e) => updateMode(m.key, { ref: e.target.value })}
+                                                onChange={(e) =>
+                                                    updateMode(m.key, {
+                                                        ref: e.target.value,
+                                                    })
+                                                }
                                             />
-
                                         </td>
 
                                         <td>
@@ -871,40 +1210,59 @@ function ReceiptEntry({
                                                 readOnly={readOnly}
                                                 onChange={(value) => updateMode(m.key, { date: value })}
                                             />
-
                                         </td>
 
                                         <td>
-
-                                            <input
-                                                type="text"
+                                            <select
                                                 className="rc-cell"
-                                                placeholder="Bank Name"
-                                                value={m.bank}
-                                                onChange={(e) => updateMode(m.key, { bank: e.target.value })}
-                                            />
+                                                value={m.ledgerId}
+                                                onChange={(e) => {
+                                                    const ledger =
+                                                        bankLedgers.find(
+                                                            (l) =>
+                                                                String(l.id) ===
+                                                                e.target.value
+                                                        );
 
+                                                    updateMode(m.key, {
+                                                        ledgerId: e.target.value,
+                                                        bank: ledger?.name ?? "",
+                                                    });
+                                                }}
+                                            >
+                                                <option value="">
+                                                    Same as Bank / Cash above
+                                                </option>
+
+                                                {bankLedgers.map((l) => (
+                                                    <option
+                                                        key={l.id}
+                                                        value={l.id}
+                                                    >
+                                                        {l.name}
+                                                    </option>
+                                                ))}
+                                            </select>
                                         </td>
 
                                         <td className="rc-col-del">
 
                                             {!readOnly && (
-
                                                 <button
                                                     type="button"
                                                     className="rc-del-btn"
                                                     title="Remove row"
-                                                    onClick={() => removeMode(m.key)}
+                                                    onClick={() =>
+                                                        removeMode(m.key)
+                                                    }
                                                 >
                                                     <IconTrash />
                                                 </button>
-
                                             )}
 
                                         </td>
 
                                     </tr>
-
                                 ))}
 
                             </tbody>
@@ -912,19 +1270,20 @@ function ReceiptEntry({
                         </table>
 
                         {!readOnly && (
-
                             <div className="rc-add-row">
-
                                 <button
                                     type="button"
                                     className="rc-btn-outline"
-                                    onClick={() => setModes((cur) => [...cur, newMode()])}
+                                    onClick={() =>
+                                        setModes((cur) => [
+                                            ...cur,
+                                            newMode(),
+                                        ])
+                                    }
                                 >
                                     + Add Split Mode Row
                                 </button>
-
                             </div>
-
                         )}
 
                     </section>
@@ -933,14 +1292,15 @@ function ReceiptEntry({
 
             </fieldset>
 
-
             {/* FOOTER */}
 
             <footer className="rc-footer">
 
                 <div className="rc-footer-left">
 
-                    <span className="rc-posting">Ledger Posting Status:</span>
+                    <span className="rc-posting">
+                        Ledger Posting Status:
+                    </span>
 
                     <div
                         className="rc-unalloc"
@@ -951,19 +1311,22 @@ function ReceiptEntry({
 
                 </div>
 
-
                 <div className="rc-footer-right">
 
                     <div className="rc-totals">
 
                         <div>
                             <span>Total Allocated:</span>
-                            <b className="rc-blue">₹ {money(totalAllocated)}</b>
+                            <b className="rc-blue">
+                                ₹ {money(totalAllocated)}
+                            </b>
                         </div>
 
                         <div>
                             <span>Total Received:</span>
-                            <b className="rc-green-text">₹ {money(totalReceived)}</b>
+                            <b className="rc-green-text">
+                                ₹ {money(totalReceived)}
+                            </b>
                         </div>
 
                     </div>
@@ -971,11 +1334,14 @@ function ReceiptEntry({
                     {error ? (
                         <p className="rc-error">{error}</p>
                     ) : (
-                        totalReceived <= 0 && <p className="rc-hint">ENTER AMOUNT</p>
+                        totalReceived <= 0 && (
+                            <p className="rc-hint">
+                                ENTER AMOUNT
+                            </p>
+                        )
                     )}
 
                     {readOnly ? (
-
                         <button
                             type="button"
                             className="rc-btn rc-btn-primary"
@@ -983,9 +1349,7 @@ function ReceiptEntry({
                         >
                             Close
                         </button>
-
                     ) : (
-
                         <>
                             <button
                                 type="button"
@@ -998,13 +1362,18 @@ function ReceiptEntry({
                             <button
                                 type="button"
                                 className="rc-btn rc-btn-primary"
-                                disabled={totalReceived <= 0 || saving}
+                                disabled={
+                                    totalReceived <= 0 || saving
+                                }
                                 onClick={handleSave}
                             >
-                                {mode === "edit" ? "Update (F2)" : "Save (F2)"}
+                                {saving
+                                    ? "Saving..."
+                                    : mode === "edit"
+                                        ? "Update (F2)"
+                                        : "Save (F2)"}
                             </button>
                         </>
-
                     )}
 
                 </div>
@@ -1012,141 +1381,356 @@ function ReceiptEntry({
             </footer>
 
         </main>
-
     );
-
 }
 
-
 /* =====================================================
-   PAYMENT MASTER  (main page)
-   ===================================================== */
+   RECEIPT MASTER
+===================================================== */
 
 const sortableColumns = {
     date: (r) => r.date,
     voucherNo: (r) => r.voucherNo,
     partyName: (r) => r.partyName,
-    against: (r) => r.against
+    against: (r) => r.against,
 };
+
+/* =====================================================
+   MAIN RECEIPT COMPONENT
+===================================================== */
 
 export default function Receipt() {
 
     const [receipts, setReceipts] = useState([]);
     const [deletedReceipts, setDeletedReceipts] = useState([]);
-    const [masters, setMasters] = useState({ ledgers: [], bankLedgers: [], invoices: [] });
 
-    const loadData = async () => {
-        try {
-            const [m, active, deleted] = await Promise.all([
-                request("/masters/"),
-                request("/"),
-                request("/?deleted=1"),
-            ]);
+    const [masters, setMasters] = useState({
+        ledgers: [],
+        bankLedgers: [],
+        invoices: [],
+        purchaseReturns: [],
+    });
 
-            console.log("MASTER DATA:", m);
-            console.log("ACTIVE RECEIPTS:", active);
-            console.log("DELETED RECEIPTS:", deleted);
-
-            setMasters({
-                ledgers: m.ledgers || [],
-                bankLedgers: m.bankLedgers || [],
-                invoices: m.invoices || [],
-            });
-
-            setReceipts(active.receipts || []);
-            setDeletedReceipts(deleted.receipts || []);
-
-        } catch (error) {
-            console.error("Load Data Failed:", error);
-            alert(error.message);
-        }
-    };
-
-    useEffect(() => {
-        loadData().catch((err) => alert(err.message));
-    }, []);
-
-    // screen: { name: "list" | "entry", mode, record }
-    const [screen, setScreen] = useState({ name: "list", mode: "add", record: null });
+    const [screen, setScreen] = useState({
+        name: "list",
+        mode: "add",
+        record: null,
+    });
 
     const [showDeleted, setShowDeleted] = useState(false);
     const [search, setSearch] = useState("");
 
-    const [sort, setSort] = useState({ key: null, dir: "asc" });
+    const [sort, setSort] = useState({
+        key: null,
+        dir: "asc",
+    });
+
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
-    const [receiptSettings, setReceiptSettings] = useState({ receipt_prefix: "RCT-", receipt_start_sequence: 26001 });
+
+    const [receiptSettings, setReceiptSettings] = useState({
+        receipt_prefix: "RCT-",
+        receipt_start_sequence: 26001,
+    });
+
+    /* ---------------------------------------------
+       LOAD DATA
+    --------------------------------------------- */
+
+    const loadData = async () => {
+        const [m, active, deleted] = await Promise.all([
+            request("/masters/"),
+            request("/"),
+            request("/?deleted=1"),
+        ]);
+
+        console.log("RECEIPT MASTER DATA:", m);
+
+        const salesData =
+            m.invoices ||
+            m.salesInvoices ||
+            m.sales_invoices ||
+            [];
+
+        const returnData =
+            m.purchaseReturns ||
+            m.purchase_returns ||
+            m.debitNotes ||
+            m.debit_notes ||
+            [];
+
+        const normalizedSales = salesData.map((inv) =>
+            normalizeInvoice(inv, "SALE")
+        );
+
+        const normalizedReturns = returnData.map((inv) =>
+            normalizeInvoice(inv, "PURCHASE_RETURN")
+        );
+
+        setMasters({
+            ledgers: m.ledgers || [],
+            bankLedgers: m.bankLedgers || m.bank_ledgers || [],
+            invoices: normalizedSales,
+            purchaseReturns: normalizedReturns,
+        });
+
+        const normalizeReceipt = (receipt) => ({
+            ...receipt,
+
+            voucherNo:
+                receipt.voucherNo ||
+                receipt.voucher_no ||
+                "",
+
+            partyId:
+                receipt.partyId ??
+                receipt.party_id ??
+                receipt.party ??
+                "",
+
+            partyName:
+                receipt.partyName ||
+                receipt.party_name ||
+                "",
+
+            bankLedgerId:
+                receipt.bankLedgerId ??
+                receipt.bank_ledger_id ??
+                receipt.bank ??
+                "",
+
+            totalReceived: num(
+                receipt.totalReceived ??
+                receipt.total_received
+            ),
+
+            totalAllocated: num(
+                receipt.totalAllocated ??
+                receipt.total_allocated
+            ),
+
+            unallocated: num(
+                receipt.unallocated ??
+                (
+                    num(receipt.totalReceived ?? receipt.total_received) -
+                    num(receipt.totalAllocated ?? receipt.total_allocated)
+                )
+            ),
+
+            allocations: (receipt.allocations || []).map((a) => ({
+                ...a,
+
+                invoiceId:
+                    a.invoiceId ??
+                    a.invoice_id ??
+                    null,
+
+                purchaseReturnId:
+                    a.purchaseReturnId ??
+                    a.purchase_return_id ??
+                    null,
+
+                amount: num(a.amount),
+            })),
+
+            modes: receipt.modes || [],
+        });
+
+        setReceipts(
+            (active.receipts || []).map(normalizeReceipt)
+        );
+
+        setDeletedReceipts(
+            (deleted.receipts || []).map(normalizeReceipt)
+        );
+    };
 
     useEffect(() => {
-        fetch("http://127.0.0.1:8000/api/settings/receipt-voucher/", { headers: authHeaders() })
-            .then((res) => { if (!res.ok) throw new Error("Unable to load Receipt settings"); return res.json(); })
-            .then((data) => { if (data.success && data.settings) setReceiptSettings(data.settings); })
-            .catch((err) => console.error("Receipt settings:", err));
+        loadData().catch((err) => {
+            console.error(err);
+            alert(err.message);
+        });
     }, []);
 
-    // How much of each invoice is already paid by active vouchers
-    const paidByInvoice = (excludeId = null) => {
+    /* ---------------------------------------------
+       RECEIPT SETTINGS
+    --------------------------------------------- */
 
+    useEffect(() => {
+        fetch(
+            "http://127.0.0.1:8000/api/settings/receipt-voucher/",
+            {
+                headers: authHeaders(),
+            }
+        )
+            .then((res) => {
+                if (!res.ok) {
+                    throw new Error(
+                        "Unable to load Receipt settings"
+                    );
+                }
+
+                return res.json();
+            })
+            .then((data) => {
+                if (data.success && data.settings) {
+                    setReceiptSettings(data.settings);
+                }
+            })
+            .catch((err) =>
+                console.error("Receipt settings:", err)
+            );
+    }, []);
+
+    /* ---------------------------------------------
+       PAID AMOUNT BY DOCUMENT
+    --------------------------------------------- */
+
+    const paidByInvoice = (excludeId = null) => {
         const paid = {};
 
         receipts
-            .filter((p) => p.id !== excludeId)
-            .forEach((p) =>
-                p.allocations.forEach((a) => {
-                    paid[a.invoiceId] = (paid[a.invoiceId] || 0) + a.amount;
-                })
-            );
+            .filter((receipt) =>
+                String(receipt.id) !== String(excludeId)
+            )
+            .forEach((receipt) => {
+                (receipt.allocations || []).forEach((a) => {
+                    const type = allocationDocumentType(
+                        a,
+                        receipt
+                    );
+
+                    const id =
+                        a.invoiceId ??
+                        a.invoice_id ??
+                        a.purchaseReturnId ??
+                        a.purchase_return_id;
+
+                    if (id == null) return;
+
+                    const key = `${type}-${id}`;
+
+                    paid[key] =
+                        (paid[key] || 0) + num(a.amount);
+                });
+            });
 
         return paid;
-
     };
 
-    // Invoices with pending amount (editing a voucher gives its own amount back)
-    const invoicesWithPending = (excludeId = null) => {
+    /* ---------------------------------------------
+       SALES INVOICES WITH PENDING
+    --------------------------------------------- */
 
+    const invoicesWithPending = (excludeId = null) => {
         const paid = paidByInvoice(excludeId);
 
-        return masters.invoices.map((inv) => ({
-            ...inv,
-            pending: Math.max(0, inv.total - (paid[inv.id] || 0))
-        }));
+        return masters.invoices.map((inv) => {
+            const key = invoiceKey(inv);
 
+            return {
+                ...inv,
+                pending: Math.max(
+                    0,
+                    num(inv.total) - num(paid[key])
+                ),
+            };
+        });
     };
 
+    /* ---------------------------------------------
+       PURCHASE RETURNS WITH PENDING
+    --------------------------------------------- */
 
-    // Summary cards
+    const purchaseReturnsWithPending = (excludeId = null) => {
+        const paid = paidByInvoice(excludeId);
+
+        return masters.purchaseReturns.map((inv) => {
+            const key = invoiceKey(inv);
+
+            return {
+                ...inv,
+                pending: Math.max(
+                    0,
+                    num(inv.total) - num(paid[key])
+                ),
+            };
+        });
+    };
+
+    /* ---------------------------------------------
+       SUMMARY
+    --------------------------------------------- */
+
     const summary = useMemo(() => {
-
         const paid = {};
-        receipts.forEach((p) =>
-            p.allocations.forEach((a) => {
-                paid[a.invoiceId] = (paid[a.invoiceId] || 0) + a.amount;
-            })
-        );
+
+        receipts.forEach((receipt) => {
+            (receipt.allocations || []).forEach((a) => {
+                const type = allocationDocumentType(
+                    a,
+                    receipt
+                );
+
+                const id =
+                    a.invoiceId ??
+                    a.invoice_id ??
+                    a.purchaseReturnId ??
+                    a.purchase_return_id;
+
+                if (id == null) return;
+
+                const key = `${type}-${id}`;
+
+                paid[key] =
+                    (paid[key] || 0) + num(a.amount);
+            });
+        });
 
         let overdue = 0;
         let partial = 0;
 
         masters.invoices.forEach((inv) => {
-            const done = paid[inv.id] || 0;
-            const pending = Math.max(0, inv.total - done);
+            const done = num(paid[invoiceKey(inv)]);
+
+            const pending = Math.max(
+                0,
+                num(inv.total) - done
+            );
+
             overdue += pending;
-            if (done > 0 && pending > 0) partial += pending;
+
+            if (done > 0 && pending > 0) {
+                partial += pending;
+            }
         });
 
         return {
             overdue,
             partial,
-            advances: receipts.reduce((sum, p) => sum + p.unallocated, 0),
-            totalReceived: receipts.reduce((sum, p) => sum + p.totalReceived, 0)
-        };
 
+            advances: receipts.reduce(
+                (sum, p) =>
+                    sum + num(p.unallocated),
+                0
+            ),
+
+            totalReceived: receipts.reduce(
+                (sum, p) =>
+                    sum + num(p.totalReceived),
+                0
+            ),
+        };
     }, [receipts, masters]);
 
+    /* ---------------------------------------------
+       SEARCH, FILTER AND SORT
+    --------------------------------------------- */
 
     const visibleReceipts = useMemo(() => {
-
-        const source = showDeleted ? deletedReceipts : receipts;
+        const source = showDeleted
+            ? deletedReceipts
+            : receipts;
 
         let rows = source.filter((item) =>
             `${item.voucherNo} ${item.partyName}`
@@ -1165,73 +1749,143 @@ export default function Receipt() {
 
         if (sort.key) {
             const getValue = sortableColumns[sort.key];
+
             rows = [...rows].sort((a, b) => {
-                const result = String(getValue(a)).localeCompare(
-                    String(getValue(b)),
+                const result = String(
+                    getValue(a) ?? ""
+                ).localeCompare(
+                    String(getValue(b) ?? ""),
                     undefined,
                     { numeric: true }
                 );
-                return sort.dir === "asc" ? result : -result;
+
+                return sort.dir === "asc"
+                    ? result
+                    : -result;
             });
         }
 
         return rows;
-
-    }, [receipts, deletedReceipts, search, showDeleted, columnFilters, sort]);
-
+    }, [
+        receipts,
+        deletedReceipts,
+        search,
+        showDeleted,
+        columnFilters,
+        sort,
+    ]);
 
     const toggleSort = (key) => {
         setSort((cur) =>
             cur.key === key
-                ? { key, dir: cur.dir === "asc" ? "desc" : "asc" }
-                : { key, dir: "asc" }
+                ? {
+                    key,
+                    dir: cur.dir === "asc"
+                        ? "desc"
+                        : "asc",
+                }
+                : {
+                    key,
+                    dir: "asc",
+                }
         );
     };
 
+    /* ---------------------------------------------
+       NEXT VOUCHER NUMBER
+    --------------------------------------------- */
 
-    // Next voucher no (RCT-26001, RCT-27002 ...)
     const getNextNo = () => {
+        const highest = [
+            ...receipts,
+            ...deletedReceipts,
+        ].reduce((max, item) => {
+            const n =
+                parseInt(
+                    String(item.voucherNo).replace(/\D/g, ""),
+                    10
+                ) || 0;
 
-        const highest = [...receipts, ...deletedReceipts].reduce((max, item) => {
-            const n = parseInt(String(item.voucherNo).replace(/\D/g, ""), 10) || 0;
             return Math.max(max, n);
-        }, Number(receiptSettings.receipt_start_sequence || 26001) - 1);
+        }, Number(
+            receiptSettings.receipt_start_sequence || 26001
+        ) - 1);
 
-        return `${receiptSettings.receipt_prefix || "RCT-"}${highest + 1}`;
-
+        return `${
+            receiptSettings.receipt_prefix || "RCT-"
+        }${highest + 1}`;
     };
 
+    /* ---------------------------------------------
+       SCREEN HANDLERS
+    --------------------------------------------- */
 
-    // Screens
-    const goList = () => setScreen({ name: "list", mode: "add", record: null });
-    const openAdd = () => setScreen({ name: "entry", mode: "add", record: null });
-    const openEdit = (item) => setScreen({ name: "entry", mode: "edit", record: item });
-    const openView = (item) => setScreen({ name: "entry", mode: "view", record: item });
+    const goList = () => {
+        setScreen({
+            name: "list",
+            mode: "add",
+            record: null,
+        });
+    };
 
+    const openAdd = () => {
+        setScreen({
+            name: "entry",
+            mode: "add",
+            record: null,
+        });
+    };
 
-    // INSERT / UPDATE
+    const openEdit = (item) => {
+        setScreen({
+            name: "entry",
+            mode: "edit",
+            record: item,
+        });
+    };
+
+    const openView = (item) => {
+        setScreen({
+            name: "entry",
+            mode: "view",
+            record: item,
+        });
+    };
+
+    /* ---------------------------------------------
+       INSERT / UPDATE
+    --------------------------------------------- */
+
     const handleSave = async (payload) => {
-
         const editing = screen.mode === "edit";
 
         try {
-            await request(editing ? `/${screen.record.id}/` : "/", {
-                method: editing ? "PUT" : "POST",
-                body: JSON.stringify(payload)
-            });
+            await request(
+                editing
+                    ? `/${screen.record.id}/`
+                    : "/",
+                {
+                    method: editing ? "PUT" : "POST",
+                    body: JSON.stringify(payload),
+                }
+            );
+
+            await loadData();
+
+            goList();
+
+            return undefined;
         } catch (err) {
+            console.error("Save Receipt Error:", err);
+
             return err.message;
         }
-
-        await loadData().catch((err) => alert(err.message));
-        goList();
-
-        return undefined;
-
     };
 
+    /* ---------------------------------------------
+       DELETE / RESTORE
+    --------------------------------------------- */
 
-    // DELETE / RESTORE
     const runAction = async (url, method) => {
         try {
             await request(url, { method });
@@ -1242,15 +1896,34 @@ export default function Receipt() {
     };
 
     const deleteReceipt = (item) => {
-        if (!window.confirm(`Move voucher "${item.voucherNo}" to Deleted Receipts?`)) return;
+        if (
+            !window.confirm(
+                `Move voucher "${item.voucherNo}" to Deleted Receipts?`
+            )
+        ) {
+            return;
+        }
+
         runAction(`/${item.id}/`, "DELETE");
     };
 
-    const restoreReceipt = (item) => runAction(`/${item.id}/restore/`, "POST");
+    const restoreReceipt = (item) => {
+        runAction(`/${item.id}/restore/`, "POST");
+    };
 
     const permanentlyDelete = (item) => {
-        if (!window.confirm(`Permanently delete voucher "${item.voucherNo}"?`)) return;
-        runAction(`/${item.id}/?permanent=1`, "DELETE");
+        if (
+            !window.confirm(
+                `Permanently delete voucher "${item.voucherNo}"?`
+            )
+        ) {
+            return;
+        }
+
+        runAction(
+            `/${item.id}/?permanent=1`,
+            "DELETE"
+        );
     };
 
     const toggleDeleted = () => {
@@ -1259,13 +1932,17 @@ export default function Receipt() {
         setOpenFilter(null);
     };
 
+    const statusOf = (item) =>
+        num(item.unallocated) > 0
+            ? "ADVANCE"
+            : "ALLOCATED";
 
-    const statusOf = (item) => (item.unallocated > 0 ? "ADVANCE" : "ALLOCATED");
-
+    /* ---------------------------------------------
+       SORTABLE TABLE HEADER
+    --------------------------------------------- */
 
     const renderSortableTh = (label, key) => (
-
-        <th>
+        <th key={key}>
 
             <div className="rc-th-inner">
 
@@ -1275,16 +1952,29 @@ export default function Receipt() {
 
                     <button
                         type="button"
-                        className={`rc-th-btn ${columnFilters[key] ? "active" : ""}`}
+                        className={`rc-th-btn ${
+                            columnFilters[key] ? "active" : ""
+                        }`}
                         title="Filter"
-                        onClick={() => setOpenFilter((cur) => (cur === key ? null : key))}
+                        onClick={() =>
+                            setOpenFilter((cur) =>
+                                cur === key ? null : key
+                            )
+                        }
                     >
                         <IconFilter />
                     </button>
 
                     <button
                         type="button"
-                        className={`rc-th-btn ${sort.key === key ? "active" : ""} ${sort.key === key && sort.dir === "desc" ? "desc" : ""}`}
+                        className={`rc-th-btn ${
+                            sort.key === key ? "active" : ""
+                        } ${
+                            sort.key === key &&
+                            sort.dir === "desc"
+                                ? "desc"
+                                : ""
+                        }`}
                         title="Sort"
                         onClick={() => toggleSort(key)}
                     >
@@ -1296,7 +1986,6 @@ export default function Receipt() {
             </div>
 
             {openFilter === key && (
-
                 <div className="rc-filter-pop">
 
                     <input
@@ -1305,68 +1994,92 @@ export default function Receipt() {
                         placeholder={`Filter ${label}...`}
                         value={columnFilters[key] || ""}
                         onChange={(e) =>
-                            setColumnFilters((cur) => ({ ...cur, [key]: e.target.value }))
+                            setColumnFilters((cur) => ({
+                                ...cur,
+                                [key]: e.target.value,
+                            }))
                         }
-                        onKeyDown={(e) => e.key === "Enter" && setOpenFilter(null)}
+                        onKeyDown={(e) =>
+                            e.key === "Enter" &&
+                            setOpenFilter(null)
+                        }
                     />
 
                 </div>
-
             )}
 
         </th>
-
     );
 
+    /* =====================================================
+       ENTRY SCREEN
+    ===================================================== */
 
-    // ENTRY SCREEN
     if (screen.name === "entry") {
-
         return (
-
             <ReceiptEntry
                 key={`${screen.mode}-${screen.record?.id ?? "new"}`}
                 mode={screen.mode}
                 data={screen.record}
                 voucherNo={getNextNo()}
-                invoices={invoicesWithPending(screen.record?.id ?? null)}
+
+                invoices={invoicesWithPending(
+                    screen.record?.id ?? null
+                )}
+
+                purchaseReturns={purchaseReturnsWithPending(
+                    screen.record?.id ?? null
+                )}
+
                 ledgers={masters.ledgers}
                 bankLedgers={masters.bankLedgers}
+
                 onSave={handleSave}
                 onCancel={goList}
             />
-
         );
-
     }
 
+    /* =====================================================
+       MASTER LIST SCREEN
+    ===================================================== */
 
-    // LIST SCREEN
     return (
-
         <main className="rc-list-page">
+
+            {/* TOOLBAR */}
 
             <header className="rc-toolbar">
 
                 <div className="rc-toolbar-left">
 
-                    <h1>{showDeleted ? "Deleted Receipts" : "Receipt Master"}</h1>
+                    <h1>
+                        {showDeleted
+                            ? "Deleted Receipts"
+                            : "Receipt Master"}
+                    </h1>
 
                     {!showDeleted && (
-
-                        <button className="rc-btn rc-btn-primary" onClick={openAdd}>
+                        <button
+                            className="rc-btn rc-btn-primary"
+                            onClick={openAdd}
+                        >
                             <IconPlus />
                             New Voucher
                         </button>
-
                     )}
 
                     <button
                         className="rc-btn rc-btn-outline-danger"
                         onClick={toggleDeleted}
                     >
-                        {showDeleted ? <IconRestore /> : <IconTrash />}
-                        {showDeleted ? "Active Receipts" : "Deleted Receipts"}
+                        {showDeleted
+                            ? <IconRestore />
+                            : <IconTrash />}
+
+                        {showDeleted
+                            ? "Active Receipts"
+                            : "Deleted Receipts"}
                     </button>
 
                 </div>
@@ -1378,7 +2091,9 @@ export default function Receipt() {
                     <input
                         type="text"
                         value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                        onChange={(e) =>
+                            setSearch(e.target.value)
+                        }
                         placeholder="Search Voucher No, Customer..."
                     />
 
@@ -1386,111 +2101,166 @@ export default function Receipt() {
 
             </header>
 
-
             {/* SUMMARY CARDS */}
 
             <section className="rc-cards">
 
                 <div className="rc-summary red">
                     <span>OVERDUE RECEIVABLES</span>
-                    <strong>₹ {money(summary.overdue)}</strong>
+                    <strong>
+                        ₹ {money(summary.overdue)}
+                    </strong>
                 </div>
 
                 <div className="rc-summary blue">
                     <span>PARTIALLY RECEIVED</span>
-                    <strong>₹ {money(summary.partial)}</strong>
+                    <strong>
+                        ₹ {money(summary.partial)}
+                    </strong>
                 </div>
 
                 <div className="rc-summary purple">
                     <span>UNALLOCATED ADVANCES</span>
-                    <strong>₹ {money(summary.advances)}</strong>
+                    <strong>
+                        ₹ {money(summary.advances)}
+                    </strong>
                 </div>
 
                 <div className="rc-summary green">
                     <span>TOTAL RECEIVED</span>
-                    <strong>₹ {money(summary.totalReceived)}</strong>
+                    <strong>
+                        ₹ {money(summary.totalReceived)}
+                    </strong>
                 </div>
 
             </section>
 
-
-            {/* TABLE */}
+            {/* RECEIPT TABLE */}
 
             <div className="rc-table-wrap">
 
                 <table className="rc-list-table">
 
                     <thead>
-
                         <tr>
+
                             {renderSortableTh("Date", "date")}
-                            {renderSortableTh("Voucher No.", "voucherNo")}
-                            {renderSortableTh("Customer / Ledger", "partyName")}
-                            {renderSortableTh("Against", "against")}
+
+                            {renderSortableTh(
+                                "Voucher No.",
+                                "voucherNo"
+                            )}
+
+                            {renderSortableTh(
+                                "Customer / Ledger",
+                                "partyName"
+                            )}
+
+                            {renderSortableTh(
+                                "Against",
+                                "against"
+                            )}
+
                             <th>Amount</th>
                             <th>Allocated</th>
                             <th>Status</th>
-                            <th className="rc-action-col">View</th>
-
-                            {!showDeleted && <th className="rc-action-col">Edit</th>}
 
                             <th className="rc-action-col">
-                                {showDeleted ? "Restore" : "Delete"}
+                                View
                             </th>
-                        </tr>
 
+                            {!showDeleted && (
+                                <th className="rc-action-col">
+                                    Edit
+                                </th>
+                            )}
+
+                            <th className="rc-action-col">
+                                {showDeleted
+                                    ? "Restore"
+                                    : "Delete"}
+                            </th>
+
+                        </tr>
                     </thead>
 
                     <tbody>
 
                         {visibleReceipts.map((item) => (
-
                             <tr key={item.id}>
 
                                 <td className="rc-muted">{showDate(item.date)}</td>
                                 <td className="rc-bold">{item.voucherNo}</td>
 
                                 <td>
-                                    <button className="rc-link" onClick={() => openView(item)}>
+                                    <button
+                                        className="rc-link"
+                                        onClick={() =>
+                                            openView(item)
+                                        }
+                                    >
                                         {item.partyName}
                                     </button>
                                 </td>
 
-                                <td className="rc-muted">{item.against}</td>
-                                <td className="rc-bold">₹ {money(item.totalReceived)}</td>
-                                <td className="rc-muted">₹ {money(item.totalAllocated)}</td>
+                                <td className="rc-muted">
+                                    {item.against}
+                                </td>
+
+                                <td className="rc-bold">
+                                    ₹ {money(item.totalReceived)}
+                                </td>
+
+                                <td className="rc-muted">
+                                    ₹ {money(item.totalAllocated)}
+                                </td>
 
                                 <td>
-                                    <span className={`rc-status ${statusOf(item).toLowerCase()}`}>
+                                    <span
+                                        className={`rc-status ${
+                                            statusOf(item).toLowerCase()
+                                        }`}
+                                    >
                                         {statusOf(item)}
                                     </span>
                                 </td>
 
                                 <td className="rc-action-col">
-                                    <button className="rc-icon-btn" title="View" onClick={() => openView(item)}>
+                                    <button
+                                        className="rc-icon-btn"
+                                        title="View"
+                                        onClick={() =>
+                                            openView(item)
+                                        }
+                                    >
                                         <IconEye />
                                     </button>
                                 </td>
 
                                 {!showDeleted && (
-
                                     <td className="rc-action-col">
-                                        <button className="rc-icon-btn" title="Edit" onClick={() => openEdit(item)}>
+                                        <button
+                                            className="rc-icon-btn"
+                                            title="Edit"
+                                            onClick={() =>
+                                                openEdit(item)
+                                            }
+                                        >
                                             <IconPencil />
                                         </button>
                                     </td>
-
                                 )}
 
                                 <td className="rc-action-col">
 
                                     {showDeleted ? (
-
                                         <>
                                             <button
                                                 className="rc-icon-btn restore"
                                                 title="Restore"
-                                                onClick={() => restoreReceipt(item)}
+                                                onClick={() =>
+                                                    restoreReceipt(item)
+                                                }
                                             >
                                                 <IconRestore />
                                             </button>
@@ -1498,38 +2268,39 @@ export default function Receipt() {
                                             <button
                                                 className="rc-icon-btn danger"
                                                 title="Permanently Delete"
-                                                onClick={() => permanentlyDelete(item)}
+                                                onClick={() =>
+                                                    permanentlyDelete(item)
+                                                }
                                             >
                                                 <IconTrash />
                                             </button>
                                         </>
-
                                     ) : (
-
                                         <button
                                             className="rc-icon-btn danger"
                                             title="Delete"
-                                            onClick={() => deleteReceipt(item)}
+                                            onClick={() =>
+                                                deleteReceipt(item)
+                                            }
                                         >
                                             <IconTrash />
                                         </button>
-
                                     )}
 
                                 </td>
 
                             </tr>
-
                         ))}
 
                         {visibleReceipts.length === 0 && (
-
                             <tr>
-                                <td colSpan={showDeleted ? 9 : 10} className="rc-empty">
+                                <td
+                                    colSpan={showDeleted ? 9 : 10}
+                                    className="rc-empty"
+                                >
                                     No receipt vouchers found.
                                 </td>
                             </tr>
-
                         )}
 
                     </tbody>
@@ -1538,27 +2309,40 @@ export default function Receipt() {
 
             </div>
 
+            {/* FOOTER */}
 
             <footer className="rc-list-footer">
 
-                <span>Showing {visibleReceipts.length} records</span>
+                <span>
+                    Showing {visibleReceipts.length} records
+                </span>
 
                 <div>
+
                     <span>
                         Total Received:{" "}
-                        <b className="rc-green-text">₹ {money(summary.totalReceived)}</b>
+                        <b className="rc-green-text">
+                            ₹ {money(summary.totalReceived)}
+                        </b>
                     </span>
 
                     <span>
                         Total Allocated:{" "}
-                        <b>₹ {money(receipts.reduce((sum, r) => sum + r.totalAllocated, 0))}</b>
+                        <b>
+                            ₹ {money(
+                                receipts.reduce(
+                                    (sum, r) =>
+                                        sum + num(r.totalAllocated),
+                                    0
+                                )
+                            )}
+                        </b>
                     </span>
+
                 </div>
 
             </footer>
 
         </main>
-
     );
-
 }

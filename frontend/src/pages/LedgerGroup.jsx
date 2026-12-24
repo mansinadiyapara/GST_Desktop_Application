@@ -9,15 +9,13 @@ const API = "http://127.0.0.1:8000/api/ledger-groups/";
 // =====================================================
 
 const DEFAULT_GROUPS = [
-    { id: "static-1", name: "Capital Account", parent: "Primary", status: "Active", deleted: false, isStatic: true },
-    { id: "static-2", name: "Cash", parent: "Primary", status: "Active", deleted: false, isStatic: true },
-    { id: "static-3", name: "Current Assets", parent: "Primary", status: "Active", deleted: false, isStatic: true },
-    { id: "static-4", name: "Current Liabilities", parent: "Primary", status: "Active", deleted: false, isStatic: true },
-    { id: "static-5", name: "Direct Expenses", parent: "Primary", status: "Active", deleted: false, isStatic: true },
-    { id: "static-6", name: "Fixed Assets", parent: "Primary", status: "Active", deleted: false, isStatic: true },
-    { id: "static-7", name: "Indirect Expenses", parent: "Primary", status: "Active", deleted: false, isStatic: true },
-    { id: "static-8", name: "Purchase", parent: "Primary", status: "Active", deleted: false, isStatic: true },
-    { id: "static-9", name: "Sales", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-1", name: "Sundry Creditors", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-2", name: "Sundry Debtors", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-3", name: "Sales", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-4", name: "Purchase", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-5", name: "Expense", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-6", name: "Cash", parent: "Primary", status: "Active", deleted: false, isStatic: true },
+    { id: "static-7", name: "Bank", parent: "Primary", status: "Active", deleted: false, isStatic: true },
 ];
 
 // =====================================================

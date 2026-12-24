@@ -1,55 +1,70 @@
-from django.shortcuts import render
 
-# Create your views here.
 import json
 from decimal import Decimal
 from datetime import date, datetime
+
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 from django.views.decorators.csrf import csrf_exempt
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from .models import Payment
-from .services import save_payment, delete_payment, restore_payment
-from .ledger_types import parties, banks, all_ledgers, ledger_name
-from .purchases import valid_purchase_invoices, purchase_total, invoice_number, invoice_date, invoice_outstanding
 
+from ledger.models import Ledger
+
+from .models import Payment, PaymentAllocation, LedgerEntry
+
+from .services import (
+    save_payment,
+    delete_payment,
+    restore_payment,
+    valid_sales_returns,
+    sales_return_total,
+    sales_return_outstanding,
+    _sales_return_party_id,
+)
+
+from .ledger_types import all_ledgers, ledger_name
+
+from .purchases import (
+    valid_purchase_invoices,
+    purchase_total,
+    invoice_number,
+    invoice_date,
+    invoice_outstanding,
+    invoice_party_id,
+)
+
+
+# =====================================================
+# READ JSON
+# =====================================================
 
 def read_json(request):
     try:
         return json.loads(request.body.decode("utf-8") or "{}")
     except json.JSONDecodeError:
-        raise ValidationError("Request body must contain valid JSON.")
+        raise ValidationError(
+            "Request body must contain valid JSON."
+        )
 
+
+# =====================================================
+# ERROR RESPONSE
+# =====================================================
 
 def error(message, status=400):
-    return JsonResponse({"success": False, "message": str(message)}, status=status)
+    return JsonResponse(
+        {
+            "success": False,
+            "message": str(message),
+        },
+        status=status,
+    )
 
 
-def serialize_payment(payment):
-    return {
-        "id": payment.pk,
-        "voucherNo": payment.voucher_no,
-        "against": payment.against,
-        "partyId": payment.party_id,
-        "partyName": ledger_name(payment.party),
-        "bankLedgerId": payment.bank_id,
-        "bankLedger": ledger_name(payment.bank),
-        "date": format_date(payment.date),
-        "remark": payment.remark,
-        "totalPaid": str(payment.total_paid),
-        "totalAllocated": str(payment.total_allocated),
-        "modes": [{
-            "id": m.pk, "mode": m.mode, "ledgerId": m.ledger_id,
-            "ledgerName": ledger_name(m.ledger), "amount": str(m.amount),
-            "ref": m.ref, "date": format_date(m.date) if m.date else "",
-            "bank": m.bank_name,
-        } for m in payment.modes.select_related("ledger").all()],
-        "allocations": [{
-            "id": a.pk, "invoiceId": a.invoice_id,
-            "invoiceNo": invoice_number(a.invoice), "amount": str(a.amount)
-        } for a in payment.allocations.select_related("invoice").all()],
-    }
+# =====================================================
+# DATE FORMAT
+# =====================================================
 
 def format_date(value):
     if not value:
@@ -61,169 +76,546 @@ def format_date(value):
     return str(value)
 
 
+# =====================================================
+# LEDGER BALANCE TYPE
+# =====================================================
+
+def get_balance_type(ledger):
+    value = str(
+        getattr(ledger, "balance_type", "") or ""
+    ).strip().upper()
+
+    if value in ("CR", "CREDIT"):
+        return "CR"
+
+    if value in ("DR", "DEBIT"):
+        return "DR"
+
+    return ""
+
+
+# =====================================================
+# SERIALIZE PAYMENT
+# =====================================================
+
+def serialize_payment(payment):
+
+    allocations = []
+
+    for allocation in payment.allocations.select_related(
+        "invoice",
+        "sales_return",
+    ).all():
+
+        if allocation.invoice_id:
+
+            allocations.append({
+                "id": allocation.pk,
+                "documentType": "Purchase Invoices",
+                "invoiceId": allocation.invoice_id,
+                "salesReturnId": None,
+                "invoiceNo": invoice_number(
+                    allocation.invoice
+                ),
+                "amount": str(allocation.amount),
+            })
+
+        elif allocation.sales_return_id:
+
+            sales_return = allocation.sales_return
+
+            allocations.append({
+                "id": allocation.pk,
+                "documentType": "Credit Notes",
+                "invoiceId": None,
+                "salesReturnId": sales_return.pk,
+                "invoiceNo": sales_return.credit_note_no,
+                "amount": str(allocation.amount),
+            })
+
+    return {
+        "id": payment.pk,
+
+        "voucherNo": payment.voucher_no,
+        "against": payment.against,
+
+        "partyId": payment.party_id,
+        "partyName": ledger_name(payment.party),
+
+        "bankLedgerId": payment.bank_id,
+        "bankLedger": ledger_name(payment.bank),
+
+        "date": format_date(payment.date),
+        "remark": payment.remark,
+
+        "totalPaid": str(payment.total_paid),
+        "totalAllocated": str(payment.total_allocated),
+
+        "modes": [
+            {
+                "id": mode.pk,
+                "mode": mode.mode,
+                "ledgerId": mode.ledger_id,
+                "ledgerName": ledger_name(mode.ledger),
+                "amount": str(mode.amount),
+                "ref": mode.ref,
+                "date": (
+                    format_date(mode.date)
+                    if mode.date else ""
+                ),
+                "bank": mode.bank_name,
+            }
+            for mode in payment.modes.select_related(
+                "ledger"
+            ).all()
+        ],
+
+        "allocations": allocations,
+    }
+
+
+# =====================================================
+# PAYMENT MASTERS
+# =====================================================
 
 @csrf_exempt
 @require_http_methods(["GET"])
 def masters(request):
 
-    # 1. Payment Against options
     payment_against = [
         {
             "value": value,
-            "label": label
+            "label": label,
         }
         for value, label in Payment.AGAINST_CHOICES
     ]
 
-    # 2. All Party / Ledger (Cr Side)
+    # -------------------------------------------------
+    # GET ALL ACTIVE LEDGERS
+    # -------------------------------------------------
+
+    active_ledger_list = list(all_ledgers())
+
+    # -------------------------------------------------
+    # GET PURCHASE INVOICES
+    # -------------------------------------------------
+
+    purchase_invoice_list = list(
+        valid_purchase_invoices()
+    )
+
+    # -------------------------------------------------
+    # GET PURCHASE INVOICE PARTY LEDGER IDS
+    # -------------------------------------------------
+
+    purchase_party_ids = {
+        invoice_party_id(invoice)
+        for invoice in purchase_invoice_list
+        if invoice_party_id(invoice) is not None
+    }
+
+    # -------------------------------------------------
+    # PARTY / LEDGER (CR SIDE)
+    #
+    # Include:
+    # 1. All CR ledgers
+    # 2. Ledgers used in Purchase Invoices
+    #
+    # This also includes Machine if its balance type
+    # is DR but it is selected in a Purchase Invoice.
+    # -------------------------------------------------
+
     party_rows = [
         {
-            "id": ledger.id,
-            "name": ledger.name,
-            "group": ledger.group.name,
-            "balance_type": ledger.balance_type,
+            "id": ledger.pk,
+            "name": ledger_name(ledger),
+            "group": (
+                ledger.group.name
+                if ledger.group else ""
+            ),
+            "balance_type": get_balance_type(ledger),
         }
-        for ledger in parties()
+        for ledger in active_ledger_list
+        if (
+            get_balance_type(ledger) == "CR"
+            or ledger.pk in purchase_party_ids
+        )
     ]
 
-    # 3. Bank / Cash Ledger (Dr Side)
+    # -------------------------------------------------
+    # BANK / CASH (DR SIDE)
+    #
+    # All DR ledgers
+    # -------------------------------------------------
+
     bank_rows = [
         {
             "id": ledger.pk,
-            "name": ledger_name(ledger)
+            "name": ledger_name(ledger),
+            "group": (
+                ledger.group.name
+                if ledger.group else ""
+            ),
+            "balance_type": get_balance_type(ledger),
         }
-        for ledger in banks()
+        for ledger in active_ledger_list
+        if get_balance_type(ledger) == "DR"
     ]
 
-    # 4. All Ledgers
+    # -------------------------------------------------
+    # ALL ACTIVE LEDGERS
+    # -------------------------------------------------
+
     ledger_rows = [
         {
             "id": ledger.pk,
-            "name": ledger_name(ledger)
+            "name": ledger_name(ledger),
+            "group": (
+                ledger.group.name
+                if ledger.group else ""
+            ),
+            "balance_type": get_balance_type(ledger),
         }
-        for ledger in all_ledgers()
+        for ledger in active_ledger_list
     ]
 
-    # 5. Purchase Invoices
+    # =================================================
+    # PURCHASE INVOICES
+    # =================================================
+
     invoices = []
 
-    for inv in valid_purchase_invoices():
+    for invoice in purchase_invoice_list:
 
-        party_id = getattr(inv,"party_ledger_id",getattr(inv, "party_id", None))
+        party_id = invoice_party_id(invoice)
+
+        inv_date = invoice_date(invoice)
 
         invoices.append({
-            "id": inv.pk,
-            "invoiceNo": invoice_number(inv),
+            "id": invoice.pk,
+            "invoiceNo": invoice_number(invoice),
+
             "date": (
-                invoice_date(inv).isoformat()
-                if invoice_date(inv) else ""
+                inv_date.isoformat()
+                if inv_date else ""
             ),
+
             "partyId": party_id,
-            "total": str(purchase_total(inv)),
-            "outstanding": str(invoice_outstanding(inv)),
+
+            "total": str(
+                purchase_total(invoice)
+            ),
+
+            "outstanding": str(
+                invoice_outstanding(invoice)
+            ),
         })
 
-    return JsonResponse({"success": True, "ledgers": party_rows, "bankLedgers": bank_rows, "allLedgers": ledger_rows, "invoices": invoices })
+    # =================================================
+    # SALES RETURNS / CREDIT NOTES
+    # =================================================
+
+    sales_returns = []
+
+    for sales_return in valid_sales_returns():
+
+        return_party_id = _sales_return_party_id(
+            sales_return
+        )
+
+        sales_returns.append({
+            "id": sales_return.pk,
+
+            "invoiceId": sales_return.pk,
+
+            "invoiceNo": sales_return.credit_note_no,
+
+            "creditNoteNo": sales_return.credit_note_no,
+
+            "date": format_date(
+                sales_return.return_date
+            ),
+
+            "returnDate": format_date(
+                sales_return.return_date
+            ),
+
+            "partyId": return_party_id,
+
+            "partyName": (
+                sales_return.customer_name or ""
+            ),
+
+            "total": str(
+                sales_return_total(sales_return)
+            ),
+
+            "pending": str(
+                sales_return_outstanding(sales_return)
+            ),
+
+            "outstanding": str(
+                sales_return_outstanding(sales_return)
+            ),
+        })
+
+    # =================================================
+    # API RESPONSE
+    # =================================================
+
+    return JsonResponse({
+        "success": True,
+
+        "paymentAgainst": payment_against,
+
+        # All CR + Purchase Invoice party ledgers
+        "ledgers": party_rows,
+
+        # All DR ledgers
+        "bankLedgers": bank_rows,
+
+        # All active ledgers
+        "allLedgers": ledger_rows,
+
+        "invoices": invoices,
+
+        "purchaseReturns": [],
+
+        "salesReturns": sales_returns,
+    })
+
+
+# =====================================================
+# PAYMENT LIST / CREATE
+# =====================================================
 
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
 def payment_list(request):
-    if request.method == "GET":
-        qs = Payment.objects.filter(is_deleted=False).select_related("party", "bank")
-        return JsonResponse({"success": True, "payments": [serialize_payment(p) for p in qs]})
-    try:
-        payment = save_payment(read_json(request))
-        return JsonResponse({"success": True, "payment": serialize_payment(payment)}, status=201)
-    except (ValidationError, IntegrityError, ValueError, TypeError) as exc:
-        return error(getattr(exc, "message", str(exc)))
 
+    if request.method == "GET":
+
+        payments = (
+            Payment.objects
+            .filter(is_deleted=False)
+            .select_related("party", "bank")
+        )
+
+        return JsonResponse({
+            "success": True,
+
+            "payments": [
+                serialize_payment(payment)
+                for payment in payments
+            ],
+        })
+
+    try:
+
+        payment = save_payment(
+            read_json(request)
+        )
+
+        return JsonResponse({
+            "success": True,
+            "payment": serialize_payment(payment),
+        }, status=201)
+
+    except (
+        ValidationError,
+        IntegrityError,
+        ValueError,
+        TypeError,
+    ) as exc:
+
+        return error(
+            getattr(exc, "message", str(exc))
+        )
+
+
+# =====================================================
+# PAYMENT DETAIL / UPDATE / DELETE
+# =====================================================
 
 @csrf_exempt
 @require_http_methods(["GET", "PUT", "DELETE"])
 def payment_detail(request, pk):
-    try:
-        payment = Payment.objects.get(pk=pk)
-    except Payment.DoesNotExist:
-        return error("Payment not found.", 404)
-    if request.method == "GET":
-        return JsonResponse({"success": True, "payment": serialize_payment(payment)})
-    if request.method == "DELETE":
-        delete_payment(payment)
-        return JsonResponse({"success": True, "message": "Payment deleted."})
-    try:
-        updated = save_payment(read_json(request), payment)
-        return JsonResponse({"success": True, "payment": serialize_payment(updated)})
-    except (ValidationError, IntegrityError, ValueError, TypeError) as exc:
-        return error(getattr(exc, "message", str(exc)))
 
+    try:
+
+        payment = Payment.objects.get(pk=pk)
+
+    except Payment.DoesNotExist:
+
+        return error(
+            "Payment not found.",
+            404,
+        )
+
+    if request.method == "GET":
+
+        return JsonResponse({
+            "success": True,
+            "payment": serialize_payment(payment),
+        })
+
+    if request.method == "DELETE":
+
+        delete_payment(payment)
+
+        return JsonResponse({
+            "success": True,
+            "message": "Payment deleted.",
+        })
+
+    try:
+
+        updated = save_payment(
+            read_json(request),
+            payment,
+        )
+
+        return JsonResponse({
+            "success": True,
+            "payment": serialize_payment(updated),
+        })
+
+    except (
+        ValidationError,
+        IntegrityError,
+        ValueError,
+        TypeError,
+    ) as exc:
+
+        return error(
+            getattr(exc, "message", str(exc))
+        )
+
+
+# =====================================================
+# RESTORE PAYMENT
+# =====================================================
 
 @csrf_exempt
 @require_http_methods(["POST"])
 def payment_restore(request, pk):
-    try:
-        payment = Payment.objects.get(pk=pk)
-        restore_payment(payment)
-        return JsonResponse({"success": True, "payment": serialize_payment(payment)})
-    except Payment.DoesNotExist:
-        return error("Payment not found.", 404)
-    except (ValidationError, IntegrityError) as exc:
-        return error(getattr(exc, "message", str(exc)))
 
+    try:
+
+        payment = Payment.objects.get(pk=pk)
+
+        restore_payment(payment)
+
+        return JsonResponse({
+            "success": True,
+            "payment": serialize_payment(payment),
+        })
+
+    except Payment.DoesNotExist:
+
+        return error(
+            "Payment not found.",
+            404,
+        )
+
+    except (
+        ValidationError,
+        IntegrityError,
+    ) as exc:
+
+        return error(
+            getattr(exc, "message", str(exc))
+        )
+
+
+# =====================================================
+# LEDGER STATEMENT
+# =====================================================
 
 @csrf_exempt
 @require_http_methods(["GET"])
 def ledger_statement(request, pk):
-    from .models import LedgerEntry
-    from ledger.models import Ledger
 
     try:
+
         ledger = Ledger.objects.get(
             pk=pk,
             is_deleted=False,
-            status__iexact="Active"
+            status__iexact="Active",
         )
+
     except Ledger.DoesNotExist:
-        return error("Ledger not found.", 404)
 
-    entries = LedgerEntry.objects.filter(
-        ledger=ledger,
-        payment__is_deleted=False
-    ).select_related("payment")
+        return error(
+            "Ledger not found.",
+            404,
+        )
 
-    rows = [{
-        "id": e.pk,
-        "date": e.date.isoformat(),
-        "narration": e.narration,
-        "debit": str(e.debit),
-        "credit": str(e.credit),
-        "voucherNo": e.payment.voucher_no,
-    } for e in entries]
+    entries = list(
+        LedgerEntry.objects
+        .filter(
+            ledger=ledger,
+            payment__is_deleted=False,
+        )
+        .select_related("payment")
+        .order_by("date", "id")
+    )
+
+    rows = [
+        {
+            "id": entry.pk,
+            "date": entry.date.isoformat(),
+            "narration": entry.narration,
+            "debit": str(entry.debit),
+            "credit": str(entry.credit),
+            "voucherNo": entry.payment.voucher_no,
+        }
+        for entry in entries
+    ]
 
     debit = sum(
-        (Decimal(x["debit"]) for x in rows),
-        Decimal("0")
+        (
+            entry.debit
+            for entry in entries
+        ),
+        Decimal("0.00"),
     )
 
     credit = sum(
-        (Decimal(x["credit"]) for x in rows),
-        Decimal("0")
+        (
+            entry.credit
+            for entry in entries
+        ),
+        Decimal("0.00"),
     )
 
-    opening = Decimal("0")
+    opening = Decimal("0.00")
 
     if hasattr(ledger, "opening_balance"):
-        opening = Decimal(str(ledger.opening_balance or 0))
 
-        if str(getattr(ledger, "balance_type", "")).lower() == "credit":
+        opening = Decimal(
+            str(ledger.opening_balance or 0)
+        )
+
+        if get_balance_type(ledger) == "CR":
             opening = -opening
+
+    closing = opening + debit - credit
 
     return JsonResponse({
         "success": True,
+
         "ledgerId": ledger.pk,
+
         "ledgerName": ledger_name(ledger),
+
         "openingBalance": str(opening),
+
         "entries": rows,
+
         "totalDebit": str(debit),
+
         "totalCredit": str(credit),
-        "closingBalance": str(opening + debit - credit),
+
+        "closingBalance": str(closing),
     })

@@ -48,6 +48,7 @@
     cursor: pointer;
 }
 .st-save:hover { background: #084c92; }
+.st-save:disabled { opacity: 0.6; cursor: not-allowed; }
 
 /* ---------- Section ---------- */
 
@@ -94,6 +95,7 @@
 }
 
 .st-input {
+    box-sizing: border-box;
     width: 160px;
     height: 36px;
     padding: 0 12px;
@@ -109,7 +111,67 @@
 }
 .st-input:focus { border-color: #0b5fb5; box-shadow: 0 0 0 2px rgba(11, 95, 181, 0.15); }
 
+/* ---------- Number Series ---------- */
+
+.st-series {
+    flex-wrap: wrap;
+    gap: 12px;
+    cursor: default;
+}
+.st-series:hover { background: #fafbfc; }
+
+.st-series-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.st-series-controls select.st-input {
+    width: 160px;
+    padding: 0 8px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.st-series-controls input.st-input { width: 110px; }
+
+.st-series-btn {
+    height: 36px;
+    padding: 0 14px;
+    border: 1px solid #d5d9df;
+    border-radius: 6px;
+    background: #fff;
+    color: #0b5fb5;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.st-series-btn:hover { border-color: #0b5fb5; background: #eff6ff; }
+
+.st-series-remove { color: #d92d20; }
+.st-series-remove:hover { border-color: #d92d20; background: #fff1f0; }
+
+.st-series-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* ---------- Mobile ---------- */
+
 @media (max-width: 640px) {
     .st-container { padding: 16px; }
     .st-input { width: 110px; }
+
+    .st-series-controls {
+        width: 100%;
+        justify-content: flex-start;
+        margin-left: 0;
+    }
+
+    .st-series-controls select.st-input { width: 100%; }
+    .st-series-controls input.st-input { flex: 1; min-width: 0; }
 }

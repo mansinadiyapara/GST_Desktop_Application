@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import api from "../api/axios";
 import "../css/Setting.css";
@@ -79,18 +78,14 @@ const SECTIONS = [
                 def: false
             },
             {
-                key: "inwardPrefix",
-                type: "text",
-                label: "Inward Prefix",
-                desc: "Prefix for purchase inward numbers",
-                def: "P-"
-            },
-            {
-                key: "inwardStart",
-                type: "number",
-                label: "Inward Start Sequence",
-                desc: "Starting sequence number",
-                def: 1001
+                key: "series",
+                type: "series",
+                label: "Inward Number Series",
+                desc: "Add multiple prefixes and select the one to use",
+                prefixKey: "inwardPrefix",
+                startKey: "inwardStart",
+                prefixDef: "P-",
+                startDef: 1001
             }
         ]
     },
@@ -134,11 +129,13 @@ const SECTIONS = [
                 def: false
             },
             {
-                key: "debitNotePrefix",
-                type: "text",
-                label: "Debit Note Prefix",
-                desc: "Prefix used for Purchase Return Debit Note",
-                def: "DN-"
+                key: "series",
+                type: "series",
+                label: "Debit Note Series",
+                desc: "Add multiple prefixes and select the one to use",
+                prefixKey: "debitNotePrefix",
+                prefixDef: "DN-",
+                startDef: 1
             }
         ]
     },
@@ -190,18 +187,14 @@ const SECTIONS = [
                 def: false
             },
             {
-                key: "invoicePrefix",
-                type: "text",
-                label: "Invoice Prefix",
-                desc: "Prefix for sales invoice numbers",
-                def: "SAL-"
-            },
-            {
-                key: "invoiceStart",
-                type: "number",
-                label: "Invoice Start Sequence",
-                desc: "Starting invoice sequence number",
-                def: 10001
+                key: "series",
+                type: "series",
+                label: "Invoice Number Series",
+                desc: "Add multiple prefixes and select the one to use",
+                prefixKey: "invoicePrefix",
+                startKey: "invoiceStart",
+                prefixDef: "SAL-",
+                startDef: 10001
             }
         ]
     },
@@ -245,18 +238,14 @@ const SECTIONS = [
                 def: false
             },
             {
-                key: "creditNotePrefix",
-                type: "text",
-                label: "Credit Note Prefix",
-                desc: "Prefix for credit note numbers",
-                def: "CN-"
-            },
-            {
-                key: "creditNoteStart",
-                type: "number",
-                label: "Credit Note Start Sequence",
-                desc: "Starting credit note sequence",
-                def: 1001
+                key: "series",
+                type: "series",
+                label: "Credit Note Series",
+                desc: "Add multiple prefixes and select the one to use",
+                prefixKey: "creditNotePrefix",
+                startKey: "creditNoteStart",
+                prefixDef: "CN-",
+                startDef: 1001
             }
         ]
     },
@@ -272,18 +261,14 @@ const SECTIONS = [
         endpoint: "settings/receipt-voucher/",
         items: [
             {
-                key: "receiptPrefix",
-                type: "text",
-                label: "Receipt Prefix",
-                desc: "Prefix for receipt voucher numbers",
-                def: "RCT-"
-            },
-            {
-                key: "receiptStart",
-                type: "number",
-                label: "Receipt Start Sequence",
-                desc: "Starting receipt voucher sequence",
-                def: 26001
+                key: "series",
+                type: "series",
+                label: "Receipt Number Series",
+                desc: "Add multiple prefixes and select the one to use",
+                prefixKey: "receiptPrefix",
+                startKey: "receiptStart",
+                prefixDef: "RCT-",
+                startDef: 26001
             }
         ]
     },
@@ -299,18 +284,14 @@ const SECTIONS = [
         endpoint: "settings/payment-voucher/",
         items: [
             {
-                key: "paymentPrefix",
-                type: "text",
-                label: "Payment Prefix",
-                desc: "Prefix for payment voucher numbers",
-                def: "PMT-"
-            },
-            {
-                key: "paymentStart",
-                type: "number",
-                label: "Payment Start Sequence",
-                desc: "Starting payment voucher sequence",
-                def: 27001
+                key: "series",
+                type: "series",
+                label: "Payment Number Series",
+                desc: "Add multiple prefixes and select the one to use",
+                prefixKey: "paymentPrefix",
+                startKey: "paymentStart",
+                prefixDef: "PMT-",
+                startDef: 27001
             }
         ]
     }
@@ -370,6 +351,23 @@ const FIELD_MAP = {
 };
 
 // =====================================================
+// NUMBER SERIES HELPERS
+// =====================================================
+
+const getSeriesItem = (sectionId) =>
+    SECTIONS.find((section) => section.id === sectionId)
+        ?.items.find((item) => item.type === "series");
+
+// Selected series ne juni prefix / start fields sathe sync rakhe
+const withSeries = (item, sectionValues, series, activeSeries) => ({
+    ...sectionValues,
+    series,
+    activeSeries,
+    [item.prefixKey]: series[activeSeries].prefix,
+    ...(item.startKey && { [item.startKey]: series[activeSeries].start })
+});
+
+// =====================================================
 // DEFAULT VALUES
 // =====================================================
 
@@ -380,7 +378,21 @@ const buildDefaults = () => {
         result[section.id] = {};
 
         section.items.forEach((item) => {
-            result[section.id][item.key] = item.def;
+            if (item.type !== "series") {
+                result[section.id][item.key] = item.def;
+                return;
+            }
+
+            result[section.id][item.prefixKey] = item.prefixDef;
+
+            if (item.startKey) {
+                result[section.id][item.startKey] = item.startDef;
+            }
+
+            result[section.id].series = [
+                { prefix: item.prefixDef, start: item.startDef }
+            ];
+            result[section.id].activeSeries = 0;
         });
     });
 
@@ -415,7 +427,29 @@ const convertFromAPI = (sectionId, apiData, previousValues) => {
         }
     });
 
-    return updatedSection;
+    const item = getSeriesItem(sectionId);
+
+    if (!item) return updatedSection;
+
+    const prefix = updatedSection[item.prefixKey];
+    let series = apiData.number_series;
+
+    // Juno data: ek j prefix hoy to tene pehli series banavo
+    if (!Array.isArray(series) || series.length === 0) {
+        series = [{
+            prefix,
+            start: item.startKey
+                ? updatedSection[item.startKey]
+                : item.startDef
+        }];
+    }
+
+    const active = Math.max(
+        series.findIndex((row) => row.prefix === prefix),
+        0
+    );
+
+    return withSeries(item, updatedSection, series, active);
 };
 
 // =====================================================
@@ -434,6 +468,10 @@ const convertToAPI = (sectionId, sectionValues) => {
                 ? Number(value)
                 : value;
     });
+
+    if (getSeriesItem(sectionId)) {
+        result.number_series = sectionValues.series;
+    }
 
     return result;
 };
@@ -548,11 +586,154 @@ export default function Setting({ companyName }) {
     };
 
     // =================================================
+    // NUMBER SERIES : SELECT / EDIT / ADD / REMOVE
+    // =================================================
+
+    const changeSeries = (sectionId, item, series, activeSeries) => {
+        setValues((current) => ({
+            ...current,
+            [sectionId]: withSeries(
+                item,
+                current[sectionId],
+                series,
+                activeSeries
+            )
+        }));
+
+        setSaved(false);
+        setError("");
+    };
+
+    const renderSeries = (section, item) => {
+        const { series, activeSeries } = values[section.id];
+        const current = series[activeSeries];
+
+        const update = (field, value) =>
+            changeSeries(
+                section.id,
+                item,
+                series.map((row, i) =>
+                    i === activeSeries ? { ...row, [field]: value } : row
+                ),
+                activeSeries
+            );
+
+        return (
+            <div key={item.key} className="st-row st-series">
+                <div className="st-text">
+                    <strong>{item.label}</strong>
+                    <span>{item.desc}</span>
+                </div>
+
+                <div className="st-series-controls">
+                    <select
+                        className="st-input"
+                        aria-label={item.label}
+                        value={activeSeries}
+                        onChange={(e) =>
+                            changeSeries(
+                                section.id,
+                                item,
+                                series,
+                                Number(e.target.value)
+                            )
+                        }
+                    >
+                        {series.map((row, i) => (
+                            <option key={i} value={i}>
+                                {row.prefix
+                                    ? `${row.prefix}${row.start}`
+                                    : "New series"}
+                            </option>
+                        ))}
+                    </select>
+
+                    <input
+                        className="st-input"
+                        type="text"
+                        aria-label="Prefix"
+                        placeholder="Prefix"
+                        value={current.prefix}
+                        onChange={(e) => update("prefix", e.target.value)}
+                    />
+
+                    <input
+                        className="st-input"
+                        type="number"
+                        min={1}
+                        aria-label="Start number"
+                        placeholder="Start No."
+                        value={current.start}
+                        onChange={(e) =>
+                            update("start", Number(e.target.value))
+                        }
+                    />
+
+                    <button
+                        type="button"
+                        className="st-series-btn"
+                        onClick={() =>
+                            changeSeries(
+                                section.id,
+                                item,
+                                [...series, { prefix: "", start: 1 }],
+                                series.length
+                            )
+                        }
+                    >
+                        + Add
+                    </button>
+
+                    <button
+                        type="button"
+                        className="st-series-btn st-series-remove"
+                        disabled={series.length === 1}
+                        onClick={() =>
+                            changeSeries(
+                                section.id,
+                                item,
+                                series.filter((_, i) => i !== activeSeries),
+                                0
+                            )
+                        }
+                    >
+                        Remove
+                    </button>
+                </div>
+            </div>
+        );
+    };
+
+    // =================================================
     // SAVE SETTINGS
     // =================================================
 
     const handleSave = async () => {
         if (saving) return;
+
+        // Number series validation
+        for (const section of SECTIONS) {
+            const rows = values[section.id].series;
+            if (!rows) continue;
+
+            const prefixes = rows.map((row) =>
+                row.prefix.trim().toUpperCase()
+            );
+
+            const invalid =
+                prefixes.some((prefix) => !prefix) ||
+                new Set(prefixes).size !== prefixes.length ||
+                rows.some(
+                    (row) => !Number.isInteger(row.start) || row.start < 1
+                );
+
+            if (invalid) {
+                const message = `${section.title}: each series needs a unique prefix and a start number of 1 or more.`;
+                setError(message);
+                alert(message);
+                return;
+            }
+        }
 
         setSaving(true);
         setSaved(false);
@@ -663,6 +844,10 @@ export default function Setting({ companyName }) {
 
                         <div className="st-list">
                             {section.items.map((item) => {
+                                if (item.type === "series") {
+                                    return renderSeries(section, item);
+                                }
+
                                 const value =
                                     values[section.id][item.key];
 

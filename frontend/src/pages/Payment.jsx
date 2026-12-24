@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "../css/Payment.css";
 
-/* ==============================
-   PAYMENT CONFIGURATION
-============================== */
-
 const API = "http://127.0.0.1:8000/payment";
 
-const paymentModes = ["Bank Transfer", "Cash", "Cheque", "UPI", "Card"];
-const paymentAgainst = [
-    "Purchase Invoices",
-    "Advance Payment",
-    "Credit Notes"
+const paymentModes = [
+    "Bank Transfer",
+    "Cash",
+    "Cheque",
+    "UPI",
+    "Card"
 ];
 
 // today's date in the user's own time zone (not UTC)
@@ -76,7 +73,6 @@ const authHeaders = () => {
         ...(company && { "X-Company-ID": String(company.id) })
     };
 };
-
 /* ==============================
    API REQUEST FUNCTION
 ============================== */
@@ -86,8 +82,6 @@ async function apiRequest(path, options = {}) {
     const timeout = setTimeout(() => controller.abort(), 10000);
 
     try {
-        console.log("Payment API Request:", `${API}${path}`);
-
         const response = await fetch(`${API}${path}`, {
             ...options,
             signal: controller.signal,
@@ -103,8 +97,6 @@ async function apiRequest(path, options = {}) {
             ? await response.json()
             : {};
 
-        console.log("Payment API Response:", path, data);
-
         if (!response.ok || data.success === false) {
             throw new Error(
                 data.message || `API Error: ${response.status}`
@@ -114,9 +106,7 @@ async function apiRequest(path, options = {}) {
         return data;
     } catch (error) {
         if (error.name === "AbortError") {
-            throw new Error(
-                `${path} API timed out. Check Django server.`
-            );
+            throw new Error(`${path} API timed out. Check Django server.`);
         }
 
         throw error;
@@ -125,9 +115,24 @@ async function apiRequest(path, options = {}) {
     }
 }
 
-/* ==============================
-   SVG ICONS
-============================== */
+/* LEDGER BALANCE TYPE HELPER */
+
+const getLedgerBalanceType = (ledger) => {
+    const value = String(
+        ledger.balance_type ??
+        ledger.balanceType ??
+        ledger.opening_balance_type ??
+        ledger.openingBalanceType ??
+        ""
+    ).trim().toUpperCase();
+
+    if (["CR", "CREDIT"].includes(value)) return "CR";
+    if (["DR", "DEBIT"].includes(value)) return "DR";
+
+    return "";
+};
+
+/* ICONS */
 
 const svgProps = {
     width: 17,
@@ -295,8 +300,12 @@ function PaymentEntry({
     data = null,
     voucherNo = "PMT-27001",
     invoices = [],
+    purchaseReturns = [],
+    salesReturns = [],
     ledgers = [],
+    allLedgers = [],
     bankLedgers = [],
+    paymentAgainstOptions = [],
     onSave,
     onCancel
 }) {
@@ -306,12 +315,10 @@ function PaymentEntry({
         data?.against || "Purchase Invoices"
     );
 
-    // Party / Ledger state
     const [partyId, setPartyId] = useState(
         data?.partyId ? String(data.partyId) : ""
     );
 
-    // Bank / Cash state
     const [bankLedger, setBankLedger] = useState(
         String(data?.bankLedgerId || data?.modes?.[0]?.ledgerId || "")
     );
@@ -321,8 +328,6 @@ function PaymentEntry({
     const [vNo, setVNo] = useState(data?.voucherNo || voucherNo);
     const [editingNo, setEditingNo] = useState(false);
     const [error, setError] = useState("");
-
-    // Your remaining existing states and functions continue here.
 
     const [settle, setSettle] = useState(() => {
         const result = {};
@@ -344,19 +349,79 @@ function PaymentEntry({
             : [newMode()]
     );
 
-    /* Pending invoices */
+    const isSalesReturn =
+        against === "Credit Notes" ||
+        against === "Credit Note" ||
+        against === "Sales Return";
+
+    const isPurchaseReturn = against === "Purchase Return";
+    const isReturn = isSalesReturn || isPurchaseReturn;
+
+    /*
+       PARTY / LEDGER:
+       Always CR.
+
+       BANK / CASH:
+       Always DR.
+
+       Payment Against does not change these rules.
+    */
+
+       const partyOptions = useMemo(() => {
+            const uniqueLedgers = [
+                ...new Map(
+                    [...allLedgers, ...ledgers].map((ledger) => [
+                        String(ledger.id),
+                        ledger
+                    ])
+                ).values()
+            ];
+
+            return uniqueLedgers.filter(
+                (ledger) => getLedgerBalanceType(ledger) === "CR"
+            );
+        }, [allLedgers, ledgers]);
+
+        const debitBankLedgers = useMemo(() => {
+            const uniqueLedgers = [
+                ...new Map(
+                    bankLedgers.map((ledger) => [
+                        String(ledger.id),
+                        ledger
+                    ])
+                ).values()
+            ];
+
+            return uniqueLedgers.filter(
+                (ledger) => getLedgerBalanceType(ledger) === "DR"
+            );
+        }, [bankLedgers]);
 
     const showInvoices = useMemo(() => {
-        if (against !== "Purchase Invoices") return [];
+        if (against === "Advance Payment") return [];
 
-        return (invoices || []).filter(
+        let source = invoices;
+
+        if (against === "Purchase Return") {
+            source = purchaseReturns;
+        }
+
+        if (against === "Credit Notes") {
+            source = salesReturns;
+        }
+
+        return (source || []).filter(
             (invoice) =>
                 num(invoice.pending) > 0 &&
                 (!partyId || String(invoice.partyId) === partyId)
         );
-    }, [invoices, against, partyId]);
-
-    /* Totals */
+    }, [
+        invoices,
+        purchaseReturns,
+        salesReturns,
+        against,
+        partyId
+    ]);
 
     const totalPaid = modes.reduce(
         (total, item) => total + num(item.amount),
@@ -380,8 +445,6 @@ function PaymentEntry({
         setError("");
     }, [totalPaid, totalAllocated]);
 
-    /* Auto allocation */
-
     const autoAllocate = () => {
         if (readOnly) return;
 
@@ -389,7 +452,9 @@ function PaymentEntry({
         const next = {};
 
         [...showInvoices]
-            .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+            .sort((a, b) =>
+                String(a.date).localeCompare(String(b.date))
+            )
             .forEach((invoice) => {
                 const amount = Math.min(
                     remaining,
@@ -408,7 +473,9 @@ function PaymentEntry({
     const updateMode = (key, changes) => {
         setModes((current) =>
             current.map((item) =>
-                item.key === key ? { ...item, ...changes } : item
+                item.key === key
+                    ? { ...item, ...changes }
+                    : item
             )
         );
     };
@@ -439,20 +506,31 @@ function PaymentEntry({
         else resetForm();
     };
 
-    /* Save payment */
-
     const handleSave = async () => {
         if (readOnly) return;
 
         setError("");
 
-        if (!partyId) {
-            setError("Please select Party / Ledger.");
+        if (!against) {
+            setError("Please select Payment Against.");
             return;
         }
 
-        if (!bankLedger) {
-            setError("Please select Bank / Cash.");
+        const party = partyOptions.find(
+            (item) => String(item.id) === String(partyId)
+        );
+
+        if (!party) {
+            setError("Please select a valid CR Party / Ledger.");
+            return;
+        }
+
+        const selectedBank = debitBankLedgers.find(
+            (item) => String(item.id) === String(bankLedger)
+        );
+
+        if (!selectedBank) {
+            setError("Please select a valid DR Bank / Cash ledger.");
             return;
         }
 
@@ -490,9 +568,20 @@ function PaymentEntry({
             return;
         }
 
-        const party = ledgers.find(
-            (item) => String(item.id) === String(partyId)
+        const invalidMode = modes.find(
+            (item) =>
+                num(item.amount) > 0 &&
+                !debitBankLedgers.some(
+                    (ledger) =>
+                        String(ledger.id) ===
+                        String(item.ledgerId || bankLedger)
+                )
         );
+
+        if (invalidMode) {
+            setError("Every payment mode must use a valid DR Bank / Cash ledger.");
+            return;
+        }
 
         const payload = {
             voucherNo: vNo.trim(),
@@ -532,8 +621,6 @@ function PaymentEntry({
             setError(err.message || "Unable to save payment.");
         }
     };
-
-    /* Keyboard shortcuts */
 
     useEffect(() => {
         const onKeyDown = (event) => {
@@ -622,8 +709,8 @@ function PaymentEntry({
 
                 {/* TOP FORM */}
 
-                <section className="pay-top">
 
+                <section className="pay-top">
                     <div className="pay-field pay-against">
                         <label>Payment Against *</label>
 
@@ -631,39 +718,50 @@ function PaymentEntry({
                             value={against}
                             onChange={(e) => {
                                 setAgainst(e.target.value);
+                                setPartyId("");
                                 setSettle({});
                             }}
                         >
-                            {paymentAgainst.map((name) => (
-                                <option key={name} value={name}>
-                                    {name}
+                            <option value="">
+                                Select Payment Against...
+                            </option>
+
+                            {paymentAgainstOptions.map((item) => (
+                                <option
+                                    key={item.value}
+                                    value={item.value}
+                                >
+                                    {item.label}
                                 </option>
                             ))}
                         </select>
+
+                        {paymentAgainstOptions.length === 0 && (
+                            <small className="pay-error">
+                                No Payment Against options found. Check masters API.
+                            </small>
+                        )}
                     </div>
 
                     <div className="pay-field pay-grow">
-                        <label>Party / Ledger (Cr Side)</label>
+                        <label>Party / Ledger (CR Side)</label>
 
                         <select
                             value={partyId}
-                            onChange={(e) => {
-                                setPartyId(e.target.value);
-                                setSettle({});
-                            }}
+                            onChange={(e) => setPartyId(e.target.value)}
                         >
-                            <option value="">Select Party / Ledger...</option>
+                            <option value="">Select Party / Ledger</option>
 
-                            {ledgers.map((ledger) => (
+                            {partyOptions.map((ledger) => (
                                 <option key={ledger.id} value={ledger.id}>
-                                    {ledger.name}
+                                    {ledger.name} (CR)
                                 </option>
                             ))}
                         </select>
 
-                        {ledgers.length === 0 && (
+                        {partyOptions.length === 0 && (
                             <small className="pay-error">
-                                No Party ledgers found. Check masters API.
+                                No Credit (CR) ledgers found. Check balance_type in masters API.
                             </small>
                         )}
                     </div>
@@ -673,37 +771,26 @@ function PaymentEntry({
 
                         <select
                             value={bankLedger}
-                            onChange={(e) => {
-                                const value = e.target.value;
-                                setBankLedger(value);
-
-                                setModes((current) =>
-                                    current.map((item) => ({
-                                        ...item,
-                                        ledgerId: item.ledgerId || value
-                                    }))
-                                );
-                            }}
+                            onChange={(e) => setBankLedger(e.target.value)}
                         >
-                            <option value="">Select Bank/Cash...</option>
+                            <option value="">Select Bank / Cash</option>
 
-                            {bankLedgers.map((ledger) => (
-                                <option key={ledger.id} value={ledger.id}>
-                                    {ledger.name}
-                                </option>
-                            ))}
+                            {debitBankLedgers.map((ledger) => (
+                            <option key={ledger.id} value={ledger.id}>
+                                {ledger.name} (DR)
+                            </option>
+                        ))}
                         </select>
 
-                        {bankLedgers.length === 0 && (
+                        {debitBankLedgers.length === 0 && (
                             <small className="pay-error">
-                                No Bank/Cash ledgers found. Check masters API.
+                                No Debit (DR) Bank/Cash ledgers found. Check balance_type in masters API.
                             </small>
                         )}
                     </div>
 
                     <div className="pay-field pay-date">
                         <label>Payment Date *</label>
-
                         <DateInput
                             value={date}
                             readOnly={readOnly}
@@ -713,7 +800,6 @@ function PaymentEntry({
 
                     <div className="pay-field pay-remark">
                         <label>Master Remark</label>
-
                         <textarea
                             rows="3"
                             placeholder="Enter remark..."
@@ -724,15 +810,16 @@ function PaymentEntry({
                 </section>
 
                 <div className="pay-body">
-
-                    {/* INVOICE KNOCK-OFF */}
-
-                    {against === "Purchase Invoices" && (
+                    {against !== "Advance Payment" && (
                         <section className="pay-card">
                             <div className="pay-card-head">
                                 <h2>
                                     <IconClipboard />
-                                    1. Invoice Knock-off (Allocation)
+                                    {isSalesReturn
+                                        ? "1. Sales Return Knock-off (Allocation)"
+                                        : isPurchaseReturn
+                                            ? "1. Purchase Return Knock-off (Allocation)"
+                                            : "1. Purchase Invoice Knock-off (Allocation)"}
                                 </h2>
 
                                 {!readOnly && (
@@ -750,8 +837,14 @@ function PaymentEntry({
                             <table className="pay-table">
                                 <thead>
                                     <tr>
-                                        <th>Inv Date</th>
-                                        <th>Inv No.</th>
+                                        <th>{isReturn ? "Return Date" : "Inv Date"}</th>
+                                        <th>
+                                            {isSalesReturn
+                                                ? "Sales Credit Note No."
+                                                : isPurchaseReturn
+                                                    ? "Purchase Return No."
+                                                    : "Purchase Invoice No."}
+                                        </th>
                                         <th>Party Name</th>
                                         <th>Remark</th>
                                         <th className="pay-right">Total Amt</th>
@@ -803,7 +896,11 @@ function PaymentEntry({
                                     {showInvoices.length === 0 && (
                                         <tr>
                                             <td colSpan="7" className="pay-empty">
-                                                No pending invoices found.
+                                                {isSalesReturn
+                                                    ? "No pending sales return invoices found."
+                                                    : isPurchaseReturn
+                                                        ? "No pending purchase returns found."
+                                                        : "No pending purchase invoices found."}
                                             </td>
                                         </tr>
                                     )}
@@ -811,8 +908,6 @@ function PaymentEntry({
                             </table>
                         </section>
                     )}
-
-                    {/* PAYMENT MODES */}
 
                     <section className="pay-card">
                         <div className="pay-card-head">
@@ -832,7 +927,7 @@ function PaymentEntry({
                                     </th>
                                     <th>Inst / Ref No.</th>
                                     <th>Inst Date</th>
-                                    <th>Bank / Cash Ledger</th>
+                                    <th>Bank / Cash Ledger (DR)</th>
                                     <th className="pay-col-del">Del</th>
                                 </tr>
                             </thead>
@@ -919,12 +1014,12 @@ function PaymentEntry({
                                                     Select Bank / Cash
                                                 </option>
 
-                                                {bankLedgers.map((ledger) => (
+                                                {debitBankLedgers.map((ledger) => (
                                                     <option
                                                         key={ledger.id}
                                                         value={ledger.id}
                                                     >
-                                                        {ledger.name}
+                                                        {ledger.name} (DR)
                                                     </option>
                                                 ))}
                                             </select>
@@ -966,8 +1061,6 @@ function PaymentEntry({
                     </section>
                 </div>
             </fieldset>
-
-            {/* FOOTER */}
 
             <footer className="pay-footer">
                 <div className="pay-footer-left">
@@ -1042,9 +1135,7 @@ function PaymentEntry({
     );
 }
 
-/* ==============================
-   PAYMENT MASTER LIST
-============================== */
+/* PAYMENT MASTER LIST */
 
 const sortableColumns = {
     date: (row) => row.date,
@@ -1058,9 +1149,13 @@ export default function Payment() {
     const [deletedPayments, setDeletedPayments] = useState([]);
 
     const [masters, setMasters] = useState({
+        paymentAgainst: [],
         ledgers: [],
+        allLedgers: [],
         bankLedgers: [],
-        invoices: []
+        invoices: [],
+        purchaseReturns: [],
+        salesReturns: []
     });
 
     const [loading, setLoading] = useState(true);
@@ -1088,8 +1183,6 @@ export default function Payment() {
         payment_start_sequence: 27001
     });
 
-    /* LOAD ALL DATA */
-
     const loadData = async () => {
         try {
             setApiError("");
@@ -1101,27 +1194,17 @@ export default function Payment() {
                     apiRequest("/?deleted=1")
                 ]);
 
-            console.log("FULL MASTER DATA:", masterData);
-
-            /*
-              Dropdown data:
-              First try masterData.ledgers.
-              If empty, use masterData.allLedgers.
-            */
-
-            const ledgersData = Array.isArray(masterData.ledgers)
-                && masterData.ledgers.length > 0
-                ? masterData.ledgers
-                : (masterData.allLedgers || []);
+            const ledgersData =
+                Array.isArray(masterData.ledgers) &&
+                masterData.ledgers.length > 0
+                    ? masterData.ledgers
+                    : (masterData.allLedgers || []);
 
             const bankData = Array.isArray(masterData.bankLedgers)
                 ? masterData.bankLedgers
                 : [];
 
-            console.log("PARTY LEDGERS:", ledgersData);
-            console.log("BANK / CASH LEDGERS:", bankData);
-
-            const invoiceData = (masterData.invoices || []).map((invoice) => ({
+            const toInvoice = (invoice) => ({
                 ...invoice,
                 total: num(invoice.total),
                 pending: num(
@@ -1131,41 +1214,41 @@ export default function Payment() {
                 ),
                 partyName:
                     invoice.partyName ||
-                    ledgersData.find(
+                    (masterData.allLedgers || ledgersData).find(
                         (ledger) =>
                             String(ledger.id) === String(invoice.partyId)
                     )?.name ||
                     ""
-            }));
+            });
 
             setMasters({
+                paymentAgainst: Array.isArray(masterData.paymentAgainst)
+                    ? masterData.paymentAgainst
+                    : [],
                 ledgers: ledgersData,
+                allLedgers: masterData.allLedgers || [],
                 bankLedgers: bankData,
-                invoices: invoiceData
+                invoices: (masterData.invoices || []).map(toInvoice),
+                purchaseReturns: (masterData.purchaseReturns || []).map(toInvoice),
+                salesReturns: (masterData.salesReturns || []).map(toInvoice)
+            });
+
+            const normalizePayment = (payment) => ({
+                ...payment,
+                allocations: payment.allocations || [],
+                modes: payment.modes || [],
+                totalPaid: num(payment.totalPaid),
+                totalAllocated: num(payment.totalAllocated),
+                unallocated: num(payment.unallocated)
             });
 
             setPayments(
-                (activeData.payments || []).map((payment) => ({
-                    ...payment,
-                    allocations: payment.allocations || [],
-                    modes: payment.modes || [],
-                    totalPaid: num(payment.totalPaid),
-                    totalAllocated: num(payment.totalAllocated),
-                    unallocated: num(payment.unallocated)
-                }))
+                (activeData.payments || []).map(normalizePayment)
             );
 
             setDeletedPayments(
-                (deletedData.payments || []).map((payment) => ({
-                    ...payment,
-                    allocations: payment.allocations || [],
-                    modes: payment.modes || [],
-                    totalPaid: num(payment.totalPaid),
-                    totalAllocated: num(payment.totalAllocated),
-                    unallocated: num(payment.unallocated)
-                }))
+                (deletedData.payments || []).map(normalizePayment)
             );
-
         } catch (error) {
             console.error("Payment API Error:", error);
             setApiError(error.message || "Unable to load Payment data.");
@@ -1178,8 +1261,6 @@ export default function Payment() {
         loadData();
     }, []);
 
-    /* PAYMENT SETTINGS */
-
     useEffect(() => {
         fetch("http://127.0.0.1:8000/api/settings/payment-voucher/", {
             headers: authHeaders()
@@ -1188,6 +1269,7 @@ export default function Payment() {
                 if (!response.ok) {
                     throw new Error("Unable to load Payment settings");
                 }
+
                 return response.json();
             })
             .then((data) => {
@@ -1202,10 +1284,12 @@ export default function Payment() {
 
     /* SAFE PAYMENT ALLOCATIONS */
 
-    // The server's pending amount already subtracts all saved payments.
-    // While editing, add back what this payment had allocated.
-    const invoicesWithPending = (editingId = null) => {
-        const editing = payments.find((payment) => payment.id === editingId);
+    // The API pending amount already subtracts saved payments.
+    // When editing, add this payment's own allocation back to the pending amount.
+    const invoicesWithPending = (list, against, editingId = null) => {
+        const editing = payments.find(
+            (payment) => String(payment.id) === String(editingId)
+        );
         const own = {};
 
         (editing?.allocations || []).forEach((allocation) => {
@@ -1213,25 +1297,25 @@ export default function Payment() {
                 (own[allocation.invoiceId] || 0) + num(allocation.amount);
         });
 
-        return masters.invoices.map((invoice) => ({
+        return (list || []).map((invoice) => ({
             ...invoice,
             pending:
                 num(invoice.pending ?? invoice.total) + (own[invoice.id] || 0)
         }));
     };
 
-    /* SUMMARY CARDS */
-
     const summary = useMemo(() => {
         const paid = {};
 
-        payments.forEach((payment) => {
-            (payment.allocations || []).forEach((allocation) => {
-                paid[allocation.invoiceId] =
-                    (paid[allocation.invoiceId] || 0) +
-                    num(allocation.amount);
+        payments
+            .filter((payment) => payment.against === "Purchase Invoices")
+            .forEach((payment) => {
+                (payment.allocations || []).forEach((allocation) => {
+                    paid[allocation.invoiceId] =
+                        (paid[allocation.invoiceId] || 0) +
+                        num(allocation.amount);
+                });
             });
-        });
 
         let overdue = 0;
         let partial = 0;
@@ -1260,8 +1344,6 @@ export default function Payment() {
             )
         };
     }, [payments, masters.invoices]);
-
-    /* SEARCH / FILTER / SORT */
 
     const visiblePayments = useMemo(() => {
         const source = showDeleted ? deletedPayments : payments;
@@ -1321,13 +1403,14 @@ export default function Payment() {
         );
     };
 
-    /* VOUCHER NUMBER */
-
     const getNextNo = () => {
         const highest = [...payments, ...deletedPayments].reduce(
             (max, item) => {
                 const number =
-                    parseInt(String(item.voucherNo || "").replace(/\D/g, ""), 10) || 0;
+                    parseInt(
+                        String(item.voucherNo || "").replace(/\D/g, ""),
+                        10
+                    ) || 0;
 
                 return Math.max(max, number);
             },
@@ -1336,8 +1419,6 @@ export default function Payment() {
 
         return `${paymentSettings.payment_prefix || "PMT-"}${highest + 1}`;
     };
-
-    /* SCREEN NAVIGATION */
 
     const goList = () => {
         setScreen({
@@ -1371,8 +1452,6 @@ export default function Payment() {
         });
     };
 
-    /* INSERT / UPDATE */
-
     const handleSave = async (payload) => {
         const editingId = screen.record?.id;
         const path = screen.mode === "edit"
@@ -1387,8 +1466,6 @@ export default function Payment() {
         await loadData();
         goList();
     };
-
-    /* DELETE */
 
     const deletePayment = async (item) => {
         if (!window.confirm(
@@ -1406,8 +1483,6 @@ export default function Payment() {
         }
     };
 
-    /* RESTORE */
-
     const restorePayment = async (item) => {
         try {
             await apiRequest(`/${item.id}/restore/`, {
@@ -1420,8 +1495,6 @@ export default function Payment() {
             alert(error.message);
         }
     };
-
-    /* PERMANENT DELETE */
 
     const permanentlyDelete = async (item) => {
         if (!window.confirm(
@@ -1447,8 +1520,6 @@ export default function Payment() {
 
     const statusOf = (item) =>
         num(item.unallocated) > 0 ? "ADVANCE" : "ALLOCATED";
-
-    /* TABLE HEADER */
 
     const renderSortableTh = (label, key) => (
         <th key={key}>
@@ -1504,8 +1575,6 @@ export default function Payment() {
         </th>
     );
 
-    /* LOADING */
-
     if (loading) {
         return (
             <main className="pay-page">
@@ -1513,8 +1582,6 @@ export default function Payment() {
             </main>
         );
     }
-
-    /* API ERROR */
 
     if (apiError) {
         return (
@@ -1534,8 +1601,6 @@ export default function Payment() {
         );
     }
 
-    /* ENTRY SCREEN */
-
     if (screen.name === "entry") {
         return (
             <PaymentEntry
@@ -1543,20 +1608,33 @@ export default function Payment() {
                 mode={screen.mode}
                 data={screen.record}
                 voucherNo={getNextNo()}
-                invoices={invoicesWithPending(screen.record?.id ?? null)}
+                invoices={invoicesWithPending(
+                    masters.invoices,
+                    "Purchase Invoices",
+                    screen.record?.id ?? null
+                )}
+                purchaseReturns={invoicesWithPending(
+                    masters.purchaseReturns,
+                    "Purchase Return",
+                    screen.record?.id ?? null
+                )}
+                salesReturns={invoicesWithPending(
+                    masters.salesReturns,
+                    "Credit Notes",
+                    screen.record?.id ?? null
+                )}
                 ledgers={masters.ledgers}
+                allLedgers={masters.allLedgers}
                 bankLedgers={masters.bankLedgers}
+                paymentAgainstOptions={masters.paymentAgainst}
                 onSave={handleSave}
                 onCancel={goList}
             />
         );
     }
 
-    /* MASTER LIST SCREEN */
-
     return (
         <main className="pay-list-page">
-
             <header className="pay-toolbar">
                 <div className="pay-toolbar-left">
                     <h1>
@@ -1584,7 +1662,6 @@ export default function Payment() {
 
                 <div className="pay-search">
                     <IconSearch />
-
                     <input
                         type="text"
                         value={search}
@@ -1593,8 +1670,6 @@ export default function Payment() {
                     />
                 </div>
             </header>
-
-            {/* SUMMARY CARDS */}
 
             <section className="pay-cards">
                 <div className="pay-summary red">
@@ -1618,8 +1693,6 @@ export default function Payment() {
                 </div>
             </section>
 
-            {/* PAYMENT TABLE */}
-
             <div className="pay-table-wrap">
                 <table className="pay-list-table">
                     <thead>
@@ -1628,7 +1701,6 @@ export default function Payment() {
                             {renderSortableTh("Voucher No.", "voucherNo")}
                             {renderSortableTh("Party / Ledger", "partyName")}
                             {renderSortableTh("Against", "against")}
-
                             <th>Amount</th>
                             <th>Allocated</th>
                             <th>Status</th>
@@ -1648,10 +1720,7 @@ export default function Payment() {
                         {visiblePayments.map((item) => (
                             <tr key={item.id}>
                                 <td className="pay-muted">{showDate(item.date)}</td>
-
-                                <td className="pay-bold">
-                                    {item.voucherNo}
-                                </td>
+                                <td className="pay-bold">{item.voucherNo}</td>
 
                                 <td>
                                     <button
