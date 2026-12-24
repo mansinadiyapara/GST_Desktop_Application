@@ -89,11 +89,10 @@ def valid_purchase_invoices(party_id=None):
     return qs
 
 
-
 def invoice_outstanding(invoice, exclude_payment_id=None):
     allocated = PaymentAllocation.objects.filter(
         invoice=invoice,
-        payment__is_deleted=False
+        payment__is_deleted=False,
     )
 
     if exclude_payment_id:
@@ -103,9 +102,14 @@ def invoice_outstanding(invoice, exclude_payment_id=None):
 
     paid = sum(
         (row.amount for row in allocated),
-        Decimal("0")
+        Decimal("0.00"),
     )
 
     outstanding = purchase_total(invoice) - paid
 
-    return max(outstanding, Decimal("0"))
+    return max(
+        outstanding,
+        Decimal("0.00"),
+    ).quantize(Decimal("0.01"))
+
+

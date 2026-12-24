@@ -54,7 +54,33 @@ const states = [
     "Puducherry"
 ];
 
-const taxRates = [0, 5, 12, 18, 28];
+// Regular GST rates (12% hve amuk j goods, jem ke bricks)
+const regularRates = [0, 0.25, 1.5, 3, 5, 12, 18, 40];
+
+// Composition scheme rates: Trader/Manufacturer 1, Restaurant 5, Service 6
+const compositionRates = [1, 5, 6];
+
+// GST 2.0 pehla na bill mate 28% pan joiye
+const GST2_DATE = "2025-09-22";
+
+const taxGroups = (billDate, currentTax, isComposition) => {
+    const regular = [...regularRates];
+    const current = Number(currentTax || 0);
+
+    if (billDate && billDate < GST2_DATE) regular.push(28);
+
+    // juni entry no rate list ma na hoy to pan dekhay
+    if (!regular.includes(current) && !compositionRates.includes(current)) {
+        regular.push(current);
+    }
+
+    const groups = [
+        { label: "Regular", rates: regular.sort((a, b) => a - b) },
+        { label: "Composition", rates: compositionRates }
+    ];
+
+    return isComposition ? groups.reverse() : groups;
+};
 
 // today's date in the user's own time zone (not UTC)
 const todayISO = () => {
@@ -244,6 +270,11 @@ function PurchaseEntry({
             .catch((err) => console.error("Purchase Entry settings:", err));
     }, []);
 
+
+    // Party no GST registration type (Ledger Master mathi)
+    const selectedParty = ledgers.find((l) => String(l.id) === partyId);
+    const partyRegType = selectedParty?.reg_type ?? selectedParty?.regType ?? "";
+    const isComposition = partyRegType === "Composition";
 
     // When party changes -> auto fill address
     const handlePartyChange = (value) => {
@@ -625,6 +656,16 @@ function PurchaseEntry({
                                 )}
                             </select>
 
+                            {partyRegType && (
+                                <small>GST Type: {partyRegType}</small>
+                            )}
+
+                            {isComposition && totals.tax > 0 && (
+                                <small className="pe-error">
+                                    Composition dealer bill ma GST charge na kari shake. Bill check karo.
+                                </small>
+                            )}
+
                         </div>
 
 
@@ -891,13 +932,17 @@ function PurchaseEntry({
 
                                             <select
                                                 className="pe-tax-select"
-                                                value={row.tax}
+                                                value={Number(row.tax || 0)}
                                                 onChange={(e) => updateRow(row.key, { tax: Number(e.target.value) })}
                                             >
-                                                {taxRates.map((rate) => (
-                                                    <option key={rate} value={rate}>
-                                                        {rate}%
-                                                    </option>
+                                                {taxGroups(date, row.tax, isComposition).map((group) => (
+                                                    <optgroup key={group.label} label={group.label}>
+                                                        {group.rates.map((rate) => (
+                                                            <option key={rate} value={rate}>
+                                                                {rate}%
+                                                            </option>
+                                                        ))}
+                                                    </optgroup>
                                                 ))}
                                             </select>
 

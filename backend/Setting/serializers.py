@@ -1,4 +1,3 @@
-
 from rest_framework import serializers
 
 from .models import (
@@ -22,6 +21,7 @@ class PurchaseEntrySettingsSerializer(serializers.ModelSerializer):
             "merge_similar",
             "inward_prefix",
             "inward_start_sequence",
+            "number_series",
             "updated_at",
         ]
         read_only_fields = ["updated_at"]
@@ -36,16 +36,15 @@ class PurchaseReturnSettingsSerializer(serializers.ModelSerializer):
             "show_expiry",
             "show_remark",
             "debit_note_prefix",
+            "number_series",
             "updated_at",
         ]
         read_only_fields = ["updated_at"]
 
 
 class SalesEntrySettingsSerializer(serializers.ModelSerializer):
-
     class Meta:
         model = SalesEntrySettings
-
         fields = [
             "show_sku",
             "show_batch",
@@ -54,10 +53,11 @@ class SalesEntrySettingsSerializer(serializers.ModelSerializer):
             "merge_similar",
             "invoice_prefix",
             "invoice_start_sequence",
+            "number_series",
             "updated_at",
         ]
-
         read_only_fields = ["updated_at"]
+
 
 class SalesReturnSettingsSerializer(serializers.ModelSerializer):
     class Meta:
