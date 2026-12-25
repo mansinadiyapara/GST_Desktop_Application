@@ -34,6 +34,7 @@ urlpatterns = [
     path("receipt/", include("Receipt.urls")),
     path("expense/", include("Expense.urls")),
     path("api/units/", include("units.urls")),
+    path("api/", include("transaction.urls")),
 ]
 
 if settings.DEBUG:

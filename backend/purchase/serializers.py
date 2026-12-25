@@ -13,6 +13,15 @@ def _find_model(name):
     return None
 
 
+def _allow_same_invoice():
+    """Reads the Purchase Entry setting from whichever model has the field."""
+    for model in apps.get_models():
+        if any(f.name == "allow_same_invoice" for f in model._meta.fields):
+            setting = model.objects.first()
+            return bool(setting and setting.allow_same_invoice)
+    return False
+
+
 class PurchaseItemSerializer(serializers.ModelSerializer):
     key = serializers.SerializerMethodField()
 
@@ -220,19 +229,21 @@ class PurchaseSerializer(serializers.ModelSerializer):
                 elif not attrs.get("party_name"):
                     raise serializers.ValidationError("Party name is required.")
 
-        # ----- same invoice number for the same ledger is not allowed -----
-        invoice_no = attrs.get("invoice_no", inst.invoice_no if inst else "")
-        duplicate = Purchase.objects.filter(
-            deleted=False,
-            party_ledger_id=ledger_id,
-            invoice_no__iexact=invoice_no,
-        )
-        if inst:
-            duplicate = duplicate.exclude(pk=inst.pk)
-        if duplicate.exists():
-            raise serializers.ValidationError(
-                "This Invoice No. already exists for the selected ledger."
+        # ----- same invoice number for the same ledger -----
+        # blocked unless "Allow Same Invoice Number" is ticked in Settings
+        if not _allow_same_invoice():
+            invoice_no = attrs.get("invoice_no", inst.invoice_no if inst else "")
+            duplicate = Purchase.objects.filter(
+                deleted=False,
+                party_ledger_id=ledger_id,
+                invoice_no__iexact=invoice_no,
             )
+            if inst:
+                duplicate = duplicate.exclude(pk=inst.pk)
+            if duplicate.exists():
+                raise serializers.ValidationError(
+                    "This Invoice No. already exists for the selected ledger."
+                )
 
         return attrs
 

@@ -4,6 +4,7 @@ import "../css/StockSummary.css";
 import { authFetch } from "../api/auth";
 import { canSeeField } from "../api/permissions";
 import { useCompany } from "../context/CompanyContext";
+import ItemTransactions from "./ItemTransactions";
 
 const API = "http://127.0.0.1:8000/api/";
 
@@ -78,6 +79,7 @@ function StockSummary() {
     const [loadError, setLoadError] = useState("");
     const [formError, setFormError] = useState("");
     const [saving, setSaving] = useState(false);
+    const [selectedItem, setSelectedItem] = useState(null);
 
     const loadItems = async () => {
         try {
@@ -312,6 +314,16 @@ function StockSummary() {
         return "In Stock";
     };
 
+    // item clicked: show its transaction page
+    if (selectedItem) {
+        return (
+            <ItemTransactions
+                item={selectedItem}
+                onBack={() => setSelectedItem(null)}
+            />
+        );
+    }
+
     return (
         <div className="stock-summary">
 
@@ -443,7 +455,14 @@ function StockSummary() {
                                         <td>{index + 1}</td>
 
                                         <td className="stock-item-name">
-                                            {item.itemName}
+                                            <button
+                                                type="button"
+                                                title="View transactions"
+                                                onClick={() => setSelectedItem(item)}
+                                                style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "#2563eb", cursor: "pointer" }}
+                                            >
+                                                {item.itemName}
+                                            </button>
                                             {item.sku && (
                                                 <small>{item.sku}</small>
                                             )}

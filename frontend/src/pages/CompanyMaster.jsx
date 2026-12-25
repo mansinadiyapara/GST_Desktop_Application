@@ -103,10 +103,10 @@ const stateMismatch = (form) => {
     return "";
 };
 
-// main cities of each state; a city that is not listed is not checked
+// main cities of each state; add more here when needed
 const STATE_CITIES = {
     "Gujarat": "ahmedabad,surat,vadodara,baroda,rajkot,bhavnagar,jamnagar,junagadh,gandhinagar,anand,nadiad,mehsana,morbi,bharuch,ankleshwar,vapi,valsad,navsari,porbandar,surendranagar,bhuj,gandhidham,palanpur,patan,amreli,botad,dahod,godhra,himatnagar,veraval",
-    "Maharashtra": "mumbai,pune,nagpur,nashik,thane,navi mumbai,solapur,kolhapur,amravati,sangli,akola,latur,jalgaon,aurangabad",
+    "Maharashtra": "mumbai,pune,nagpur,nashik,thane,navi mumbai,solapur,kolhapur,amravati,sangli,akola,latur,jalgaon,aurangabad,chhatrapati sambhajinagar",
     "Rajasthan": "jaipur,jodhpur,udaipur,kota,ajmer,bikaner,alwar,bhilwara,sikar",
     "Madhya Pradesh": "indore,bhopal,gwalior,jabalpur,ujjain,sagar,ratlam,rewa",
     "Uttar Pradesh": "lucknow,kanpur,agra,varanasi,noida,ghaziabad,prayagraj,meerut,bareilly,aligarh,moradabad,gorakhpur,mathura",
@@ -129,21 +129,31 @@ const STATE_CITIES = {
     "Goa": "panaji,margao,vasco da gama,mapusa",
     "Jammu and Kashmir": "srinagar,jammu",
     "Chandigarh": "chandigarh",
+    "Arunachal Pradesh": "itanagar,naharlagun,pasighat,tawang,ziro",
+    "Nagaland": "kohima,dimapur,mokokchung",
+    "Manipur": "imphal,thoubal,churachandpur",
+    "Mizoram": "aizawl,lunglei,champhai",
+    "Tripura": "agartala,udaipur,dharmanagar",
+    "Meghalaya": "shillong,tura,jowai",
+    "Sikkim": "gangtok,namchi,gyalshing",
+    "Dadra and Nagar Haveli and Daman and Diu": "daman,diu,silvassa",
+    "Lakshadweep": "kavaratti,agatti,minicoy",
+    "Puducherry": "puducherry,pondicherry,karaikal,mahe,yanam",
+    "Andaman and Nicobar Islands": "port blair,sri vijaya puram",
+    "Ladakh": "leh,kargil"
 };
 
-// error when the city belongs to another state
+// error when the city is not in the selected state's list
 const cityMismatch = (form) => {
-    const city = String(form.city || "").trim().toLowerCase();
-    const companyCode = findStateCode(form.state);
-    if (!city || !companyCode) return "";
+    const city = String(form.city || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (!city) return "";
 
-    const states = Object.keys(STATE_CITIES).filter((name) =>
-        STATE_CITIES[name].split(",").includes(city)
-    );
+    const stateName = GST_STATES[findStateCode(form.state)];
+    if (!stateName) return "Select a state for this city.";
 
-    return states.length && !states.includes(GST_STATES[companyCode])
-        ? `${form.city.trim()} is in ${states.join(" or ")}, not ${GST_STATES[companyCode]}.`
-        : "";
+    return (STATE_CITIES[stateName] || "").split(",").includes(city)
+        ? ""
+        : `${form.city.trim()} is not in the city list of ${stateName}.`;
 };
 
 function CompanyMaster() {
@@ -215,6 +225,8 @@ function CompanyMaster() {
 
         if (["gstin", "pan"].includes(name)) value = value.toUpperCase();
         if (["validFrom", "validTo"].includes(name)) value = maskDate(value);
+        // PIN code: digits only, at most 6
+        if (name === "pincode") value = value.replace(/\D/g, "").slice(0, 6);
 
         setForm(prev => {
             const next = { ...prev, [name]: value };
@@ -240,7 +252,9 @@ function CompanyMaster() {
         setErrors(prev => ({
             ...prev,
             [name]: "",
-            ...(name === "registrationType" ? { gstin: "" } : {})
+            ...(name === "state" ? { city: "" } : {}),
+            ...(name === "gstin" ? { pan: "", state: "", city: "" } : {}),
+            ...(name === "registrationType" ? { gstin: "", pan: "" } : {})
         }));
     };
 
@@ -343,6 +357,30 @@ function CompanyMaster() {
             ) {
                 newErrors.gstin = "Enter a valid GSTIN format";
             }
+        }
+
+        // PIN code must be exactly 6 digits
+        if (form.pincode && !/^[1-9][0-9]{5}$/.test(form.pincode)) {
+            newErrors.pincode = "PIN code must be exactly 6 digits";
+        }
+
+        // PAN format, GSTIN match and duplicate checks
+        const gstin = form.registrationType === "Unregistered"
+            ? ""
+            : String(form.gstin || "").trim().toUpperCase();
+        const pan = String(form.pan || "").trim().toUpperCase();
+        const others = companies.filter(c => c.id !== editingId);
+
+        if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
+            newErrors.pan = "Enter a valid PAN (e.g. ABCDE1234F)";
+        } else if (pan && gstin && gstin.slice(2, 12) !== pan) {
+            newErrors.pan = "PAN does not match the GSTIN";
+        } else if (pan && others.some(c => (c.pan || "").toUpperCase() === pan)) {
+            newErrors.pan = "This PAN is already used by another company";
+        }
+
+        if (gstin && others.some(c => (c.gstin || "").toUpperCase() === gstin)) {
+            newErrors.gstin = "This GSTIN is already used by another company";
         }
 
         if (cityMismatch(form)) {
@@ -452,19 +490,19 @@ function CompanyMaster() {
 
                 alert("Company updated successfully!");
 
-                } else {
-                    await api.post(
-                        "companies/",
-                        formData,
-                        {
-                            headers: {
-                                "Content-Type": "multipart/form-data"
-                            }
+            } else {
+                await api.post(
+                    "companies/",
+                    formData,
+                    {
+                        headers: {
+                            "Content-Type": "multipart/form-data"
                         }
-                    );
+                    }
+                );
 
-                    alert("Company added successfully!");
-                }
+                alert("Company added successfully!");
+            }
 
             // Refresh company list
             await fetchCompanies();
@@ -657,7 +695,13 @@ function CompanyMaster() {
                                     value={form.pincode}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    inputMode="numeric"
+                                    maxLength={6}
                                 />
+
+                                {errors.pincode && (
+                                    <small className="error">{errors.pincode}</small>
+                                )}
                             </div>
 
                             <div>
@@ -666,11 +710,15 @@ function CompanyMaster() {
                                     name="city"
                                     value={form.city}
                                     onChange={handleChange}
+                                    onBlur={() => setErrors(prev => ({
+                                        ...prev,
+                                        city: cityMismatch(form)
+                                    }))}
                                     readOnly={readOnly}
                                 />
 
-                                {cityMismatch(form) && (
-                                    <small className="error">{cityMismatch(form)}</small>
+                                {errors.city && (
+                                    <small className="error">{errors.city}</small>
                                 )}
                             </div>
 
@@ -825,7 +873,12 @@ function CompanyMaster() {
                                     value={form.pan}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    maxLength={10}
                                 />
+
+                                {errors.pan && (
+                                    <small className="error">{errors.pan}</small>
+                                )}
                             </div>
 
                         </div>

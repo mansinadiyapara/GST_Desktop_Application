@@ -306,142 +306,56 @@ const saleToApi = (form, totals, roundOff, grandTotal, taxType) => ({
    PRINT INVOICE
 ===================================================== */
 
-function printSale(sale) {
-  const f = sale.form;
-  const taxType = getTaxType(f.placeOfSupply);
-  const t = computeTotals(f.items, taxType);
-  const roundOff = sale.amount - t.total;
+// 1234.5 -> "Rupees One Thousand Two Hundred Thirty Four and Fifty Paise Only"
+function amountInWords(amount) {
+  const ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen",
+    "Eighteen", "Nineteen"];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
 
-  const lines = f.items.map((item, index) => {
+  const two = (n) =>
+    n < 20 ? ones[n] : `${tens[Math.floor(n / 10)]} ${ones[n % 10]}`.trim();
+
+  // Indian system: crore, lakh, thousand, hundred
+  const words = (n) => {
+    const parts = [];
+    if (n >= 10000000) parts.push(`${words(Math.floor(n / 10000000))} Crore`);
+    if (n % 10000000 >= 100000) parts.push(`${two(Math.floor((n % 10000000) / 100000))} Lakh`);
+    if (n % 100000 >= 1000) parts.push(`${two(Math.floor((n % 100000) / 1000))} Thousand`);
+    if (n % 1000 >= 100) parts.push(`${ones[Math.floor((n % 1000) / 100)]} Hundred`);
+    if (n % 100) parts.push(two(n % 100));
+    return parts.join(" ");
+  };
+
+  const paise = Math.round(Math.abs(amount) * 100);
+  const rupees = Math.floor(paise / 100);
+  const rest = paise % 100;
+
+  return `Rupees ${words(rupees) || "Zero"}${rest ? ` and ${two(rest)} Paise` : ""} Only`;
+}
+
+// one row per HSN code + GST rate
+function hsnSummary(items, taxType) {
+  const rows = {};
+
+  items.forEach((item) => {
     const line = calculateLine(item, taxType);
+    const key = `${item.hsnCode || "-"}|${item.taxRate}`;
+    const row = (rows[key] ||= {
+      hsn: item.hsnCode || "-", rate: item.taxRate,
+      taxable: 0, cgst: 0, sgst: 0, igst: 0, tax: 0,
+    });
 
-    return `
-      <tr>
-        <td>${index + 1}</td>
-        <td>${escapeHtml(item.itemName)}</td>
-        <td class="r">${escapeHtml(item.qty)} ${escapeHtml(item.unit)}</td>
-        <td class="r">${money(item.price)}</td>
-        <td class="r">${escapeHtml(item.taxRate)}%</td>
-        <td class="r">${money(line.taxable)}</td>
-        <td class="r">${money(line.cgst)}</td>
-        <td class="r">${money(line.sgst)}</td>
-        <td class="r">${money(line.igst)}</td>
-        <td class="r">${money(line.total)}</td>
-      </tr>
-    `;
-  }).join("");
+    ["taxable", "cgst", "sgst", "igst", "tax"].forEach((k) => {
+      row[k] += line[k];
+    });
+  });
 
-  const taxRows = taxType === "INTRA"
-    ? `
-      <div><span>CGST</span><span>${money(t.cgst)}</span></div>
-      <div><span>SGST</span><span>${money(t.sgst)}</span></div>
-    `
-    : taxType === "INTER"
-      ? `<div><span>IGST</span><span>${money(t.igst)}</span></div>`
-      : "";
+  return Object.values(rows);
+}
 
-  const html = `
-    <!doctype html>
-    <html>
-    <head>
-      <meta charset="utf-8" />
-      <title>Invoice ${escapeHtml(sale.invoiceNo)}</title>
-      <style>
-        body {
-          font-family: Arial, sans-serif;
-          color: #111;
-          margin: 32px;
-          font-size: 13px;
-        }
-        h1 { margin: 0 0 4px; font-size: 22px; }
-        .meta {
-          display: flex;
-          justify-content: space-between;
-          margin: 16px 0;
-        }
-        .meta div { line-height: 1.7; }
-        table {
-          width: 100%;
-          border-collapse: collapse;
-          margin-top: 12px;
-        }
-        th, td {
-          border: 1px solid #999;
-          padding: 6px;
-          text-align: left;
-        }
-        th { background: #f1f1f1; }
-        .r { text-align: right; }
-        .totals {
-          margin-top: 12px;
-          margin-left: auto;
-          width: 280px;
-        }
-        .totals div {
-          display: flex;
-          justify-content: space-between;
-          padding: 4px 0;
-        }
-        .grand {
-          border-top: 2px solid #111;
-          font-weight: bold;
-          font-size: 15px;
-          margin-top: 4px;
-          padding-top: 6px;
-        }
-      </style>
-    </head>
-    <body>
-      <h1>Tax Invoice</h1>
-
-      <div class="meta">
-        <div>
-          <strong>${escapeHtml(f.customer)}</strong><br />
-          ${escapeHtml(f.address).replace(/\n/g, "<br />")}<br />
-          Place of Supply: ${escapeHtml(f.placeOfSupply)}<br />
-          GST Type: ${taxType === "INTRA" ? "CGST + SGST" : taxType === "INTER" ? "IGST" : "Not Selected"}
-        </div>
-
-        <div>
-          Invoice No: <strong>${escapeHtml(sale.invoiceNo)}</strong><br />
-          Date: ${escapeHtml(showDate(sale.date))}<br />
-          Ref: ${escapeHtml(sale.invoiceRef)}
-          ${f.customerRef ? `<br />PO / Ref: ${escapeHtml(f.customerRef)}` : ""}
-        </div>
-      </div>
-
-      <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Item</th>
-            <th>Qty</th>
-            <th>Price</th>
-            <th>GST %</th>
-            <th>Taxable</th>
-            <th>CGST</th>
-            <th>SGST</th>
-            <th>IGST</th>
-            <th>Amount</th>
-          </tr>
-        </thead>
-        <tbody>${lines}</tbody>
-      </table>
-
-      <div class="totals">
-        <div><span>Taxable</span><span>${money(t.taxable)}</span></div>
-        ${taxRows}
-        <div><span>Total Tax</span><span>${money(t.tax)}</span></div>
-        <div><span>Round Off</span><span>${money(roundOff)}</span></div>
-        <div class="grand">
-          <span>Total</span>
-          <span>₹ ${money(sale.amount)}</span>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-
+async function printSale(sale, companyId) {
+  // open first: a window opened after "await" gets blocked
   const win = window.open("", "_blank");
 
   if (!win) {
@@ -449,10 +363,225 @@ function printSale(sale) {
     return;
   }
 
+  win.document.write("<p>Preparing invoice...</p>");
+
+  let company = {};
+
+  try {
+    if (companyId) {
+      company = (await api.get(`companies/${companyId}/`)).data;
+    }
+  } catch (error) {
+    console.error("Company load error:", error);
+    alert("Company details could not be loaded. The invoice has no seller details.");
+  }
+
+  const f = sale.form;
+  const e = escapeHtml;
+  const taxType = getTaxType(f.placeOfSupply);
+  const t = computeTotals(f.items, taxType);
+  const roundOff = sale.amount - t.total;
+
+  const title =
+    company.registrationType === "Composition" ? "Bill of Supply"
+      : company.registrationType === "Unregistered" ? "Invoice"
+        : "Tax Invoice";
+
+  const taxHeads =
+    taxType === "INTRA" ? [["CGST", "cgst"], ["SGST", "sgst"]]
+      : taxType === "INTER" ? [["IGST", "igst"]]
+        : [];
+
+  const image = (src, cls) =>
+    src ? `<img class="${cls}" src="${e(src)}" alt="" />` : "";
+
+  const itemRows = f.items.map((item, index) => {
+    const line = calculateLine(item, taxType);
+
+    return `
+      <tr>
+        <td><span class="num">${index + 1}</span></td>
+        <td><b>${e(item.itemName)}</b><small>HSN ${e(item.hsnCode || "-")}</small></td>
+        <td class="r">${e(item.qty)} ${e(item.unit)}</td>
+        <td class="r">${money(item.price)}</td>
+        <td class="r">${e(item.taxRate)}%</td>
+        <td class="r">${money(line.taxable)}</td>
+        <td class="r"><b>${money(line.total)}</b></td>
+      </tr>`;
+  }).join("");
+
+  const summaryRows = hsnSummary(f.items, taxType).map((row) => `
+    <tr>
+      <td>${e(row.hsn)}</td>
+      <td class="r">${e(row.rate)}%</td>
+      <td class="r">${money(row.taxable)}</td>
+      ${taxHeads.map(([, key]) => `<td class="r">${money(row[key])}</td>`).join("")}
+      <td class="r">${money(row.tax)}</td>
+    </tr>`).join("");
+
+  const totalRow = (label, value) =>
+    `<div class="line"><span>${label}</span><span>${money(value)}</span></div>`;
+
+  const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${title} ${e(sale.invoiceNo)}</title>
+  <style>
+    @page { size: A4; margin: 8mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; color: #1f2937; }
+    .sheet { border-left: 10px solid #0f766e; padding: 4px 0 4px 18px; }
+
+    .head { display: flex; justify-content: space-between; gap: 16px; }
+    .seller { display: flex; gap: 12px; }
+    .logo { max-width: 80px; max-height: 70px; object-fit: contain; }
+    .seller h1 { font-size: 22px; color: #0f766e; }
+    .muted { color: #6b7280; line-height: 1.6; }
+
+    .ticket { background: #0f766e; color: #fff; border-radius: 0 0 0 28px;
+              padding: 12px 20px; text-align: right; min-width: 210px; }
+    .ticket span { display: block; font-size: 10px; letter-spacing: 3px; text-transform: uppercase; }
+    .ticket strong { display: block; font-size: 20px; margin: 2px 0; }
+
+    .cards { display: flex; gap: 10px; margin: 16px 0; }
+    .card { flex: 1; background: #f0fdfa; border-radius: 10px; padding: 10px 12px; line-height: 1.6; }
+    .card h3 { font-size: 10px; letter-spacing: 2px; color: #0f766e; text-transform: uppercase; }
+
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; font-size: 10px; letter-spacing: 1px; text-transform: uppercase;
+         color: #0f766e; border-top: 2px solid #0f766e; border-bottom: 2px solid #0f766e; padding: 7px 6px; }
+    td { padding: 7px 6px; border-bottom: 1px dashed #cbd5e1; vertical-align: top; }
+    tr { break-inside: avoid; }
+    td small { display: block; color: #6b7280; }
+    .r { text-align: right; }
+    .num { display: inline-block; width: 20px; height: 20px; border-radius: 50%;
+           background: #ccfbf1; text-align: center; line-height: 20px; font-size: 10px; }
+
+    .bottom { display: flex; gap: 20px; margin-top: 16px; align-items: flex-start; break-inside: avoid; }
+    .left { flex: 1; }
+    .summary th, .summary td { font-size: 10px; padding: 4px 6px; }
+    .words { margin-top: 10px; border: 1px dashed #0f766e; border-radius: 8px; padding: 8px 10px; }
+    .totals { width: 250px; }
+    .line { display: flex; justify-content: space-between; padding: 4px 10px; }
+    .grand { background: #0f766e; color: #fff; border-radius: 10px; padding: 10px;
+             display: flex; justify-content: space-between; font-size: 17px; font-weight: 700; margin-top: 6px; }
+
+    .sign { display: flex; justify-content: space-between; align-items: flex-end;
+            margin-top: 28px; break-inside: avoid; }
+    .stamp, .signature { max-width: 110px; max-height: 70px; object-fit: contain; }
+    .signbox { text-align: center; min-width: 200px; }
+    .signbox p { border-top: 1px solid #1f2937; padding-top: 4px; margin-top: 4px; }
+    .thanks { text-align: center; margin-top: 18px; color: #0f766e; letter-spacing: 3px; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+
+    <div class="head">
+      <div class="seller">
+        ${image(company.logo, "logo")}
+        <div>
+          <h1>${e(company.companyName)}</h1>
+          <div class="muted">
+            ${e([company.address, company.city, company.state, company.pincode].filter(Boolean).join(", "))}<br />
+            ${e([company.contact, company.email].filter(Boolean).join(" | "))}<br />
+            ${company.gstin ? `GSTIN: <b>${e(company.gstin)}</b>` : ""}
+          </div>
+        </div>
+      </div>
+
+      <div class="ticket">
+        <span>${title}</span>
+        <strong>${e(sale.invoiceNo)}</strong>
+        ${e(showDate(sale.date))}
+      </div>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <h3>Billed To</h3>
+        <b>${e(f.customer)}</b><br />
+        ${e(f.address).replace(/\n/g, "<br />")}
+      </div>
+      <div class="card">
+        <h3>Supply</h3>
+        Place: <b>${e(f.placeOfSupply)}</b><br />
+        Payment: ${f.cashInvoice ? "Cash" : "Credit"}
+        ${f.dueDate ? `<br />Due Date: ${e(showDate(f.dueDate))}` : ""}
+      </div>
+      <div class="card">
+        <h3>Reference</h3>
+        Ref: ${e(sale.invoiceRef)}
+        ${f.customerRef ? `<br />PO No: ${e(f.customerRef)}` : ""}
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>#</th><th>Item</th><th class="r">Qty</th><th class="r">Price</th>
+          <th class="r">GST</th><th class="r">Taxable</th><th class="r">Amount</th>
+        </tr>
+      </thead>
+      <tbody>${itemRows}</tbody>
+    </table>
+
+    <div class="bottom">
+      <div class="left">
+        <table class="summary">
+          <thead>
+            <tr>
+              <th>HSN</th><th class="r">Rate</th><th class="r">Taxable</th>
+              ${taxHeads.map(([label]) => `<th class="r">${label}</th>`).join("")}
+              <th class="r">Tax</th>
+            </tr>
+          </thead>
+          <tbody>${summaryRows}</tbody>
+        </table>
+
+        <div class="words">${amountInWords(sale.amount)}</div>
+        ${f.remark ? `<p class="muted">Note: ${e(f.remark)}</p>` : ""}
+        ${company.registrationType === "Composition"
+          ? `<p class="muted">Composition taxable person, not eligible to collect tax on supplies.</p>`
+          : ""}
+      </div>
+
+      <div class="totals">
+        ${totalRow("Taxable", t.taxable)}
+        ${taxHeads.map(([label, key]) => totalRow(label, t[key])).join("")}
+        ${totalRow("Round Off", roundOff)}
+        <div class="grand"><span>Total</span><span>₹ ${money(sale.amount)}</span></div>
+      </div>
+    </div>
+
+    <div class="sign">
+      <div class="signbox">${image(company.stamp, "stamp")}<p>Company Stamp</p></div>
+      <div class="signbox">
+        ${image(company.signature, "signature")}
+        <p>Authorised Signatory<br />for ${e(company.companyName)}</p>
+      </div>
+    </div>
+
+    <div class="thanks">THANK YOU FOR YOUR BUSINESS</div>
+  </div>
+</body>
+</html>`;
+
   win.document.open();
   win.document.write(html);
   win.document.close();
   win.focus();
+
+  // wait for logo, stamp and signature before printing
+  await Promise.all(
+    Array.from(win.document.images).map((img) =>
+      img.complete
+        ? null
+        : new Promise((done) => { img.onload = img.onerror = done; })
+    )
+  );
 
   setTimeout(() => win.print(), 300);
 }
@@ -1813,7 +1942,7 @@ export default function SaleMaster() {
                         <button
                           className="sr-action-btn"
                           title="Print"
-                          onClick={() => printSale(sale)}
+                          onClick={() => printSale(sale, openedCompany?.id)}
                         >
                           <IconPrint />
                         </button>

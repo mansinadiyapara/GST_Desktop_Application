@@ -20,7 +20,7 @@ import Payment from "./pages/Payment";
 import PaymentLedger from "./pages/PaymentLedger";
 import Receipt from "./pages/Receipt";
 import ExpenseMaster from "./pages/ExpenseMaster";
-import Setting from "./pages/Setting";
+import Setting, { GlobalShortcuts } from "./pages/Setting";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/login";
 import Signup from "./pages/Signup";
@@ -146,6 +146,9 @@ function App() {
     return (
 
         <div className="app-container">
+
+            {/* Keyboard shortcuts for the whole app */}
+            <GlobalShortcuts onOpenPage={openPage} />
 
             {/* Application Title Bar */}
             <TitleBar />
