@@ -1,0 +1,1028 @@
+[
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$O7B7RJ020v9LYr9uaeMRhY$1Yj/JCoF71CcdLS3LI7/nrXvzHEj4EB73m/MwSZok0A=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "mansi",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-17T07:45:53.161Z",
+    "email": "mansinadiyapara1306@gmail.com",
+    "phone": "+919723592127",
+    "parent": null,
+    "module_permissions": {},
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": []
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$wUnTFnsS0sN1x8hGHXQUnt$gS2Q+8EHgsEImWDxMVxr5F/Tv7IXztzTJJnQ54cwIpQ=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "abc",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-17T07:56:05.509Z",
+    "email": "abc@gmail.com",
+    "phone": "+919723592127",
+    "parent": null,
+    "module_permissions": {},
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": []
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$4gvPPsGCYO10vt2B8Rpn6d$u5mzYmUUGc+UMeFEczOrBLdRkt1ajl/xaDlrKOS1kj0=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "admin1",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-21T05:43:53.562Z",
+    "email": "admin1@test.com",
+    "phone": "",
+    "parent": null,
+    "module_permissions": {},
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": []
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$AS7yGNwU6DSM4th0AZpPmt$d44QQlXjbAJ7FbQ+CQ0MWuh0h1+KGjRrnQtf2K1tjAE=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "admin1_29999",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-21T05:45:18.755Z",
+    "email": "admin1_29999@test.com",
+    "phone": "",
+    "parent": null,
+    "module_permissions": {},
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": []
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$KnJIr1YaNJGec8r9klZhhO$LhYooRnxAwmfWXiX13E8LKjwd5s/Pxmqcn5fwY6ZlJQ=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "sub1_29999",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-21T05:45:20.715Z",
+    "email": "sub1_29999@test.com",
+    "phone": "",
+    "parent": [
+      "admin1_29999"
+    ],
+    "module_permissions": {
+      "company": [
+        "view"
+      ],
+      "item": [
+        "view",
+        "add"
+      ]
+    },
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": [
+      3
+    ]
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$CUJvBgPfHwcoWb3s1xEnSc$mfPLYsLs1kyZhIzXu1HTg6GhACfCYLf5vabamCVMhiA=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "admin2_29999",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-21T05:45:25.626Z",
+    "email": "admin2_29999@test.com",
+    "phone": "",
+    "parent": null,
+    "module_permissions": {},
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": []
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$CuYyEmJPPWOhBC6tlY9sgO$kBZX67wj+83Y3uKI67jKzxCkbW1QluMYVhlw5k2mujs=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "admin1_38147",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-21T05:46:19.935Z",
+    "email": "admin1_38147@test.com",
+    "phone": "",
+    "parent": null,
+    "module_permissions": {},
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": []
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$LmQdNFO6kbYoUDbBhh77mE$mHGis635vSRyvA6XVlijR9bJYqX98mA962Ggf4tVQ+o=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "sub1_38147",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-21T05:46:21.819Z",
+    "email": "sub1_38147@test.com",
+    "phone": "",
+    "parent": [
+      "admin1_38147"
+    ],
+    "module_permissions": {
+      "company": [
+        "view"
+      ],
+      "item": [
+        "view",
+        "add"
+      ]
+    },
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": [
+      4
+    ]
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$bntyu5ZAGAjxj0wu8XhDu9$azznhmQEEewRr6U8gQ30uoKQTFJBWRC2T4kK1EZlyoQ=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "admin2_38147",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-21T05:46:26.157Z",
+    "email": "admin2_38147@test.com",
+    "phone": "",
+    "parent": null,
+    "module_permissions": {},
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": []
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$O2qeSbPLWv3LZBvHALWHOp$BGDMh8nQszUM5f/lcoAml8cvrZwOHW6j7xQJ+3Y6fiE=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "admin1_01758",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-21T05:49:52.557Z",
+    "email": "admin1_01758@test.com",
+    "phone": "",
+    "parent": null,
+    "module_permissions": {},
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": []
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$fgY7UrM4ahUNbfuJ9ekRAf$li8RFG6GZJ6l82IGm7hgYaLl3bA+yPOU+jIDMZcLb14=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "sub1_01758",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-21T05:49:54.499Z",
+    "email": "sub1_01758@test.com",
+    "phone": "",
+    "parent": [
+      "admin1_01758"
+    ],
+    "module_permissions": {
+      "company": [
+        "view"
+      ],
+      "item": [
+        "view",
+        "add"
+      ]
+    },
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": [
+      5
+    ]
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$WxWwUSetCEcxU2y069DSO7$quS3iRMtINYjLBnFrwg1xDILh941pB5qqCDGN1MZ3pI=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "admin2_01758",
+    "first_name": "",
+    "last_name": "",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-21T05:49:59.214Z",
+    "email": "admin2_01758@test.com",
+    "phone": "",
+    "parent": null,
+    "module_permissions": {},
+    "field_permissions": {},
+    "groups": [],
+    "user_permissions": [],
+    "companies": []
+  }
+},
+{
+  "model": "accounts.user",
+  "fields": {
+    "password": "pbkdf2_sha256$1500000$mHOTIFLYqtUdQshwWbmWRm$LaUkiLgscLiE0vU3+vAmR2vvj8e4UX36I9TFAShqfn0=",
+    "last_login": null,
+    "is_superuser": false,
+    "username": "abc123",
+    "first_name": "abc",
+    "last_name": "xyz",
+    "is_staff": false,
+    "is_active": true,
+    "date_joined": "2026-12-21T07:13:12.441Z",
+    "email": "abc123@gmail.com",
+    "phone": "1234567899",
+    "parent": [
+      "mansi"
+    ],
+    "module_permissions": {
+      "company": [
+        "view",
+        "add"
+      ],
+      "item": [
+        "view"
+      ],
+      "item_group": [],
+      "ledger": [
+        "view",
+        "add",
+        "edit",
+        "delete"
+      ],
+      "ledger_group": [
+        "view",
+        "add",
+        "edit",
+        "delete"
+      ],
+      "sales": [
+        "view",
+        "add",
+        "edit",
+        "delete"
+      ],
+      "sales_return": []
+    },
+    "field_permissions": {
+      "item": [
+        "name",
+        "hsn",
+        "gst_rate",
+        "purchase_price",
+        "purchase_tax_inclusive"
+      ]
+    },
+    "groups": [],
+    "user_permissions": [],
+    "companies": [
+      6
+    ]
+  }
+},
+{
+  "model": "purchase.purchaseitem",
+  "pk": 2,
+  "fields": {
+    "purchase": 1,
+    "item_master_id": 1,
+    "name": "Mobile Phone",
+    "qty": "1.000",
+    "unit": "Nos",
+    "price": "10000.00",
+    "tax": "18.00",
+    "created_at": "2026-12-17T09:57:14.339Z"
+  }
+},
+{
+  "model": "purchase.purchaseitem",
+  "pk": 3,
+  "fields": {
+    "purchase": 2,
+    "item_master_id": 2,
+    "name": "Laptop",
+    "qty": "1.000",
+    "unit": "PCS",
+    "price": "9000.00",
+    "tax": "18.00",
+    "created_at": "2026-12-17T10:55:18.331Z"
+  }
+},
+{
+  "model": "purchase.purchaseitem",
+  "pk": 5,
+  "fields": {
+    "purchase": 4,
+    "item_master_id": 5,
+    "name": "mouse12",
+    "qty": "1.000",
+    "unit": "PCS",
+    "price": "1000.00",
+    "tax": "18.00",
+    "created_at": "2026-12-22T08:11:54.883Z"
+  }
+},
+{
+  "model": "purchase.purchaseitem",
+  "pk": 6,
+  "fields": {
+    "purchase": 3,
+    "item_master_id": 4,
+    "name": "key-board",
+    "qty": "5.000",
+    "unit": "PCS",
+    "price": "1300.00",
+    "tax": "0.25",
+    "created_at": "2026-12-23T05:22:12.932Z"
+  }
+},
+{
+  "model": "purchase.purchasereturnitem",
+  "pk": 2,
+  "fields": {
+    "purchase_return": 1,
+    "item_name": "Mobile Phone",
+    "sku": "",
+    "batch": "",
+    "expiry": null,
+    "item_remark": "",
+    "qty": "1.000",
+    "unit": "Nos",
+    "price": "10000.00",
+    "tax_rate": "18.00",
+    "hsn_code": "",
+    "return_reason": ""
+  }
+},
+{
+  "model": "purchase.purchasereturnitem",
+  "pk": 3,
+  "fields": {
+    "purchase_return": 2,
+    "item_name": "Laptop",
+    "sku": "",
+    "batch": "",
+    "expiry": null,
+    "item_remark": "",
+    "qty": "1.000",
+    "unit": "PCS",
+    "price": "9000.00",
+    "tax_rate": "18.00",
+    "hsn_code": "",
+    "return_reason": ""
+  }
+},
+{
+  "model": "purchase.purchasereturnitem",
+  "pk": 4,
+  "fields": {
+    "purchase_return": 3,
+    "item_name": "mouse12",
+    "sku": "",
+    "batch": "",
+    "expiry": null,
+    "item_remark": "",
+    "qty": "1.000",
+    "unit": "PCS",
+    "price": "1000.00",
+    "tax_rate": "18.00",
+    "hsn_code": "",
+    "return_reason": ""
+  }
+},
+{
+  "model": "sale.saleitem",
+  "pk": 1,
+  "fields": {
+    "sale": 1,
+    "item_name": "Mobile Phone",
+    "qty": "1.000",
+    "unit": "Nos",
+    "price": "12000.00",
+    "tax_rate": "18.00",
+    "hsn_code": ""
+  }
+},
+{
+  "model": "sale.saleitem",
+  "pk": 2,
+  "fields": {
+    "sale": 2,
+    "item_name": "mouse",
+    "qty": "1.000",
+    "unit": "PCS",
+    "price": "400.00",
+    "tax_rate": "18.00",
+    "hsn_code": ""
+  }
+},
+{
+  "model": "sale.saleitem",
+  "pk": 3,
+  "fields": {
+    "sale": 3,
+    "item_name": "key-board",
+    "qty": "1.000",
+    "unit": "PCS",
+    "price": "1200.00",
+    "tax_rate": "18.00",
+    "hsn_code": ""
+  }
+},
+{
+  "model": "sale.saleitem",
+  "pk": 4,
+  "fields": {
+    "sale": 4,
+    "item_name": "mouse12",
+    "qty": "1.000",
+    "unit": "PCS",
+    "price": "1100.00",
+    "tax_rate": "18.00",
+    "hsn_code": ""
+  }
+},
+{
+  "model": "sale.salesreturnitem",
+  "pk": 1,
+  "fields": {
+    "sales_return": 1,
+    "item_name": "Mobile Phone",
+    "sku": "",
+    "batch": "",
+    "expiry": null,
+    "item_remark": "",
+    "qty": "1.000",
+    "unit": "Nos",
+    "price": "12000.00",
+    "tax_rate": "18.00",
+    "hsn_code": "",
+    "return_reason": ""
+  }
+},
+{
+  "model": "sale.salesreturnitem",
+  "pk": 2,
+  "fields": {
+    "sales_return": 2,
+    "item_name": "mouse",
+    "sku": "",
+    "batch": "",
+    "expiry": null,
+    "item_remark": "",
+    "qty": "1.000",
+    "unit": "PCS",
+    "price": "400.00",
+    "tax_rate": "18.00",
+    "hsn_code": "",
+    "return_reason": ""
+  }
+},
+{
+  "model": "sale.salesreturnitem",
+  "pk": 3,
+  "fields": {
+    "sales_return": 3,
+    "item_name": "mouse12",
+    "sku": "",
+    "batch": "",
+    "expiry": null,
+    "item_remark": "",
+    "qty": "1.000",
+    "unit": "PCS",
+    "price": "1100.00",
+    "tax_rate": "18.00",
+    "hsn_code": "",
+    "return_reason": ""
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 1,
+  "fields": {
+    "code": "BAG",
+    "name": "Bags",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 2,
+  "fields": {
+    "code": "BDL",
+    "name": "Bundles",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 3,
+  "fields": {
+    "code": "BOX",
+    "name": "Boxes",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 4,
+  "fields": {
+    "code": "BTL",
+    "name": "Bottles",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 5,
+  "fields": {
+    "code": "CAN",
+    "name": "Cans",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 6,
+  "fields": {
+    "code": "DOZ",
+    "name": "Dozens",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 7,
+  "fields": {
+    "code": "GMS",
+    "name": "Grams",
+    "decimal_places": 2,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 8,
+  "fields": {
+    "code": "KGS",
+    "name": "Kilograms",
+    "decimal_places": 3,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 9,
+  "fields": {
+    "code": "LTR",
+    "name": "Litres",
+    "decimal_places": 2,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 10,
+  "fields": {
+    "code": "MTR",
+    "name": "Meters",
+    "decimal_places": 2,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 11,
+  "fields": {
+    "code": "NOS",
+    "name": "Numbers",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 12,
+  "fields": {
+    "code": "PAC",
+    "name": "Packets",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 13,
+  "fields": {
+    "code": "PCS",
+    "name": "Pieces",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 14,
+  "fields": {
+    "code": "PRS",
+    "name": "Pairs",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 15,
+  "fields": {
+    "code": "QTL",
+    "name": "Quintals",
+    "decimal_places": 2,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 16,
+  "fields": {
+    "code": "ROL",
+    "name": "Rolls",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 17,
+  "fields": {
+    "code": "SET",
+    "name": "Sets",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 18,
+  "fields": {
+    "code": "SQF",
+    "name": "Square Feet",
+    "decimal_places": 2,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 19,
+  "fields": {
+    "code": "TON",
+    "name": "Tonnes",
+    "decimal_places": 3,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "units.unit",
+  "pk": 20,
+  "fields": {
+    "code": "UNT",
+    "name": "Units",
+    "decimal_places": 0,
+    "status": "Active",
+    "is_deleted": false
+  }
+},
+{
+  "model": "company.company",
+  "pk": 1,
+  "fields": {
+    "created_by": null,
+    "company_name": "Demo Traders",
+    "address": "",
+    "pincode": "",
+    "city": "",
+    "state": "Gujarat",
+    "contact": "",
+    "email": "",
+    "registration_type": "Regular",
+    "gstin": "24ABCDE1234F1Z5",
+    "state_code": "24",
+    "pan": "ABCDE1234F",
+    "valid_from": null,
+    "valid_to": null,
+    "logo": "",
+    "stamp": "",
+    "signature": "",
+    "status": "Active",
+    "deleted": false,
+    "created_at": "2026-12-17T07:35:30.249Z",
+    "updated_at": "2026-12-17T07:35:30.249Z"
+  }
+},
+{
+  "model": "company.company",
+  "pk": 2,
+  "fields": {
+    "created_by": null,
+    "company_name": "Balaji",
+    "address": "Randal Krupa, Rajdeep Society Street No.1, Opp. Shiv Complex, Mavdi Plot, Rajkot, Gujarat, 360004",
+    "pincode": "360004",
+    "city": "RAJKOT",
+    "state": "Gujarat",
+    "contact": "09723592127",
+    "email": "mansinadiyapara1306@gmail.com",
+    "registration_type": "Regular",
+    "gstin": "24AABCU9355J1ZO",
+    "state_code": "Gujarat",
+    "pan": "AABCU9355J",
+    "valid_from": "2020-06-17",
+    "valid_to": "2026-12-17",
+    "logo": "companies/logos/premium_photo-1661425715124-310ec1b49b8a.png",
+    "stamp": "companies/stamps/photo-1661870139279-95fecab7c53a.png",
+    "signature": "companies/signatures/photo-1654277041042-8927699fcfd2.png",
+    "status": "Active",
+    "deleted": false,
+    "created_at": "2026-12-17T07:51:42.062Z",
+    "updated_at": "2026-12-17T07:51:42.062Z"
+  }
+},
+{
+  "model": "company.company",
+  "pk": 3,
+  "fields": {
+    "created_by": [
+      "admin1_29999"
+    ],
+    "company_name": "Test Co 29999",
+    "address": "",
+    "pincode": "",
+    "city": "",
+    "state": "",
+    "contact": "",
+    "email": "",
+    "registration_type": "Regular",
+    "gstin": "24ABCDE29999F1Z",
+    "state_code": "",
+    "pan": "",
+    "valid_from": null,
+    "valid_to": null,
+    "logo": "",
+    "stamp": "",
+    "signature": "",
+    "status": "Active",
+    "deleted": false,
+    "created_at": "2026-12-21T05:45:20.655Z",
+    "updated_at": "2026-12-21T05:45:20.655Z"
+  }
+},
+{
+  "model": "company.company",
+  "pk": 4,
+  "fields": {
+    "created_by": [
+      "admin1_38147"
+    ],
+    "company_name": "Test Co 38147",
+    "address": "",
+    "pincode": "",
+    "city": "",
+    "state": "",
+    "contact": "",
+    "email": "",
+    "registration_type": "Regular",
+    "gstin": "24ABCDE38147F1Z",
+    "state_code": "",
+    "pan": "",
+    "valid_from": null,
+    "valid_to": null,
+    "logo": "",
+    "stamp": "",
+    "signature": "",
+    "status": "Active",
+    "deleted": false,
+    "created_at": "2026-12-21T05:46:21.777Z",
+    "updated_at": "2026-12-21T05:46:21.777Z"
+  }
+},
+{
+  "model": "company.company",
+  "pk": 5,
+  "fields": {
+    "created_by": [
+      "admin1_01758"
+    ],
+    "company_name": "Test Co 01758",
+    "address": "",
+    "pincode": "",
+    "city": "",
+    "state": "",
+    "contact": "",
+    "email": "",
+    "registration_type": "Regular",
+    "gstin": "24ABCDE01758F1Z",
+    "state_code": "",
+    "pan": "",
+    "valid_from": null,
+    "valid_to": null,
+    "logo": "",
+    "stamp": "",
+    "signature": "",
+    "status": "Active",
+    "deleted": false,
+    "created_at": "2026-12-21T05:49:54.446Z",
+    "updated_at": "2026-12-21T05:49:54.446Z"
+  }
+},
+{
+  "model": "company.company",
+  "pk": 6,
+  "fields": {
+    "created_by": [
+      "mansi"
+    ],
+    "company_name": "ABC traders",
+    "address": "Randal Krupa, Rajdeep Society Street No.1, Opp. Shiv Complex, Mavdi Plot, Rajkot, Gujarat, 360004",
+    "pincode": "360004",
+    "city": "RAJKOT",
+    "state": "Gujarat",
+    "contact": "09723592127",
+    "email": "mansinadiyapara1306@gmail.com",
+    "registration_type": "Regular",
+    "gstin": "24AAACC1206D1ZM",
+    "state_code": "24 - Gujarat",
+    "pan": "AAACC1206D",
+    "valid_from": "2020-01-21",
+    "valid_to": "2030-01-21",
+    "logo": "companies/logos/photo-1654277041042-8927699fcfd2.png",
+    "stamp": "companies/stamps/7435e48e-a700-4c6f-9145-66f344b17bbd_uMvqeAV.jpg",
+    "signature": "companies/signatures/Pi7_Tool_d6dbb21d-536b-43f7-afc4-006a6a1d8c80_hUlwYc8.jpg",
+    "status": "Active",
+    "deleted": false,
+    "created_at": "2026-12-21T06:30:32.560Z",
+    "updated_at": "2026-12-24T06:03:18.811Z"
+  }
+},
+{
+  "model": "company.company",
+  "pk": 7,
+  "fields": {
+    "created_by": [
+      "mansi"
+    ],
+    "company_name": "Demo Traders",
+    "address": "uiytre4w3qerfgf",
+    "pincode": "360004",
+    "city": "RAJKOT",
+    "state": "Gujarat",
+    "contact": "09723592127",
+    "email": "twinkalnadiyapara@gmail.com",
+    "registration_type": "Composition",
+    "gstin": "",
+    "state_code": "24",
+    "pan": "ABCDE1234F",
+    "valid_from": "2027-01-01",
+    "valid_to": "2027-01-10",
+    "logo": "",
+    "stamp": "",
+    "signature": "",
+    "status": "Active",
+    "deleted": false,
+    "created_at": "2026-12-22T06:37:32.830Z",
+    "updated_at": "2026-12-22T06:37:32.830Z"
+  }
+},
+{
+  "model": "company.company",
+  "pk": 8,
+  "fields": {
+    "created_by": [
+      "mansi"
+    ],
+    "company_name": "demo",
+    "address": "demo",
+    "pincode": "360003",
+    "city": "rajkot",
+    "state": "gujarat",
+    "contact": "7990795551",
+    "email": "demo@gmail.com",
+    "registration_type": "Unregistered",
+    "gstin": "",
+    "state_code": "goa",
+    "pan": "",
+    "valid_from": "2020-05-31",
+    "valid_to": "2021-05-31",
+    "logo": "",
+    "stamp": "",
+    "signature": "",
+    "status": "Active",
+    "deleted": false,
+    "created_at": "2026-12-23T09:38:59.608Z",
+    "updated_at": "2026-12-23T09:45:20.816Z"
+  }
+}
+]
