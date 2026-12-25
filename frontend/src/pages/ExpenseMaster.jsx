@@ -43,6 +43,13 @@ const request = async (url, options = {}) => {
 const paymentModes = ["Cash", "Bank Transfer", "UPI", "Card", "Cheque"];
 const gstRates = [0, 5, 12, 18, 28];
 
+// "Cash" / "Petty Cash" type ledgers (not bank "Cash Credit" accounts)
+const isCashLedger = (ledger) => {
+    const name = String(ledger.name || "").trim().toLowerCase();
+    const text = `${name} ${ledger.group_name ?? ledger.groupName ?? ""}`.toLowerCase();
+    return name === "cash" || (/cash/.test(text) && !/bank|credit/.test(text));
+};
+
 const todayISO = () => {
     const d = new Date();
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -257,7 +264,7 @@ function DateInput({ value, onChange, className }) {
 
 function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) {
 
-    const { expenseLedgers, bankLedgers, vendors, nextVoucherNo: voucherNo } = masters;
+    const { expenseLedgers, bankLedgers, nextVoucherNo: voucherNo } = masters;
     const [saving, setSaving] = useState(false);
 
     const readOnly = mode === "view";
@@ -283,6 +290,16 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
 
     const [error, setError] = useState("");
 
+
+    // Cash mode uses a Cash ledger automatically
+    const cashLedgers = bankLedgers.filter(isCashLedger);
+    const otherLedgers = bankLedgers.filter((l) => !isCashLedger(l));
+
+    const ledgerIdFor = (p) => {
+        if (p.mode !== "Cash") return p.ledgerId;
+        const saved = cashLedgers.find((l) => String(l.id) === String(p.ledgerId));
+        return String((saved ?? cashLedgers[0])?.id ?? "");
+    };
 
     // Totals
     const totalExpense = round(lines.reduce((sum, l) => sum + lineTotal(l), 0));
@@ -382,8 +399,14 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
 
         const paid = payLines.filter((p) => num(p.amount) > 0);
 
-        if (paid.some((p) => !p.ledgerId)) {
-            setError("Select Bank / Cash in every payment line.");
+        const missing = paid.find((p) => !ledgerIdFor(p));
+
+        if (missing) {
+            setError(
+                missing.mode === "Cash"
+                    ? "Cash ledger not found. Please create it in Ledger Master."
+                    : "Select Bank in every payment line."
+            );
             return;
         }
 
@@ -400,7 +423,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                 gstRate: l.gst
             })),
             payments: paid.map((p) => ({
-                ledgerId: p.ledgerId,
+                ledgerId: ledgerIdFor(p),
                 mode: p.mode,
                 amount: p.amount,
                 ref: p.ref,
@@ -503,9 +526,13 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                             value={vendor}
                             onChange={(e) => setVendor(e.target.value)}>
                             <option value="">Select Ledger...</option>
-                            {vendors.map((l) => (
+                            {/* keep the saved name of an old voucher visible */}
+                            {vendor && !expenseLedgers.some((l) => l.name === vendor) && (
+                                <option value={vendor}>{vendor}</option>
+                            )}
+                            {expenseLedgers.map((l) => (
                                 <option key={l.id} value={l.name}>
-                                    {l.name} ({l.groupName})
+                                    {l.name}
                                 </option>
                             ))}
                         </select>
@@ -718,7 +745,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                 <select
                                                     className="ex-input"
                                                     value={p.mode}
-                                                    onChange={(e) => updatePay(p.key, { mode: e.target.value })}
+                                                    onChange={(e) => updatePay(p.key, { mode: e.target.value, ledgerId: "" })}
                                                 >
                                                     {paymentModes.map((name) => (
                                                         <option key={name} value={name}>{name}</option>
@@ -729,11 +756,14 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                             <td>
                                                 <select
                                                     className="ex-input"
-                                                    value={p.ledgerId}
+                                                    value={ledgerIdFor(p)}
+                                                    disabled={p.mode === "Cash"}
                                                     onChange={(e) => updatePay(p.key, { ledgerId: e.target.value })}
                                                 >
-                                                    <option value="">Select Bank/Cash...</option>
-                                                    {bankLedgers.map((l) => (
+                                                    <option value="">
+                                                        {p.mode === "Cash" ? "Cash ledger not found" : "Select Bank..."}
+                                                    </option>
+                                                    {(p.mode === "Cash" ? cashLedgers : otherLedgers).map((l) => (
                                                         <option key={l.id} value={l.id}>{l.name}</option>
                                                     ))}
                                                 </select>

@@ -181,6 +181,25 @@ const partyKeyFor = (name, ledgers) => {
     return ledger ? String(ledger.id) : `name:${name}`;
 };
 
+// "Under Group" name of a ledger, as sent by the API
+const groupName = (ledger) => {
+  const group =
+    ledger.group_name ??
+    ledger.groupName ??
+    ledger.under_group_name ??
+    ledger.under_group ??
+    ledger.underGroup ??
+    ledger.group ??
+    "";
+
+  return String(
+    group && typeof group === "object" ? group.name ?? "" : group
+  ).trim().toLowerCase();
+};
+
+// only ledgers under the Sales group can be picked as customer
+const isSalesLedger = (ledger) => groupName(ledger).includes("sale");
+
 /* ---------- RETURN QUANTITY LIMITS ---------- */
 
 const itemKey = (name) => String(name || "").trim().toLowerCase();
@@ -767,6 +786,9 @@ function ReturnEntry({
     });
 
 
+    // Customer list: only ledgers under the Sales group
+    const customerOptions = ledgers.filter(isSalesLedger);
+
     // Party -> address
     const handlePartyChange = (value) => {
         setPartyId(value);
@@ -1187,17 +1209,31 @@ function ReturnEntry({
                                     {isCash ? "Cash Sale" : "Select Customer..."}
                                 </option>
 
-                                {ledgers.map((ledger) => (
+                                {customerOptions.map((ledger) => (
                                     <option key={ledger.id} value={ledger.id}>
                                         {ledger.name}
                                     </option>
                                 ))}
 
-                                {/* keep a saved customer visible even if it is not in the ledger list */}
+                                {/* keep a saved customer visible even if it is not in the list */}
                                 {partyId.startsWith("name:") && (
                                     <option value={partyId}>{partyId.slice(5)}</option>
                                 )}
+
+                                {partyId &&
+                                    !partyId.startsWith("name:") &&
+                                    !customerOptions.some((l) => String(l.id) === partyId) && (
+                                        <option value={partyId}>
+                                            {ledgers.find((l) => String(l.id) === partyId)?.name ?? data?.partyName}
+                                        </option>
+                                    )}
                             </select>
+
+                            {!readOnly && !isCash && customerOptions.length === 0 && (
+                                <small style={{ color: "#dc2626" }}>
+                                    No ledger found under Sales group.
+                                </small>
+                            )}
 
                         </div>
 
