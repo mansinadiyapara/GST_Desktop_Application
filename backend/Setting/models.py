@@ -8,6 +8,7 @@ class PurchaseEntrySettings(CompanyModel):
     show_expiry = models.BooleanField(default=False)
     show_remark = models.BooleanField(default=False)
     merge_similar = models.BooleanField(default=False)
+    allow_same_invoice = models.BooleanField(default=False)
     inward_prefix = models.CharField(max_length=20, default="P-")
     inward_start_sequence = models.PositiveIntegerField(default=1001)
     number_series = models.JSONField(default=list, blank=True)

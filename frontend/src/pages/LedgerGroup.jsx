@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import "../css/LedgerGroup.css";
 
@@ -178,6 +177,15 @@ export default function LedgerGroups() {
 
             const formatted = data.map(fromApi);
 
+            // Default groups keep their "static-" id on screen.
+            // apiId is their real database id (null until saved).
+            const staticGroups = DEFAULT_GROUPS.map((s) => ({
+                ...s,
+                apiId: formatted.find(
+                    (g) => g.name.toLowerCase() === s.name.toLowerCase()
+                )?.id ?? null,
+            }));
+
             // Keep static groups and backend groups together.
             // If a backend group has the same name as a static
             // group, don't display it twice.
@@ -189,7 +197,7 @@ export default function LedgerGroups() {
                     )
             );
 
-            setGroups([...DEFAULT_GROUPS, ...dynamicGroups.filter(g => !g.deleted)]);
+            setGroups([...staticGroups, ...dynamicGroups.filter(g => !g.deleted)]);
 
             setDeletedGroups(
                 dynamicGroups.filter((g) => g.deleted)
@@ -342,6 +350,53 @@ export default function LedgerGroups() {
     };
 
     // =================================================
+    // PARENT ID (Django needs a number, not "static-2")
+    // =================================================
+
+    const getParentId = async (parentName) => {
+
+        if (!parentName) return null;
+
+        const parent = groups.find((g) => g.name === parentName);
+
+        if (!parent) {
+            throw new Error("Selected parent group was not found.");
+        }
+
+        if (!parent.isStatic) return parent.id;
+        if (parent.apiId) return parent.apiId;
+
+        // Default group not in the database yet: save it first
+        const addRes = await sendJson(`${API}add/`, {
+            name: parent.name,
+            parent: null,
+            status: "Active",
+        });
+        const addData = await addRes.json().catch(() => ({}));
+
+        const listRes = await fetch(API);
+        const listData = await listRes.json().catch(() => []);
+        const list = Array.isArray(listData)
+            ? listData
+            : listData.results || listData.data || [];
+
+        const saved = list.find(
+            (g) => g.name.toLowerCase() === parent.name.toLowerCase()
+        );
+
+        if (!saved) {
+            throw new Error(
+                addData.error ||
+                addData.message ||
+                `Could not save parent group "${parent.name}".`
+            );
+        }
+
+        return saved.id;
+
+    };
+
+    // =================================================
     // SAVE GROUP
     // =================================================
 
@@ -367,17 +422,13 @@ export default function LedgerGroups() {
             return;
         }
 
-        const parent = groups.find(
-            (g) => g.name === form.parent
-        );
-
-        const payload = {
-            name,
-            parent: parent ? parent.id : null,
-            status: form.status,
-        };
-
         try {
+
+            const payload = {
+                name,
+                parent: await getParentId(form.parent),
+                status: form.status,
+            };
 
             const url = editingId
                 ? `${API}update/${editingId}/`
@@ -405,7 +456,12 @@ export default function LedgerGroups() {
 
         } catch (err) {
 
-            setError("Cannot connect to server.");
+            // fetch throws TypeError when the server is unreachable
+            setError(
+                err instanceof TypeError
+                    ? "Cannot connect to server."
+                    : err.message
+            );
 
         }
 

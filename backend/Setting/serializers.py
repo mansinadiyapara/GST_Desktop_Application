@@ -19,6 +19,7 @@ class PurchaseEntrySettingsSerializer(serializers.ModelSerializer):
             "show_expiry",
             "show_remark",
             "merge_similar",
+            "allow_same_invoice",
             "inward_prefix",
             "inward_start_sequence",
             "number_series",

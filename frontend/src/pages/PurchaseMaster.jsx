@@ -355,12 +355,9 @@ function PurchaseEntry({
     });
 
     useEffect(() => {
-        fetch("http://127.0.0.1:8000/api/settings/purchase-entry/")
-            .then((res) => { if (!res.ok) throw new Error("Unable to load Purchase Entry settings"); return res.json(); })
-            .then((result) => {
-                if (result.success && result.settings) {
-                    setEntrySettings((current) => ({ ...current, ...result.settings }));
-                }
+        api.get("settings/purchase-entry/")
+            .then(({ data: result }) => {
+                setEntrySettings((current) => ({ ...current, ...(result.settings || result) }));
             })
             .catch((err) => console.error("Purchase Entry settings:", err));
     }, []);
@@ -1450,9 +1447,8 @@ export default function PurchaseMaster() {
     const [purchaseEntryConfig, setPurchaseEntryConfig] = useState({ inward_prefix: "P-", inward_start_sequence: 1001 });
 
     useEffect(() => {
-        fetch("http://127.0.0.1:8000/api/settings/purchase-entry/")
-            .then((res) => res.json())
-            .then((data) => { if (data.success) setPurchaseEntryConfig(data.settings); })
+        api.get("settings/purchase-entry/")
+            .then(({ data }) => setPurchaseEntryConfig(data.settings || data))
             .catch((err) => console.error("Purchase settings:", err));
     }, []);
 
@@ -1549,7 +1545,7 @@ export default function PurchaseMaster() {
                 purchase.partyName === payload.partyName &&
                 String(purchase.invoiceNo).toLowerCase() === payload.invoiceNo.toLowerCase()
         );
-        if (duplicateInvoice) {
+        if (duplicateInvoice && !purchaseEntryConfig.allow_same_invoice) {
             return "This Invoice No. already exists for the selected ledger.";
         }
 
