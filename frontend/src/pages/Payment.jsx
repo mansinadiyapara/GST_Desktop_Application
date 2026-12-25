@@ -115,22 +115,31 @@ async function apiRequest(path, options = {}) {
     }
 }
 
-/* LEDGER BALANCE TYPE HELPER */
+/* LEDGER GROUP HELPERS */
 
-const getLedgerBalanceType = (ledger) => {
-    const value = String(
-        ledger.balance_type ??
-        ledger.balanceType ??
-        ledger.opening_balance_type ??
-        ledger.openingBalanceType ??
-        ""
-    ).trim().toUpperCase();
+const getGroupName = (ledger) => {
+    const group =
+        ledger.group_name ??
+        ledger.groupName ??
+        ledger.under_group_name ??
+        ledger.under_group ??
+        ledger.underGroup ??
+        ledger.group ??
+        "";
 
-    if (["CR", "CREDIT"].includes(value)) return "CR";
-    if (["DR", "DEBIT"].includes(value)) return "DR";
-
-    return "";
+    return String(
+        group && typeof group === "object" ? group.name ?? "" : group
+    ).trim().toLowerCase();
 };
+
+const isPartyLedger = (ledger) =>
+    /sundry\s*(debtor|creditor)/.test(getGroupName(ledger));
+
+const isBankGroupLedger = (ledger) => /bank/.test(getGroupName(ledger));
+
+const isCashLedger = (ledger) =>
+    String(ledger.name || "").trim().toLowerCase() === "cash" ||
+    (/cash/.test(getGroupName(ledger)) && !isBankGroupLedger(ledger));
 
 /* ICONS */
 
@@ -319,10 +328,6 @@ function PaymentEntry({
         data?.partyId ? String(data.partyId) : ""
     );
 
-    const [bankLedger, setBankLedger] = useState(
-        String(data?.bankLedgerId || data?.modes?.[0]?.ledgerId || "")
-    );
-
     const [date, setDate] = useState(data?.date || todayISO());
     const [remark, setRemark] = useState(data?.remark || "");
     const [vNo, setVNo] = useState(data?.voucherNo || voucherNo);
@@ -358,44 +363,29 @@ function PaymentEntry({
     const isReturn = isSalesReturn || isPurchaseReturn;
 
     /*
-       PARTY / LEDGER:
-       Always CR.
-
-       BANK / CASH:
-       Always DR.
-
-       Payment Against does not change these rules.
+       PARTY / LEDGER: Sundry Debtors and Sundry Creditors ledgers.
+       BANK LEDGER: ledgers under the Bank group.
+       CASH MODE: Cash ledger is selected automatically.
     */
 
-       const partyOptions = useMemo(() => {
-            const uniqueLedgers = [
-                ...new Map(
-                    [...allLedgers, ...ledgers].map((ledger) => [
-                        String(ledger.id),
-                        ledger
-                    ])
-                ).values()
-            ];
+    const uniqueLedgers = useMemo(
+        () => [
+            ...new Map(
+                [...allLedgers, ...ledgers, ...bankLedgers].map((ledger) => [
+                    String(ledger.id),
+                    ledger
+                ])
+            ).values()
+        ],
+        [allLedgers, ledgers, bankLedgers]
+    );
 
-            return uniqueLedgers.filter(
-                (ledger) => getLedgerBalanceType(ledger) === "CR"
-            );
-        }, [allLedgers, ledgers]);
+    const partyOptions = uniqueLedgers.filter(isPartyLedger);
+    const bankOptions = uniqueLedgers.filter(isBankGroupLedger);
+    const cashLedger = uniqueLedgers.find(isCashLedger);
 
-        const debitBankLedgers = useMemo(() => {
-            const uniqueLedgers = [
-                ...new Map(
-                    bankLedgers.map((ledger) => [
-                        String(ledger.id),
-                        ledger
-                    ])
-                ).values()
-            ];
-
-            return uniqueLedgers.filter(
-                (ledger) => getLedgerBalanceType(ledger) === "DR"
-            );
-        }, [bankLedgers]);
+    const ledgerIdFor = (item) =>
+        item.mode === "Cash" ? String(cashLedger?.id ?? "") : item.ledgerId;
 
     const showInvoices = useMemo(() => {
         if (against === "Advance Payment") return [];
@@ -493,7 +483,6 @@ function PaymentEntry({
     const resetForm = () => {
         setAgainst("Purchase Invoices");
         setPartyId("");
-        setBankLedger("");
         setDate(todayISO());
         setRemark("");
         setSettle({});
@@ -521,16 +510,7 @@ function PaymentEntry({
         );
 
         if (!party) {
-            setError("Please select a valid CR Party / Ledger.");
-            return;
-        }
-
-        const selectedBank = debitBankLedgers.find(
-            (item) => String(item.id) === String(bankLedger)
-        );
-
-        if (!selectedBank) {
-            setError("Please select a valid DR Bank / Cash ledger.");
+            setError("Please select a valid Party / Ledger.");
             return;
         }
 
@@ -568,18 +548,16 @@ function PaymentEntry({
             return;
         }
 
-        const invalidMode = modes.find(
-            (item) =>
-                num(item.amount) > 0 &&
-                !debitBankLedgers.some(
-                    (ledger) =>
-                        String(ledger.id) ===
-                        String(item.ledgerId || bankLedger)
-                )
-        );
+        const paidModes = modes.filter((item) => num(item.amount) > 0);
+
+        const invalidMode = paidModes.find((item) => !ledgerIdFor(item));
 
         if (invalidMode) {
-            setError("Every payment mode must use a valid DR Bank / Cash ledger.");
+            setError(
+                invalidMode.mode === "Cash"
+                    ? "Cash ledger not found. Please create it in Ledger Master."
+                    : "Please select Bank Ledger for every payment mode."
+            );
             return;
         }
 
@@ -588,19 +566,17 @@ function PaymentEntry({
             against,
             partyId: Number(partyId),
             partyName: party?.name || "",
-            bankLedgerId: Number(bankLedger),
+            bankLedgerId: Number(ledgerIdFor(paidModes[0])),
             date,
             remark,
 
-            modes: modes
-                .filter((item) => num(item.amount) > 0)
-                .map((item) => ({
-                    mode: item.mode,
-                    amount: num(item.amount),
-                    ref: item.ref,
-                    date: item.date,
-                    ledgerId: Number(item.ledgerId || bankLedger)
-                })),
+            modes: paidModes.map((item) => ({
+                mode: item.mode,
+                amount: num(item.amount),
+                ref: item.ref,
+                date: item.date,
+                ledgerId: Number(ledgerIdFor(item))
+            })),
 
             allocations: showInvoices
                 .filter((invoice) => num(settle[invoice.id]) > 0)
@@ -754,37 +730,14 @@ function PaymentEntry({
 
                             {partyOptions.map((ledger) => (
                                 <option key={ledger.id} value={ledger.id}>
-                                    {ledger.name} (CR)
+                                    {ledger.name}
                                 </option>
                             ))}
                         </select>
 
                         {partyOptions.length === 0 && (
                             <small className="pay-error">
-                                No Credit (CR) ledgers found. Check balance_type in masters API.
-                            </small>
-                        )}
-                    </div>
-
-                    <div className="pay-field pay-grow">
-                        <label>Bank / Cash (Dr Side)</label>
-
-                        <select
-                            value={bankLedger}
-                            onChange={(e) => setBankLedger(e.target.value)}
-                        >
-                            <option value="">Select Bank / Cash</option>
-
-                            {debitBankLedgers.map((ledger) => (
-                            <option key={ledger.id} value={ledger.id}>
-                                {ledger.name} (DR)
-                            </option>
-                        ))}
-                        </select>
-
-                        {debitBankLedgers.length === 0 && (
-                            <small className="pay-error">
-                                No Debit (DR) Bank/Cash ledgers found. Check balance_type in masters API.
+                                No Sundry Debtors / Creditors ledgers found. Check group name in masters API.
                             </small>
                         )}
                     </div>
@@ -945,7 +898,8 @@ function PaymentEntry({
                                                 value={item.mode}
                                                 onChange={(e) =>
                                                     updateMode(item.key, {
-                                                        mode: e.target.value
+                                                        mode: e.target.value,
+                                                        ledgerId: ""
                                                     })
                                                 }
                                             >
@@ -1003,7 +957,8 @@ function PaymentEntry({
                                         <td>
                                             <select
                                                 className="pay-cell"
-                                                value={item.ledgerId || bankLedger}
+                                                value={ledgerIdFor(item)}
+                                                disabled={item.mode === "Cash"}
                                                 onChange={(e) =>
                                                     updateMode(item.key, {
                                                         ledgerId: e.target.value
@@ -1011,15 +966,21 @@ function PaymentEntry({
                                                 }
                                             >
                                                 <option value="">
-                                                    Select Bank / Cash
+                                                    Select Bank
                                                 </option>
 
-                                                {debitBankLedgers.map((ledger) => (
+                                                {item.mode === "Cash" && cashLedger && (
+                                                    <option value={cashLedger.id}>
+                                                        {cashLedger.name}
+                                                    </option>
+                                                )}
+
+                                                {bankOptions.map((ledger) => (
                                                     <option
                                                         key={ledger.id}
                                                         value={ledger.id}
                                                     >
-                                                        {ledger.name} (DR)
+                                                        {ledger.name}
                                                     </option>
                                                 ))}
                                             </select>

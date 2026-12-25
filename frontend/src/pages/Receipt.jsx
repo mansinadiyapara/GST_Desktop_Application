@@ -133,6 +133,29 @@ const request = async (url, options = {}) => {
 };
 
 /* =====================================================
+   LEDGER GROUP HELPERS
+===================================================== */
+
+// reads every field whose name contains "group" or "under"
+const getGroupName = (ledger) =>
+    Object.entries(ledger)
+        .filter(([key]) => /group|under/i.test(key))
+        .map(([, value]) =>
+            value && typeof value === "object" ? value.name ?? "" : value ?? ""
+        )
+        .join(" ")
+        .toLowerCase();
+
+const isPartyLedger = (ledger) =>
+    /sundry\s*(debtor|creditor)/.test(getGroupName(ledger));
+
+const isBankGroupLedger = (ledger) => /bank/.test(getGroupName(ledger));
+
+const isCashLedger = (ledger) =>
+    String(ledger.name || "").trim().toLowerCase() === "cash" ||
+    (/cash/.test(getGroupName(ledger)) && !isBankGroupLedger(ledger));
+
+/* =====================================================
    ICONS
 ===================================================== */
 
@@ -387,6 +410,7 @@ function ReceiptEntry({
     invoices = [],
     purchaseReturns = [],
     ledgers = [],
+    allLedgers = [],
     bankLedgers = [],
     onSave,
     onCancel,
@@ -406,12 +430,6 @@ function ReceiptEntry({
 
     const [partyId, setPartyId] = useState(
         data?.partyId ? String(data.partyId) : ""
-    );
-
-    const [bankLedger, setBankLedger] = useState(
-        data?.bankLedgerId
-            ? String(data.bankLedgerId)
-            : ""
     );
 
     const [date, setDate] = useState(
@@ -454,8 +472,9 @@ function ReceiptEntry({
                 ...m,
                 key: Math.random(),
                 amount: String(m.amount ?? ""),
+                // old vouchers may have used the common bank ledger
                 ledgerId: String(
-                    m.ledgerId ?? m.ledger_id ?? ""
+                    m.ledgerId ?? m.ledger_id ?? data.bankLedgerId ?? ""
                 ),
             }))
             : [newMode()]
@@ -463,6 +482,33 @@ function ReceiptEntry({
 
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
+
+    /* ---------------------------------------------
+       LEDGER LISTS
+    --------------------------------------------- */
+
+    const uniqueLedgers = useMemo(
+        () => [
+            ...new Map(
+                [...allLedgers, ...ledgers, ...bankLedgers].map((ledger) => [
+                    String(ledger.id),
+                    ledger,
+                ])
+            ).values(),
+        ],
+        [allLedgers, ledgers, bankLedgers]
+    );
+
+    const partyOptions = uniqueLedgers.filter(isPartyLedger);
+    const bankOptions = uniqueLedgers.filter(isBankGroupLedger);
+    const cashLedger = uniqueLedgers.find(isCashLedger);
+
+    // temporary: remove after the dropdowns work
+    console.log("LEDGER SAMPLE:", uniqueLedgers.length, uniqueLedgers[0]);
+
+    // Cash mode uses the Cash ledger automatically
+    const ledgerIdFor = (item) =>
+        item.mode === "Cash" ? String(cashLedger?.id ?? "") : item.ledgerId;
 
     /* ---------------------------------------------
        SELECT INVOICES BASED ON RECEIPT AGAINST
@@ -591,7 +637,6 @@ function ReceiptEntry({
     const resetForm = () => {
         setAgainst("Sales Invoices");
         setPartyId("");
-        setBankLedger("");
         setDate(todayISO());
         setRemark("");
         setSettle({});
@@ -618,11 +663,6 @@ function ReceiptEntry({
 
         if (!partyId) {
             setError("Please select Customer / Ledger.");
-            return;
-        }
-
-        if (!bankLedger) {
-            setError("Please select Bank / Cash.");
             return;
         }
 
@@ -668,7 +708,20 @@ function ReceiptEntry({
             return;
         }
 
-        const party = ledgers.find(
+        const paidModes = modes.filter((m) => num(m.amount) > 0);
+
+        const invalidMode = paidModes.find((m) => !ledgerIdFor(m));
+
+        if (invalidMode) {
+            setError(
+                invalidMode.mode === "Cash"
+                    ? "Cash ledger not found. Please create it in Ledger Master."
+                    : "Please select Bank Ledger for every receipt mode."
+            );
+            return;
+        }
+
+        const party = partyOptions.find(
             (l) => String(l.id) === String(partyId)
         );
 
@@ -702,23 +755,22 @@ function ReceiptEntry({
             partyId: Number(partyId),
             partyName: party?.name ?? "",
 
-            bankLedgerId: Number(bankLedger),
+            bankLedgerId: Number(ledgerIdFor(paidModes[0])),
 
             date,
             remark,
 
-            modes: modes
-                .filter((m) => num(m.amount) > 0)
-                .map((m) => ({
-                    mode: m.mode,
-                    amount: num(m.amount),
-                    ref: m.ref,
-                    date: m.date,
-                    bank: m.bank,
-                    ledgerId: m.ledgerId
-                        ? Number(m.ledgerId)
-                        : null,
-                })),
+            modes: paidModes.map((m) => ({
+                mode: m.mode,
+                amount: num(m.amount),
+                ref: m.ref,
+                date: m.date,
+                bank:
+                    uniqueLedgers.find(
+                        (l) => String(l.id) === String(ledgerIdFor(m))
+                    )?.name ?? "",
+                ledgerId: Number(ledgerIdFor(m)),
+            })),
 
             allocations,
 
@@ -894,51 +946,7 @@ function ReceiptEntry({
                                 Select Customer / Ledger...
                             </option>
 
-                            {ledgers.map((ledger) => {
-                                const type = String(
-                                    ledger.balance_type ||
-                                    ledger.balanceType ||
-                                    ""
-                                ).trim().toUpperCase();
-
-                                const label =
-                                    type === "CR" ||
-                                    type === "CREDIT"
-                                        ? "Credit"
-                                        : type === "DR" ||
-                                            type === "DEBIT"
-                                            ? "Debit"
-                                            : "";
-
-                                return (
-                                    <option
-                                        key={ledger.id}
-                                        value={ledger.id}
-                                    >
-                                        {ledger.name}
-                                        {label ? ` (${label})` : ""}
-                                    </option>
-                                );
-                            })}
-                        </select>
-
-                    </div>
-
-                    <div className="rc-field rc-grow">
-
-                        <label>Bank / Cash (Dr Side)</label>
-
-                        <select
-                            value={bankLedger}
-                            onChange={(e) =>
-                                setBankLedger(e.target.value)
-                            }
-                        >
-                            <option value="">
-                                Select Bank / Cash...
-                            </option>
-
-                            {bankLedgers.map((ledger) => (
+                            {partyOptions.map((ledger) => (
                                 <option
                                     key={ledger.id}
                                     value={ledger.id}
@@ -1137,7 +1145,7 @@ function ReceiptEntry({
                                     </th>
                                     <th>Inst / Ref No.</th>
                                     <th>Inst Date</th>
-                                    <th>Bank / Card Ledger</th>
+                                    <th>Bank / Cash Ledger (DR)</th>
                                     <th className="rc-col-del">Del</th>
                                 </tr>
                             </thead>
@@ -1158,6 +1166,8 @@ function ReceiptEntry({
                                                 onChange={(e) =>
                                                     updateMode(m.key, {
                                                         mode: e.target.value,
+                                                        ledgerId: "",
+                                                        bank: "",
                                                     })
                                                 }
                                             >
@@ -1215,26 +1225,25 @@ function ReceiptEntry({
                                         <td>
                                             <select
                                                 className="rc-cell"
-                                                value={m.ledgerId}
-                                                onChange={(e) => {
-                                                    const ledger =
-                                                        bankLedgers.find(
-                                                            (l) =>
-                                                                String(l.id) ===
-                                                                e.target.value
-                                                        );
-
+                                                value={ledgerIdFor(m)}
+                                                disabled={m.mode === "Cash"}
+                                                onChange={(e) =>
                                                     updateMode(m.key, {
                                                         ledgerId: e.target.value,
-                                                        bank: ledger?.name ?? "",
-                                                    });
-                                                }}
+                                                    })
+                                                }
                                             >
                                                 <option value="">
-                                                    Same as Bank / Cash above
+                                                    Select Bank
                                                 </option>
 
-                                                {bankLedgers.map((l) => (
+                                                {m.mode === "Cash" && cashLedger && (
+                                                    <option value={cashLedger.id}>
+                                                        {cashLedger.name}
+                                                    </option>
+                                                )}
+
+                                                {bankOptions.map((l) => (
                                                     <option
                                                         key={l.id}
                                                         value={l.id}
@@ -1406,6 +1415,7 @@ export default function Receipt() {
 
     const [masters, setMasters] = useState({
         ledgers: [],
+        allLedgers: [],
         bankLedgers: [],
         invoices: [],
         purchaseReturns: [],
@@ -1469,6 +1479,7 @@ export default function Receipt() {
 
         setMasters({
             ledgers: m.ledgers || [],
+            allLedgers: m.allLedgers || m.all_ledgers || [],
             bankLedgers: m.bankLedgers || m.bank_ledgers || [],
             invoices: normalizedSales,
             purchaseReturns: normalizedReturns,
@@ -2032,6 +2043,7 @@ export default function Receipt() {
                 )}
 
                 ledgers={masters.ledgers}
+                allLedgers={masters.allLedgers}
                 bankLedgers={masters.bankLedgers}
 
                 onSave={handleSave}

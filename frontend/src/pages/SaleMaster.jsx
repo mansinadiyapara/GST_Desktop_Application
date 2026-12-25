@@ -202,6 +202,25 @@ const errorText = (error, fallback) => {
   return fallback;
 };
 
+// "Under Group" name of a ledger, as sent by the API
+const groupName = (ledger) => {
+  const group =
+    ledger.group_name ??
+    ledger.groupName ??
+    ledger.under_group_name ??
+    ledger.under_group ??
+    ledger.underGroup ??
+    ledger.group ??
+    "";
+
+  return String(
+    group && typeof group === "object" ? group.name ?? "" : group
+  ).trim().toLowerCase();
+};
+
+// only ledgers under the Sales group can be picked as customer
+const isSalesLedger = (ledger) => groupName(ledger).includes("sale");
+
 const escapeHtml = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({
     "&": "&amp;",
@@ -1585,24 +1604,33 @@ export default function SaleMaster() {
           <label>
             Customer Ledger *
 
-            <input
-              list="sr-customers"
+            <select
               value={form.customer}
               disabled={readOnly}
-              onChange={(e) =>
-                changeCustomer(e.target.value)
-              }
-              placeholder="Select customer ledger"
-            />
+              onChange={(e) => changeCustomer(e.target.value)}
+            >
+              <option value="">Select customer ledger</option>
 
-            <datalist id="sr-customers">
-              {lookupLedgers.map((ledger) => (
-                <option
-                  key={ledger.id}
-                  value={ledger.name}
-                />
+              {lookupLedgers.filter(isSalesLedger).map((ledger) => (
+                <option key={ledger.id} value={ledger.name}>
+                  {ledger.name}
+                </option>
               ))}
-            </datalist>
+
+              {/* keep the saved customer of an old invoice visible */}
+              {form.customer &&
+                !lookupLedgers
+                  .filter(isSalesLedger)
+                  .some((ledger) => ledger.name === form.customer) && (
+                  <option value={form.customer}>{form.customer}</option>
+                )}
+            </select>
+
+            {!readOnly && !lookupLedgers.some(isSalesLedger) && (
+              <small style={{ color: "#dc2626" }}>
+                No ledger found under Sales group.
+              </small>
+            )}
           </label>
 
           <label>

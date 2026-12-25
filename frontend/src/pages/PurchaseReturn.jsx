@@ -180,6 +180,22 @@ function DateInput({ value, onChange, className, disabled }) {
 
 const asList = (data) => (Array.isArray(data) ? data : data?.results || []);
 
+// "Under Group" name of a ledger, as sent by the API
+const groupName = (ledger) => {
+  const group =
+    ledger.group_name ??
+    ledger.groupName ??
+    ledger.under_group_name ??
+    ledger.under_group ??
+    ledger.underGroup ??
+    ledger.group ??
+    "";
+
+  return String(
+    group && typeof group === "object" ? group.name ?? "" : group
+  ).trim().toLowerCase();
+};
+
 // Generate next Debit Note Number using the settings prefix.
 // Purchase Return settings model does not contain a start sequence field.
 function nextDebitNoteNumber(settings, rows) {
@@ -304,7 +320,7 @@ const purchaseFromApi = (purchase) => ({
     unit: item.unit || "PCS",
     price: Number(item.price || 0),
     taxRate: Number(item.tax || 0),
-    hsnCode: item.hsn || "",
+    hsnCode: item.hsn || purchase.hsn || "",
     sku: item.sku || "",
     batch: item.batch || "",
     expiry: item.expiry || "",
@@ -347,7 +363,7 @@ const returnFromApi = (r) => ({
       unit: i.unit || "PCS",
       price: Number(i.price),
       taxRate: Number(i.tax_rate),
-      hsnCode: i.hsn_code || "",
+      hsnCode: i.hsn_code || r.hsn_code || "",
       returnReason: i.return_reason || "",
     })),
   },
@@ -362,7 +378,8 @@ const returnToApi = (form, totals, roundOffValue, returnAmount) => ({
   party_name: form.partyLedger.trim(),
   cash: form.cash,
   purchase_ledger: form.purchaseLedger,
-  hsn_code: form.hsnCode || "",
+  hsn_code:
+    form.items.find((item) => item.itemName.trim() && item.hsnCode)?.hsnCode || "",
   address: form.address || "",
   state_of_supply: form.stateOfSupply || "",
   remark: form.remark || "",
@@ -422,6 +439,7 @@ export default function PurchaseReturn() {
   const [purchaseReturns, setPurchaseReturns] = useState([]);
   const [deletedReturns, setDeletedReturns] = useState([]);
   const [purchases, setPurchases] = useState([]);
+  const [ledgers, setLedgers] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState("");
@@ -489,6 +507,18 @@ export default function PurchaseReturn() {
     }
   };
 
+  // ---------- LOAD LEDGERS ----------
+
+  const fetchLedgers = async () => {
+    try {
+      const response = await api.get("purchase-lookups/");
+      setLedgers(response.data?.ledgers || []);
+    } catch (error) {
+      console.error("Ledgers error:", error.response?.data || error);
+      setListError("Unable to load ledgers.");
+    }
+  };
+
   // ---------- LOAD PURCHASE RETURN SETTINGS ----------
 
   const fetchReturnSettings = async () => {
@@ -519,10 +549,16 @@ export default function PurchaseReturn() {
   useEffect(() => {
     fetchReturns();
     fetchPurchases();
+    fetchLedgers();
     fetchReturnSettings();
   }, []);
 
   // ---------- DERIVED DATA ----------
+
+  // Party Ledger list: only ledgers under the Purchase group
+  const partyOptions = ledgers.filter((l) =>
+    groupName(l).includes("purchase")
+  );
 
   const visibleReturns = showDeleted
     ? deletedReturns
@@ -631,6 +667,7 @@ export default function PurchaseReturn() {
     setInvoiceSearch("");
 
     fetchPurchases();
+    fetchLedgers();
     setPage("select");
   }
 
@@ -749,6 +786,18 @@ export default function PurchaseReturn() {
       setFormError(
         "Add at least one item with return quantity greater than zero."
       );
+      return;
+    }
+
+    const badHsn = form.items.find(
+      (item) =>
+        item.itemName.trim() &&
+        item.hsnCode &&
+        !/^(\d{4}|\d{6}|\d{8})$/.test(item.hsnCode)
+    );
+
+    if (badHsn) {
+      setFormError(`HSN Code of ${badHsn.itemName} must be 4, 6 or 8 digits.`);
       return;
     }
 
@@ -1094,25 +1143,31 @@ export default function PurchaseReturn() {
         <div className="pr-form-grid">
           <label>
             Party Ledger *
-            <input
-              list="pr-ledgers"
+            <select
               value={form.partyLedger}
               disabled={readOnly}
-              onChange={(e) =>
-                updateForm("partyLedger", e.target.value)
-              }
-              placeholder="Select party ledger"
-            />
+              onChange={(e) => updateForm("partyLedger", e.target.value)}
+            >
+              <option value="">Select party ledger</option>
 
-            <datalist id="pr-ledgers">
-              {[
-                ...new Set(
-                  purchases.map((p) => p.ledger).filter(Boolean)
-                ),
-              ].map((name) => (
-                <option key={name} value={name} />
+              {partyOptions.map((l) => (
+                <option key={l.id} value={l.name}>
+                  {l.name}
+                </option>
               ))}
-            </datalist>
+
+              {/* keep the name already saved on the invoice / return visible */}
+              {form.partyLedger &&
+                !partyOptions.some((l) => l.name === form.partyLedger) && (
+                  <option value={form.partyLedger}>{form.partyLedger}</option>
+                )}
+            </select>
+
+            {!readOnly && partyOptions.length === 0 && (
+              <small style={{ color: "#dc2626" }}>
+                No ledger found under Purchase group.
+              </small>
+            )}
           </label>
 
           <label>
@@ -1128,18 +1183,6 @@ export default function PurchaseReturn() {
               <option>Interstate Purchase</option>
               <option>Import Purchase</option>
             </select>
-          </label>
-
-          <label>
-            HSN Code
-            <input
-              value={form.hsnCode}
-              disabled={readOnly}
-              onChange={(e) =>
-                updateForm("hsnCode", e.target.value)
-              }
-              placeholder="HSN Code"
-            />
           </label>
 
           <label className="pr-span-1">
@@ -1222,6 +1265,7 @@ export default function PurchaseReturn() {
                 {returnSettings.show_expiry && <th>Expiry</th>}
                 {returnSettings.show_remark && <th>Item Remark</th>}
 
+                <th>HSN Code</th>
                 {limits && <th>Purchased Qty</th>}
                 {limits && <th>Can Return</th>}
                 <th>Return Qty</th>
@@ -1328,6 +1372,25 @@ export default function PurchaseReturn() {
                         />
                       </td>
                     )}
+
+                    <td>
+                      <input
+                        className="pr-cell-input"
+                        inputMode="numeric"
+                        maxLength="8"
+                        placeholder="HSN"
+                        style={{ width: 100 }}
+                        value={item.hsnCode || ""}
+                        disabled={readOnly}
+                        onChange={(e) =>
+                          updateItem(
+                            index,
+                            "hsnCode",
+                            e.target.value.replace(/\D/g, "")
+                          )
+                        }
+                      />
+                    </td>
 
                     {limits && <td>{limit ? limit.bought : "—"}</td>}
                     {limits && <td>{limit ? limit.left : "—"}</td>}
