@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import "../css/LedgerStatement.css";
 
@@ -80,11 +79,21 @@ export default function LedgerStatement({ ledger, onBack }) {
 
     if (!data) return null;
 
-    const { ledger: info, transactions, summary } = data;
+    const info = data.ledger;
+    const transactions = Array.isArray(data.transactions)
+        ? data.transactions
+        : [];
+    const summary = data.summary;
+
+    const openingBalance = Number(info.openingBalance || 0);
+    const openingType = String(
+        info.openingBalanceType || "Dr"
+    ).toUpperCase();
 
     return (
         <div className="ls-page">
 
+            {/* HEADER */}
             <div className="ls-header">
                 <div>
                     <button className="ls-back" onClick={onBack}>
@@ -96,14 +105,8 @@ export default function LedgerStatement({ ledger, onBack }) {
                 </div>
             </div>
 
+            {/* SUMMARY CARDS */}
             <div className="ls-summary">
-
-                <div className="ls-card">
-                    <span>Opening Balance</span>
-                    <strong>
-                        ₹{money(info.openingBalance)} {info.openingBalanceType}
-                    </strong>
-                </div>
 
                 <div className="ls-card">
                     <span>Total Debit</span>
@@ -122,16 +125,30 @@ export default function LedgerStatement({ ledger, onBack }) {
                 <div className="ls-card">
                     <span>Closing Balance</span>
                     <strong>
-                        ₹{money(summary.closingBalance)} {summary.closingBalanceType}
+                        ₹{money(summary.closingBalance)}{" "}
+                        {summary.closingBalanceType}
                     </strong>
                 </div>
 
             </div>
 
+            {/* TRANSACTION TABLE */}
             <div className="ls-table-wrap">
+
                 <h3>Ledger Transactions</h3>
 
                 <table className="ls-table">
+
+                    <colgroup>
+                        <col style={{ width: "12%" }} />
+                        <col style={{ width: "13%" }} />
+                        <col style={{ width: "14%" }} />
+                        <col style={{ width: "30%" }} />
+                        <col style={{ width: "10%" }} />
+                        <col style={{ width: "10%" }} />
+                        <col style={{ width: "11%" }} />
+                    </colgroup>
+
                     <thead>
                         <tr>
                             <th>Date</th>
@@ -145,45 +162,46 @@ export default function LedgerStatement({ ledger, onBack }) {
                     </thead>
 
                     <tbody>
+
+                        {/* OPENING BALANCE */}
                         <tr className="ls-opening-row">
-                            <td colSpan="4">Opening Balance</td>
-                            <td>
-                                {info.openingBalanceType === "Dr"
-                                    ? money(info.openingBalance)
-                                    : "-"}
+                            <td colSpan={6}>
+                                Opening Balance
                             </td>
-                            <td>
-                                {info.openingBalanceType === "Cr"
-                                    ? money(info.openingBalance)
-                                    : "-"}
-                            </td>
-                            <td>
-                                ₹{money(info.openingBalance)} {info.openingBalanceType}
+
+                            <td className="ls-opening-amount">
+                                ₹{money(openingBalance)} {openingType}
                             </td>
                         </tr>
 
+                        {/* TRANSACTIONS */}
                         {transactions.length === 0 ? (
                             <tr>
-                                <td colSpan="7" className="ls-empty">
+                                <td colSpan={7} className="ls-empty">
                                     No transactions found.
                                 </td>
                             </tr>
                         ) : (
                             transactions.map((item, index) => (
-                                <tr key={`${item.type}-${item.voucherNo}-${index}`}>
+                                <tr
+                                    key={`${item.type}-${item.voucherNo}-${index}`}
+                                >
                                     <td>{item.date}</td>
+
                                     <td>{item.voucherNo}</td>
+
                                     <td>{item.type}</td>
+
                                     <td>{item.narration || "-"}</td>
 
                                     <td className="ls-debit">
-                                        {item.debit > 0
+                                        {Number(item.debit || 0) > 0
                                             ? money(item.debit)
                                             : "-"}
                                     </td>
 
                                     <td className="ls-credit">
-                                        {item.credit > 0
+                                        {Number(item.credit || 0) > 0
                                             ? money(item.credit)
                                             : "-"}
                                     </td>
@@ -195,19 +213,31 @@ export default function LedgerStatement({ ledger, onBack }) {
                                 </tr>
                             ))
                         )}
+
                     </tbody>
 
+                    {/* FOOTER TOTAL */}
                     <tfoot>
                         <tr>
-                            <th colSpan="4">Transaction Total</th>
-                            <th>{money(summary.totalDebit)}</th>
-                            <th>{money(summary.totalCredit)}</th>
+                            <th colSpan={4}>
+                                Transaction Total
+                            </th>
+
+                            <th>
+                                {money(summary.totalDebit)}
+                            </th>
+
+                            <th>
+                                {money(summary.totalCredit)}
+                            </th>
+
                             <th>
                                 ₹{money(summary.closingBalance)}{" "}
                                 {summary.closingBalanceType}
                             </th>
                         </tr>
                     </tfoot>
+
                 </table>
             </div>
 

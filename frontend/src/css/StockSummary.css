@@ -453,6 +453,21 @@
     background: #075493;
 }
 
+.stock-item-history-link {
+    border: none;
+    background: transparent;
+    padding: 0;
+    color: #2563eb;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+}
+
+.stock-item-history-link:hover {
+    text-decoration: underline;
+}
+
 /* Responsive */
 
 @media (max-width: 1100px) {

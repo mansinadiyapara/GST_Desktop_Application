@@ -183,10 +183,27 @@ function DateInput({ value, onChange, className, readOnly }) {
     );
 }
 
+// "Under Group" name of a ledger, as sent by the API
+const groupName = (ledger) => {
+    const group =
+        ledger.group_name ??
+        ledger.groupName ??
+        ledger.under_group_name ??
+        ledger.under_group ??
+        ledger.underGroup ??
+        ledger.group ??
+        "";
+
+    return String(
+        group && typeof group === "object" ? group.name ?? "" : group
+    ).trim().toLowerCase();
+};
+
 const newRow = () => ({
     key: Date.now() + Math.random(),
     itemId: null,
     name: "",
+    hsn: "",
     qty: 1,
     unit: "NOS",
     price: 0,
@@ -305,13 +322,17 @@ function PurchaseEntry({
     const [purchaseLedger, setPurchaseLedger] = useState(
         data?.purchaseLedger ?? "Local Purchase"
     );
-    const [hsn, setHsn] = useState(data?.hsn ?? "");
     const [date, setDate] = useState(data?.date ?? todayISO());
     const [invoiceNo, setInvoiceNo] = useState(data?.invoiceNo ?? "");
 
     const [rows, setRows] = useState(() => {
         if (data?.items?.length) {
-            return readOnly ? data.items : [...data.items, newRow()];
+            // old purchases saved one HSN for the whole bill
+            const items = data.items.map((item) => ({
+                ...item,
+                hsn: item.hsn || data.hsn || ""
+            }));
+            return readOnly ? items : [...items, newRow()];
         }
         return [newRow()];
     });
@@ -371,6 +392,9 @@ function PurchaseEntry({
     const partyRegType = selectedParty?.reg_type ?? selectedParty?.regType ?? "";
     const isComposition = partyRegType === "Composition";
 
+    // Party Ledger list: only ledgers under the Purchase group
+    const partyOptions = ledgers.filter((l) => groupName(l).includes("purchase"));
+
     // When party changes -> auto fill address
     const handlePartyChange = (value) => {
         setPartyId(value);
@@ -424,6 +448,7 @@ function PurchaseEntry({
                         ...row,
                         itemId: item.id,
                         name: item.name,
+                        hsn: String(item.hsn ?? item.hsn_code ?? ""),
                         unit: item.unit,
                         price: item.price,
                         tax: rateForItem(item),
@@ -503,7 +528,6 @@ function PurchaseEntry({
         setAddress("");
         setStateOfSupply("");
         setPurchaseLedger("Local Purchase");
-        setHsn("");
         setDate(todayISO());
         setInvoiceNo("");
         setRows([newRow()]);
@@ -554,8 +578,12 @@ function PurchaseEntry({
             return;
         }
 
-        if (hsn && !/^(\d{4}|\d{6}|\d{8})$/.test(hsn)) {
-            setError("HSN Code must be 4, 6 or 8 digits.");
+        const badHsn = rows.find(
+            (row) => row.itemId && row.hsn && !/^(\d{4}|\d{6}|\d{8})$/.test(row.hsn)
+        );
+
+        if (badHsn) {
+            setError(`HSN Code of ${badHsn.name} must be 4, 6 or 8 digits.`);
             return;
         }
 
@@ -593,7 +621,7 @@ function PurchaseEntry({
             address,
             stateOfSupply,
             purchaseLedger,
-            hsn,
+            hsn: rows.find((row) => row.itemId && row.hsn)?.hsn ?? "",
             date,
             invoiceNo: invoiceNo.trim(),
             items: rows.filter((row) => row.itemId),
@@ -750,19 +778,25 @@ function PurchaseEntry({
                                     {isCash ? "Cash Purchase" : "Select Ledger..."}
                                 </option>
 
-                                {ledgers.map((ledger) => (
+                                {partyOptions.map((ledger) => (
                                     <option key={ledger.id} value={ledger.id}>
                                         {ledger.name}
                                     </option>
                                 ))}
 
                                 {/* keep a saved ledger visible even if it is no longer active */}
-                                {partyId && !ledgers.some((l) => String(l.id) === partyId) && (
+                                {partyId && !partyOptions.some((l) => String(l.id) === partyId) && (
                                     <option value={partyId}>
-                                        {data?.partyName || `Ledger #${partyId}`}
+                                        {selectedParty?.name || data?.partyName || `Ledger #${partyId}`}
                                     </option>
                                 )}
                             </select>
+
+                            {!isCash && partyOptions.length === 0 && (
+                                <small className="pe-error">
+                                    No ledger found under Purchase group.
+                                </small>
+                            )}
 
                             {partyRegType && (
                                 <small>GST Type: {partyRegType}</small>
@@ -794,20 +828,6 @@ function PurchaseEntry({
 
                         </div>
 
-
-                        <div className="pe-field pe-grow-1">
-
-                            <label>HSN Code</label>
-
-                            <input
-                                type="text"
-                                maxLength="8"
-                                placeholder="4 / 6 / 8 digits"
-                                value={hsn}
-                                onChange={(e) => setHsn(e.target.value.replace(/\D/g, ""))}
-                            />
-
-                        </div>
 
                     </div>
 
@@ -906,6 +926,7 @@ function PurchaseEntry({
                                 {entrySettings.show_batch && <th>Batch</th>}
                                 {entrySettings.show_expiry && <th>Expiry</th>}
                                 {entrySettings.show_remark && <th>Item Remark</th>}
+                                <th className="pe-col-hsn">HSN Code</th>
                                 <th className="pe-col-qty">Qty</th>
                                 <th className="pe-col-unit">Unit</th>
                                 <th className="pe-col-price">Price/Unit</th>
@@ -1002,6 +1023,22 @@ function PurchaseEntry({
                                         {entrySettings.show_batch && <td><input className="pe-num" value={row.batch || ""} onChange={(e) => updateRow(row.key, { batch: e.target.value })} /></td>}
                                         {entrySettings.show_expiry && <td><DateInput className="pe-num" value={row.expiry || ""} readOnly={readOnly} onChange={(value) => updateRow(row.key, { expiry: value })} /></td>}
                                         {entrySettings.show_remark && <td><input className="pe-num" value={row.itemRemark || ""} onChange={(e) => updateRow(row.key, { itemRemark: e.target.value })} /></td>}
+
+                                        <td className="pe-col-hsn">
+
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                maxLength="8"
+                                                placeholder="HSN"
+                                                className="pe-num"
+                                                style={{ width: 100 }}
+                                                value={row.hsn || ""}
+                                                onChange={(e) => updateRow(row.key, { hsn: e.target.value.replace(/\D/g, "") })}
+                                            />
+
+                                        </td>
+
 
                                         <td className="pe-col-qty">
 
@@ -1567,6 +1604,7 @@ export default function PurchaseMaster() {
             items: payload.items.map((row) => ({
                 itemId: row.itemId || null,
                 name: row.name,
+                hsn: row.hsn || "",
                 qty: Number(row.qty || 0),
                 unit: row.unit || "NOS",
                 price: Number(row.price || 0),

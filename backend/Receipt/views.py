@@ -1,4 +1,3 @@
-
 import json
 
 from django.apps import apps
@@ -114,11 +113,30 @@ def serialize(receipt):
     }
 
 
+def group_name(ledger):
+    """Return the "Under Group" name of a ledger."""
+
+    for field in ("under_group", "group", "ledger_group", "group_name", "under"):
+        value = getattr(ledger, field, None)
+
+        if value:
+            display = getattr(ledger, f"get_{field}_display", None)
+
+            if display:
+                value = display()
+
+            name = str(getattr(value, "name", value))
+            return name.replace("_", " ").replace("-", " ")
+
+    return ""
+
+
 def named(rows):
     return [
         {
             "id": ledger.pk,
-            "name": ledger.name
+            "name": ledger.name,
+            "group_name": group_name(ledger)
         }
         for ledger in rows
     ]
