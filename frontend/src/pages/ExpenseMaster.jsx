@@ -1,21 +1,14 @@
+
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "react-toastify";
 import "../css/ExpenseMaster.css";
 
 /* =====================================================
-   EXPENSE  (Expense Master list -> Record Expense voucher)
-
-   - "Record Expense"  : opens the voucher entry
-   - View / Edit       : opens the same entry from the list
-   - Back              : returns to the list
-   - Delete            : moves to Deleted Expenses (restore / permanent delete)
-   - "Pay Full in 1-Click" fills one payment line with the total
-   - Dates are shown as dd/mm/yy
-   - F2 = Save
-   ===================================================== */
+   EXPENSE MASTER
+===================================================== */
 
 const API = "http://127.0.0.1:8000/expense";
 
-// Login token and opened company
 const authHeaders = () => {
     const token = localStorage.getItem("access");
     const company = JSON.parse(localStorage.getItem("openedCompany") || "null");
@@ -35,49 +28,62 @@ const request = async (url, options = {}) => {
             ...options.headers
         }
     });
+
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.success) throw new Error(data.message || "Server error");
+
+    if (!res.ok || !data.success) {
+        throw new Error(data.message || "Server error");
+    }
+
     return data;
 };
 
 const paymentModes = ["Cash", "Bank Transfer", "UPI", "Card", "Cheque"];
 const gstRates = [0, 5, 12, 18, 28];
 
-// "Cash" / "Petty Cash" type ledgers (not bank "Cash Credit" accounts)
 const isCashLedger = (ledger) => {
     const name = String(ledger.name || "").trim().toLowerCase();
     const text = `${name} ${ledger.group_name ?? ledger.groupName ?? ""}`.toLowerCase();
+
     return name === "cash" || (/cash/.test(text) && !/bank|credit/.test(text));
 };
 
 const todayISO = () => {
     const d = new Date();
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 10);
 };
 
-// yyyy-mm-dd  ->  dd/mm/yy  (screen)
 const formatDate = (iso) => {
     if (!iso) return "";
     const [y, m, d] = iso.slice(0, 10).split("-");
     return `${d}/${m}/${y.slice(2)}`;
 };
 
-// dd/mm/yy  ->  yyyy-mm-dd  (server). Returns "" if the date is not valid
 const parseDate = (text) => {
     const match = text.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
     if (!match) return "";
 
     const day = Number(match[1]);
     const month = Number(match[2]);
-    const year = match[3].length === 2 ? 2000 + Number(match[3]) : Number(match[3]);
+    const year = match[3].length === 2
+        ? 2000 + Number(match[3])
+        : Number(match[3]);
 
     const d = new Date(year, month - 1, day);
-    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return "";
+
+    if (
+        d.getFullYear() !== year ||
+        d.getMonth() !== month - 1 ||
+        d.getDate() !== day
+    ) return "";
 
     return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 };
 
-const round = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
+const round = (value) =>
+    Math.round((value + Number.EPSILON) * 100) / 100;
 
 const num = (value) => Number(value || 0);
 
@@ -101,22 +107,39 @@ const newPayLine = (amount = "", date = "") => ({
     ledgerId: "",
     amount,
     ref: "",
-    date                      // blank = expense date
+    date
 });
 
 const lineTotal = (line) =>
     round(num(line.taxable) + round((num(line.taxable) * num(line.gst)) / 100));
 
-// API record -> screen format
 const fromApi = (e) => ({
     ...e,
     vendor: e.paidTo,
-    lines: e.lines.map((l) => ({ category: String(l.ledgerId), desc: l.description, taxable: String(l.taxable), gst: l.gstRate })),
-    payLines: e.payments.map((x) => ({ ...x, ledgerId: String(x.ledgerId), amount: String(x.amount) })),
-    primaryLedger: (e.lines[0]?.ledgerName ?? "") + (e.lines.length > 1 ? ` +${e.lines.length - 1}` : ""),
+    lines: (e.lines || []).map((l) => ({
+        category: String(l.ledgerId),
+        desc: l.description,
+        taxable: String(l.taxable),
+        gst: l.gstRate,
+        key: Math.random()
+    })),
+    payLines: (e.payments || []).map((x) => ({
+        ...x,
+        ledgerId: String(x.ledgerId),
+        amount: String(x.amount),
+        key: Math.random()
+    })),
+    primaryLedger:
+        (e.lines?.[0]?.ledgerName ?? "") +
+        (e.lines?.length > 1 ? ` +${e.lines.length - 1}` : ""),
     totalExpense: e.total,
-    cashPaid: e.payments.filter((x) => x.mode === "Cash").reduce((s, x) => s + x.amount, 0),
-    bankPaid: e.payments.filter((x) => x.mode !== "Cash").reduce((s, x) => s + x.amount, 0)
+    totalPaid: (e.payments || []).reduce((s, x) => s + num(x.amount), 0),
+    cashPaid: (e.payments || [])
+        .filter((x) => x.mode === "Cash")
+        .reduce((s, x) => s + num(x.amount), 0),
+    bankPaid: (e.payments || [])
+        .filter((x) => x.mode !== "Cash")
+        .reduce((s, x) => s + num(x.amount), 0)
 });
 
 /* ---------- SVG ICONS ---------- */
@@ -157,7 +180,10 @@ const IconTrash = () => (
 );
 
 const IconSearch = () => (
-    <svg {...svgProps}><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
+    <svg {...svgProps}>
+        <circle cx="11" cy="11" r="7" />
+        <path d="M21 21l-4.3-4.3" />
+    </svg>
 );
 
 const IconEye = () => (
@@ -181,25 +207,28 @@ const IconFilter = () => (
 );
 
 const IconChevronUp = () => (
-    <svg {...svgProps} width={14} height={14}><path d="M18 15l-6-6-6 6" /></svg>
+    <svg {...svgProps} width={14} height={14}>
+        <path d="M18 15l-6-6-6 6" />
+    </svg>
 );
 
 const IconClose = () => (
-    <svg {...svgProps} width={14} height={14}><path d="M18 6L6 18M6 6l12 12" /></svg>
+    <svg {...svgProps} width={14} height={14}>
+        <path d="M18 6L6 18M6 6l12 12" />
+    </svg>
 );
 
-
 /* =====================================================
-   DATE INPUT  (type dd/mm/yy or pick from calendar)
-   value / onChange use yyyy-mm-dd
-   ===================================================== */
+   DATE INPUT
+===================================================== */
 
 function DateInput({ value, onChange, className }) {
-
     const [text, setText] = useState(formatDate(value));
     const pickerRef = useRef(null);
 
-    useEffect(() => setText(formatDate(value)), [value]);
+    useEffect(() => {
+        setText(formatDate(value));
+    }, [value]);
 
     const invalid = !parseDate(text);
 
@@ -216,9 +245,7 @@ function DateInput({ value, onChange, className }) {
     };
 
     return (
-
         <div style={{ display: "flex", alignItems: "center", gap: 4, position: "relative" }}>
-
             <input
                 type="text"
                 className={className}
@@ -226,7 +253,11 @@ function DateInput({ value, onChange, className }) {
                 maxLength={10}
                 value={text}
                 aria-invalid={invalid}
-                style={{ flex: 1, minWidth: 0, ...(invalid && { borderColor: "#dc2626" }) }}
+                style={{
+                    flex: 1,
+                    minWidth: 0,
+                    ...(invalid && { borderColor: "#dc2626" })
+                }}
                 onChange={(e) => handleType(e.target.value)}
                 onBlur={() => !invalid && setText(formatDate(parseDate(text)))}
             />
@@ -235,12 +266,11 @@ function DateInput({ value, onChange, className }) {
                 type="button"
                 title="Open calendar"
                 style={{ background: "none", border: 0, padding: 4, cursor: "pointer" }}
-                onClick={() => pickerRef.current.showPicker()}
+                onClick={() => pickerRef.current?.showPicker?.()}
             >
                 <IconCalendar />
             </button>
 
-            {/* hidden native picker, only used for the calendar popup */}
             <input
                 ref={pickerRef}
                 type="date"
@@ -248,62 +278,85 @@ function DateInput({ value, onChange, className }) {
                 aria-hidden="true"
                 value={value}
                 onChange={(e) => handlePick(e.target.value)}
-                style={{ position: "absolute", right: 0, bottom: 0, width: 0, minWidth: 0, height: 0, padding: 0, border: 0, opacity: 0 }}
+                style={{
+                    position: "absolute",
+                    right: 0,
+                    bottom: 0,
+                    width: 0,
+                    minWidth: 0,
+                    height: 0,
+                    padding: 0,
+                    border: 0,
+                    opacity: 0
+                }}
             />
-
         </div>
-
     );
-
 }
 
-
 /* =====================================================
-   EXPENSE ENTRY  (add / edit / view)
-   ===================================================== */
+   EXPENSE ENTRY
+===================================================== */
 
 function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) {
+    const {
+        expenseLedgers = [],
+        bankLedgers = [],
+        nextVoucherNo: voucherNo
+    } = masters;
 
-    const { expenseLedgers, bankLedgers, nextVoucherNo: voucherNo } = masters;
     const [saving, setSaving] = useState(false);
-
     const readOnly = mode === "view";
 
     const title =
-        mode === "view" ? "View Expense Voucher" : mode === "edit" ? "Edit Expense Voucher" : "Record Expense Voucher";
+        mode === "view"
+            ? "View Expense Voucher"
+            : mode === "edit"
+                ? "Edit Expense Voucher"
+                : "Record Expense Voucher";
 
     const [date, setDate] = useState(data?.date ?? todayISO());
     const [vendor, setVendor] = useState(data?.vendor ?? "");
     const [billNo, setBillNo] = useState(data?.billNo ?? "");
     const [remark, setRemark] = useState(data?.remark ?? "");
-
-    const [vNo, setVNo] = useState(data?.voucherNo ?? voucherNo);
+    const [vNo, setVNo] = useState(data?.voucherNo ?? voucherNo ?? "");
     const [editingNo, setEditingNo] = useState(false);
 
     const [lines, setLines] = useState(
-        data?.lines?.length ? data.lines.map((l) => ({ ...l, key: Math.random() })) : [newLine()]
+        data?.lines?.length
+            ? data.lines.map((l) => ({ ...l, key: Math.random() }))
+            : [newLine()]
     );
 
     const [payLines, setPayLines] = useState(
-        data?.payLines?.length ? data.payLines.map((p) => ({ ...p, key: Math.random() })) : []
+        data?.payLines?.length
+            ? data.payLines.map((p) => ({ ...p, key: Math.random() }))
+            : []
     );
 
     const [error, setError] = useState("");
 
-
-    // Cash mode uses a Cash ledger automatically
     const cashLedgers = bankLedgers.filter(isCashLedger);
     const otherLedgers = bankLedgers.filter((l) => !isCashLedger(l));
 
     const ledgerIdFor = (p) => {
         if (p.mode !== "Cash") return p.ledgerId;
-        const saved = cashLedgers.find((l) => String(l.id) === String(p.ledgerId));
+
+        const saved = cashLedgers.find(
+            (l) => String(l.id) === String(p.ledgerId)
+        );
+
         return String((saved ?? cashLedgers[0])?.id ?? "");
     };
 
-    // Totals
-    const totalExpense = round(lines.reduce((sum, l) => sum + lineTotal(l), 0));
-    const totalPaid = round(payLines.reduce((sum, p) => sum + num(p.amount), 0));
+    const totalExpense = round(
+        lines.reduce((sum, l) => sum + lineTotal(l), 0)
+    );
+
+    const totalPaid = round(
+        payLines.reduce((sum, p) => sum + num(p.amount), 0)
+    );
+
     const newPayDate = mode === "edit" ? todayISO() : "";
 
     const accounting =
@@ -315,10 +368,10 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                     ? { text: "Partially Paid", cls: "partial" }
                     : { text: "Fully Paid", cls: "paid" };
 
-
-    // Line helpers
     const updateLine = (key, changes) =>
-        setLines((cur) => cur.map((l) => (l.key === key ? { ...l, ...changes } : l)));
+        setLines((cur) =>
+            cur.map((l) => l.key === key ? { ...l, ...changes } : l)
+        );
 
     const removeLine = (key) =>
         setLines((cur) => {
@@ -327,19 +380,37 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
         });
 
     const updatePay = (key, changes) =>
-        setPayLines((cur) => cur.map((p) => (p.key === key ? { ...p, ...changes } : p)));
+        setPayLines((cur) =>
+            cur.map((p) => p.key === key ? { ...p, ...changes } : p)
+        );
 
     const removePay = (key) =>
         setPayLines((cur) => cur.filter((p) => p.key !== key));
 
+    /* PAY FULL */
+
     const payFull = () => {
         if (totalExpense <= 0) {
-            setError("Enter expense amount first.");
+            const message = "Enter expense amount first.";
+            setError(message);
+            toast.error(message);
             return;
         }
+
         setError("");
+
         const left = round(totalExpense - totalPaid);
-        if (left > 0) setPayLines((cur) => [...cur, newPayLine(String(left), newPayDate)]);
+
+        if (left > 0) {
+            setPayLines((cur) => [
+                ...cur,
+                newPayLine(String(left), newPayDate)
+            ]);
+
+            toast.success("Full expense amount added to payment.");
+        } else {
+            toast.info("Expense is already fully paid.");
+        }
     };
 
     const resetForm = () => {
@@ -357,52 +428,61 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
         else resetForm();
     };
 
+    /* SAVE */
 
-    // Save (insert / update)
     const handleSave = async () => {
-
         if (readOnly || saving) return;
 
+        const showError = (message) => {
+            setError(message);
+            toast.error(message);
+        };
+
         if (document.querySelector('.ex-page [aria-invalid="true"]')) {
-            setError("Enter dates as dd/mm/yy.");
+            showError("Enter dates as dd/mm/yy.");
             return;
         }
 
         if (!date) {
-            setError("Please select Expense Date.");
+            showError("Please select Expense Date.");
             return;
         }
 
         if (!vNo.trim()) {
-            setError("Please enter Voucher No.");
+            showError("Please enter Voucher No.");
             return;
         }
 
-        const filled = lines.filter((l) => l.category || num(l.taxable) > 0);
+        const filled = lines.filter(
+            (l) => l.category || num(l.taxable) > 0
+        );
 
         if (filled.length === 0) {
-            setError("Please add at least one expense line.");
+            showError("Please add at least one expense line.");
             return;
         }
 
-        const bad = filled.find((l) => !l.category || !(num(l.taxable) > 0));
+        const bad = filled.find(
+            (l) => !l.category || !(num(l.taxable) > 0)
+        );
 
         if (bad) {
-            setError("Each expense line needs a Category and a Taxable Amount.");
+            showError(
+                "Each expense line needs a Category and a Taxable Amount."
+            );
             return;
         }
 
         if (totalPaid > totalExpense + 0.005) {
-            setError("Total paid cannot be more than total expense.");
+            showError("Total paid cannot be more than total expense.");
             return;
         }
 
         const paid = payLines.filter((p) => num(p.amount) > 0);
-
         const missing = paid.find((p) => !ledgerIdFor(p));
 
         if (missing) {
-            setError(
+            showError(
                 missing.mode === "Cash"
                     ? "Cash ledger not found. Please create it in Ledger Master."
                     : "Select Bank in every payment line."
@@ -433,18 +513,32 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
 
         setError("");
         setSaving(true);
-        const message = await onSave(payload);
-        if (message) {
+
+        try {
+            const message = await onSave(payload);
+
+            if (message) {
+                setError(message);
+                toast.error(message);
+            } else {
+                toast.success(
+                    mode === "edit"
+                        ? "Expense updated successfully."
+                        : "Expense saved successfully."
+                );
+            }
+        } catch (err) {
+            const message = err.message || "Unable to save expense.";
             setError(message);
+            toast.error(message);
+        } finally {
             setSaving(false);
         }
-
     };
 
+    /* F2 = SAVE */
 
-    // F2 = Save
     useEffect(() => {
-
         const onKeyDown = (event) => {
             if (event.key === "F2" && !readOnly) {
                 event.preventDefault();
@@ -454,65 +548,57 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
 
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-
     });
 
-
     return (
-
         <main className="ex-page">
-
-            {/* HEADER (outside fieldset so Back also works in View) */}
-
             <header className="ex-header">
-
                 <div className="ex-header-left">
-                    <button type="button" className="ex-btn ex-btn-light" onClick={handleCancel}>
+                    <button
+                        type="button"
+                        className="ex-btn ex-btn-light"
+                        onClick={handleCancel}
+                    >
                         <IconBack />
                         Back
                     </button>
+
                     <h1>{title}</h1>
                     <span className="ex-badge">Standard Entry</span>
                 </div>
 
                 <div className="ex-voucher">
-
                     <span>VOUCHER NO</span>
 
                     {editingNo ? (
-
                         <input
                             autoFocus
                             className="ex-voucher-input"
                             value={vNo}
                             onChange={(e) => setVNo(e.target.value)}
                             onBlur={() => setEditingNo(false)}
-                            onKeyDown={(e) => e.key === "Enter" && setEditingNo(false)}
+                            onKeyDown={(e) =>
+                                e.key === "Enter" && setEditingNo(false)
+                            }
                         />
-
                     ) : (
-
                         <strong className="ex-voucher-box">{vNo}</strong>
-
                     )}
 
                     {!readOnly && (
-                        <button type="button" className="ex-edit-link" onClick={() => setEditingNo(true)}>
+                        <button
+                            type="button"
+                            className="ex-edit-link"
+                            onClick={() => setEditingNo(true)}
+                        >
                             Edit
                         </button>
                     )}
-
                 </div>
-
             </header>
 
-
             <fieldset className="ex-fieldset" disabled={readOnly}>
-
-                {/* TOP FORM */}
-
                 <section className="ex-top">
-
                     <div className="ex-field ex-date">
                         <label>Expense Date *</label>
                         <DateInput value={date} onChange={setDate} />
@@ -524,12 +610,15 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                         <select
                             className="ex-input"
                             value={vendor}
-                            onChange={(e) => setVendor(e.target.value)}>
+                            onChange={(e) => setVendor(e.target.value)}
+                        >
                             <option value="">Select Ledger...</option>
-                            {/* keep the saved name of an old voucher visible */}
-                            {vendor && !expenseLedgers.some((l) => l.name === vendor) && (
-                                <option value={vendor}>{vendor}</option>
-                            )}
+
+                            {vendor &&
+                                !expenseLedgers.some((l) => l.name === vendor) && (
+                                    <option value={vendor}>{vendor}</option>
+                                )}
+
                             {expenseLedgers.map((l) => (
                                 <option key={l.id} value={l.name}>
                                     {l.name}
@@ -557,63 +646,70 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                             onChange={(e) => setRemark(e.target.value)}
                         />
                     </div>
-
                 </section>
 
-
                 <div className="ex-body">
-
-                    {/* 1. EXPENSE LINES */}
+                    {/* EXPENSE PARTICULARS */}
 
                     <section className="ex-card">
-
                         <div className="ex-card-head">
-
                             <h2>1. Expense Particulars &amp; Classification</h2>
 
                             {!readOnly && (
                                 <button
                                     type="button"
                                     className="ex-btn-soft"
-                                    onClick={() => setLines((cur) => [...cur, newLine()])}
+                                    onClick={() =>
+                                        setLines((cur) => [...cur, newLine()])
+                                    }
                                 >
                                     + Add Expense Line
                                 </button>
                             )}
-
                         </div>
 
                         <table className="ex-table">
-
                             <thead>
                                 <tr>
                                     <th className="ex-col-no">#</th>
                                     <th>Expense Ledger Category *</th>
                                     <th>Item / Description Particulars</th>
-                                    <th className="ex-right ex-col-taxable">Taxable Amt (₹) *</th>
+                                    <th className="ex-right ex-col-taxable">
+                                        Taxable Amt (₹) *
+                                    </th>
                                     <th className="ex-col-gst">GST Rate</th>
-                                    <th className="ex-right ex-col-total">Total (Inc. Tax)</th>
+                                    <th className="ex-right ex-col-total">
+                                        Total (Inc. Tax)
+                                    </th>
                                     <th className="ex-col-action">Action</th>
                                 </tr>
                             </thead>
 
                             <tbody>
-
                                 {lines.map((line, index) => (
-
                                     <tr key={line.key}>
-
-                                        <td className="ex-col-no ex-muted">{index + 1}</td>
+                                        <td className="ex-col-no ex-muted">
+                                            {index + 1}
+                                        </td>
 
                                         <td>
                                             <select
                                                 className="ex-input"
                                                 value={line.category}
-                                                onChange={(e) => updateLine(line.key, { category: e.target.value })}
+                                                onChange={(e) =>
+                                                    updateLine(line.key, {
+                                                        category: e.target.value
+                                                    })
+                                                }
                                             >
-                                                <option value="">Select Category...</option>
+                                                <option value="">
+                                                    Select Category...
+                                                </option>
+
                                                 {expenseLedgers.map((l) => (
-                                                    <option key={l.id} value={l.id}>{l.name}</option>
+                                                    <option key={l.id} value={l.id}>
+                                                        {l.name}
+                                                    </option>
                                                 ))}
                                             </select>
                                         </td>
@@ -624,7 +720,11 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                 className="ex-input"
                                                 placeholder="Description / details..."
                                                 value={line.desc}
-                                                onChange={(e) => updateLine(line.key, { desc: e.target.value })}
+                                                onChange={(e) =>
+                                                    updateLine(line.key, {
+                                                        desc: e.target.value
+                                                    })
+                                                }
                                             />
                                         </td>
 
@@ -636,7 +736,11 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                 className="ex-input ex-num"
                                                 placeholder="0.00"
                                                 value={line.taxable}
-                                                onChange={(e) => updateLine(line.key, { taxable: e.target.value })}
+                                                onChange={(e) =>
+                                                    updateLine(line.key, {
+                                                        taxable: e.target.value
+                                                    })
+                                                }
                                             />
                                         </td>
 
@@ -644,15 +748,23 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                             <select
                                                 className="ex-input"
                                                 value={line.gst}
-                                                onChange={(e) => updateLine(line.key, { gst: Number(e.target.value) })}
+                                                onChange={(e) =>
+                                                    updateLine(line.key, {
+                                                        gst: Number(e.target.value)
+                                                    })
+                                                }
                                             >
                                                 {gstRates.map((rate) => (
-                                                    <option key={rate} value={rate}>{rate}% GST</option>
+                                                    <option key={rate} value={rate}>
+                                                        {rate}% GST
+                                                    </option>
                                                 ))}
                                             </select>
                                         </td>
 
-                                        <td className="ex-right ex-blue-bold">₹ {money(lineTotal(line))}</td>
+                                        <td className="ex-right ex-blue-bold">
+                                            ₹ {money(lineTotal(line))}
+                                        </td>
 
                                         <td className="ex-col-action">
                                             {!readOnly && (
@@ -660,67 +772,64 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                     type="button"
                                                     className="ex-x-btn"
                                                     title="Remove line"
-                                                    onClick={() => removeLine(line.key)}
+                                                    onClick={() =>
+                                                        removeLine(line.key)
+                                                    }
                                                 >
                                                     <IconClose />
                                                 </button>
                                             )}
                                         </td>
-
                                     </tr>
-
                                 ))}
-
                             </tbody>
-
                         </table>
-
                     </section>
 
-
-                    {/* 2. PAYMENT & SETTLEMENT */}
+                    {/* PAYMENT SECTION */}
 
                     <section className="ex-card">
-
                         <div className="ex-card-head">
-
                             <h2>
                                 2. Payment &amp; Settlement (Paid Out)
-                                <small>(Leave blank if unpaid / credit payable)</small>
+                                <small>
+                                    (Leave blank if unpaid / credit payable)
+                                </small>
                             </h2>
 
                             {!readOnly && (
-
                                 <div className="ex-head-actions">
-
-                                    <button type="button" className="ex-btn-soft ex-btn-green" onClick={payFull}>
+                                    <button
+                                        type="button"
+                                        className="ex-btn-soft ex-btn-green"
+                                        onClick={payFull}
+                                    >
                                         Pay Full in 1-Click
                                     </button>
 
                                     <button
                                         type="button"
                                         className="ex-btn-soft"
-                                        onClick={() => setPayLines((cur) => [...cur, newPayLine("", newPayDate)])}
+                                        onClick={() =>
+                                            setPayLines((cur) => [
+                                                ...cur,
+                                                newPayLine("", newPayDate)
+                                            ])
+                                        }
                                     >
                                         + Add Payment Line
                                     </button>
-
                                 </div>
-
                             )}
-
                         </div>
 
                         {payLines.length === 0 ? (
-
                             <p className="ex-empty-note">
-                                No immediate payment recorded — voucher will be booked as Unpaid / Payable.
+                                No immediate payment recorded — voucher will be
+                                booked as Unpaid / Payable.
                             </p>
-
                         ) : (
-
                             <table className="ex-table">
-
                                 <thead>
                                     <tr>
                                         <th className="ex-col-no">#</th>
@@ -728,27 +837,35 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                         <th>Paid From (Bank / Cash)</th>
                                         <th>Ref / Cheque No.</th>
                                         <th>Date</th>
-                                        <th className="ex-right ex-col-taxable">Amount (₹)</th>
+                                        <th className="ex-right ex-col-taxable">
+                                            Amount (₹)
+                                        </th>
                                         <th className="ex-col-action">Action</th>
                                     </tr>
                                 </thead>
 
                                 <tbody>
-
                                     {payLines.map((p, index) => (
-
                                         <tr key={p.key}>
-
-                                            <td className="ex-col-no ex-muted">{index + 1}</td>
+                                            <td className="ex-col-no ex-muted">
+                                                {index + 1}
+                                            </td>
 
                                             <td>
                                                 <select
                                                     className="ex-input"
                                                     value={p.mode}
-                                                    onChange={(e) => updatePay(p.key, { mode: e.target.value, ledgerId: "" })}
+                                                    onChange={(e) =>
+                                                        updatePay(p.key, {
+                                                            mode: e.target.value,
+                                                            ledgerId: ""
+                                                        })
+                                                    }
                                                 >
                                                     {paymentModes.map((name) => (
-                                                        <option key={name} value={name}>{name}</option>
+                                                        <option key={name} value={name}>
+                                                            {name}
+                                                        </option>
                                                     ))}
                                                 </select>
                                             </td>
@@ -758,13 +875,25 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                     className="ex-input"
                                                     value={ledgerIdFor(p)}
                                                     disabled={p.mode === "Cash"}
-                                                    onChange={(e) => updatePay(p.key, { ledgerId: e.target.value })}
+                                                    onChange={(e) =>
+                                                        updatePay(p.key, {
+                                                            ledgerId: e.target.value
+                                                        })
+                                                    }
                                                 >
                                                     <option value="">
-                                                        {p.mode === "Cash" ? "Cash ledger not found" : "Select Bank..."}
+                                                        {p.mode === "Cash"
+                                                            ? "Cash ledger not found"
+                                                            : "Select Bank..."}
                                                     </option>
-                                                    {(p.mode === "Cash" ? cashLedgers : otherLedgers).map((l) => (
-                                                        <option key={l.id} value={l.id}>{l.name}</option>
+
+                                                    {(p.mode === "Cash"
+                                                        ? cashLedgers
+                                                        : otherLedgers
+                                                    ).map((l) => (
+                                                        <option key={l.id} value={l.id}>
+                                                            {l.name}
+                                                        </option>
                                                     ))}
                                                 </select>
                                             </td>
@@ -775,7 +904,11 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                     className="ex-input"
                                                     placeholder="REF NO."
                                                     value={p.ref}
-                                                    onChange={(e) => updatePay(p.key, { ref: e.target.value })}
+                                                    onChange={(e) =>
+                                                        updatePay(p.key, {
+                                                            ref: e.target.value
+                                                        })
+                                                    }
                                                 />
                                             </td>
 
@@ -783,7 +916,11 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                 <DateInput
                                                     className="ex-input"
                                                     value={p.date || date}
-                                                    onChange={(iso) => updatePay(p.key, { date: iso })}
+                                                    onChange={(iso) =>
+                                                        updatePay(p.key, {
+                                                            date: iso
+                                                        })
+                                                    }
                                                 />
                                             </td>
 
@@ -795,7 +932,11 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                     className="ex-input ex-num"
                                                     placeholder="0.00"
                                                     value={p.amount}
-                                                    onChange={(e) => updatePay(p.key, { amount: e.target.value })}
+                                                    onChange={(e) =>
+                                                        updatePay(p.key, {
+                                                            amount: e.target.value
+                                                        })
+                                                    }
                                                 />
                                             </td>
 
@@ -805,48 +946,36 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                         type="button"
                                                         className="ex-x-btn"
                                                         title="Remove line"
-                                                        onClick={() => removePay(p.key)}
+                                                        onClick={() =>
+                                                            removePay(p.key)
+                                                        }
                                                     >
                                                         <IconClose />
                                                     </button>
                                                 )}
                                             </td>
-
                                         </tr>
-
                                     ))}
-
                                 </tbody>
-
                             </table>
-
                         )}
-
                     </section>
-
                 </div>
-
             </fieldset>
-
 
             {/* FOOTER */}
 
             <footer className="ex-footer">
-
                 <div className="ex-footer-left">
-
                     <span className="ex-acc-label">Accounting Status:</span>
 
                     <div className={`ex-acc-badge ${accounting.cls}`}>
                         {accounting.text} &nbsp; ₹ {money(totalExpense)}
                     </div>
-
                 </div>
 
                 <div className="ex-footer-right">
-
                     <div className="ex-totals">
-
                         <div>
                             <span>Total Expense (Inc. Tax):</span>
                             <b className="ex-blue">₹ {money(totalExpense)}</b>
@@ -856,45 +985,51 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                             <span>Total Amount Paid:</span>
                             <b className="ex-green-text">₹ {money(totalPaid)}</b>
                         </div>
-
                     </div>
 
                     {error && <p className="ex-error">{error}</p>}
 
                     {readOnly ? (
-
-                        <button type="button" className="ex-btn ex-btn-primary" onClick={handleCancel}>
+                        <button
+                            type="button"
+                            className="ex-btn ex-btn-primary"
+                            onClick={handleCancel}
+                        >
                             Close
                         </button>
-
                     ) : (
-
                         <>
-                            <button type="button" className="ex-btn ex-btn-light" onClick={handleCancel}>
+                            <button
+                                type="button"
+                                className="ex-btn ex-btn-light"
+                                onClick={handleCancel}
+                            >
                                 Cancel
                             </button>
 
-                            <button type="button" className="ex-btn ex-btn-primary" onClick={handleSave} disabled={saving}>
-                                {saving ? "Saving..." : mode === "edit" ? "Update (F2)" : "Save (F2)"}
+                            <button
+                                type="button"
+                                className="ex-btn ex-btn-primary"
+                                onClick={handleSave}
+                                disabled={saving}
+                            >
+                                {saving
+                                    ? "Saving..."
+                                    : mode === "edit"
+                                        ? "Update (F2)"
+                                        : "Save (F2)"}
                             </button>
                         </>
-
                     )}
-
                 </div>
-
             </footer>
-
         </main>
-
     );
-
 }
 
-
 /* =====================================================
-   EXPENSE MASTER  (main page)
-   ===================================================== */
+   EXPENSE MASTER LIST
+===================================================== */
 
 const sortableColumns = {
     date: (r) => r.date,
@@ -905,7 +1040,6 @@ const sortableColumns = {
 };
 
 export default function Expense() {
-
     const [expenses, setExpenses] = useState([]);
     const [masters, setMasters] = useState(null);
     const [showDeleted, setShowDeleted] = useState(false);
@@ -915,34 +1049,42 @@ export default function Expense() {
             request("/masters/"),
             request(deleted ? "/?deleted=1" : "/")
         ]);
+
         setMasters(m);
-        setExpenses(list.expenses.map(fromApi));
+        setExpenses((list.expenses || []).map(fromApi));
     };
 
     useEffect(() => {
         setExpenses([]);
-        loadData(showDeleted).catch((err) => alert(err.message));
+
+        loadData(showDeleted).catch((err) => {
+            console.error("Expense Load Error:", err);
+            toast.error(err.message || "Unable to load expense data.");
+        });
     }, [showDeleted]);
 
-    // screen: { name: "list" | "entry", mode, record }
-    const [screen, setScreen] = useState({ name: "list", mode: "add", record: null });
+    const [screen, setScreen] = useState({
+        name: "list",
+        mode: "add",
+        record: null
+    });
 
     const [search, setSearch] = useState("");
     const [sort, setSort] = useState({ key: null, dir: "asc" });
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
 
-
     const summary = useMemo(() => ({
-        total: expenses.reduce((s, e) => s + e.totalExpense, 0),
-        unpaid: expenses.reduce((s, e) => s + (e.totalExpense - e.totalPaid), 0),
-        cash: expenses.reduce((s, e) => s + e.cashPaid, 0),
-        bank: expenses.reduce((s, e) => s + e.bankPaid, 0)
+        total: expenses.reduce((s, e) => s + num(e.totalExpense), 0),
+        unpaid: expenses.reduce(
+            (s, e) => s + (num(e.totalExpense) - num(e.totalPaid)),
+            0
+        ),
+        cash: expenses.reduce((s, e) => s + num(e.cashPaid), 0),
+        bank: expenses.reduce((s, e) => s + num(e.bankPaid), 0)
     }), [expenses]);
 
-
     const visibleExpenses = useMemo(() => {
-
         let rows = expenses.filter((item) =>
             `${item.voucherNo} ${item.vendor} ${item.primaryLedger}`
                 .toLowerCase()
@@ -951,142 +1093,186 @@ export default function Expense() {
 
         Object.entries(columnFilters).forEach(([key, text]) => {
             if (!text) return;
+
             rows = rows.filter((item) => {
-                // date filter matches what is on screen (dd/mm/yy)
-                const value = key === "date" ? formatDate(item.date) : sortableColumns[key](item);
+                const value =
+                    key === "date"
+                        ? formatDate(item.date)
+                        : sortableColumns[key](item);
+
                 return String(value).toLowerCase().includes(text.toLowerCase());
             });
         });
 
         if (sort.key) {
             const getValue = sortableColumns[sort.key];
+
             rows = [...rows].sort((a, b) => {
-                const result = String(getValue(a)).localeCompare(String(getValue(b)), undefined, { numeric: true });
+                const result = String(getValue(a)).localeCompare(
+                    String(getValue(b)),
+                    undefined,
+                    { numeric: true }
+                );
+
                 return sort.dir === "asc" ? result : -result;
             });
         }
 
         return rows;
-
     }, [expenses, search, columnFilters, sort]);
-
 
     const toggleSort = (key) =>
         setSort((cur) =>
-            cur.key === key ? { key, dir: cur.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }
+            cur.key === key
+                ? { key, dir: cur.dir === "asc" ? "desc" : "asc" }
+                : { key, dir: "asc" }
         );
 
+    const goList = () =>
+        setScreen({ name: "list", mode: "add", record: null });
 
-    const goList = () => setScreen({ name: "list", mode: "add", record: null });
-    const openAdd = () => setScreen({ name: "entry", mode: "add", record: null });
-    const openEdit = (item) => setScreen({ name: "entry", mode: "edit", record: item });
-    const openView = (item) => setScreen({ name: "entry", mode: "view", record: item });
+    const openAdd = () =>
+        setScreen({ name: "entry", mode: "add", record: null });
 
+    const openEdit = (item) =>
+        setScreen({ name: "entry", mode: "edit", record: item });
 
-    // INSERT / UPDATE
+    const openView = (item) =>
+        setScreen({ name: "entry", mode: "view", record: item });
+
+    /* INSERT / UPDATE */
+
     const handleSave = async (payload) => {
-
         const editing = screen.mode === "edit";
 
         try {
-            await request(editing ? `/${screen.record.id}/` : "/", {
-                method: editing ? "PUT" : "POST",
-                body: JSON.stringify(payload)
-            });
+            await request(
+                editing ? `/${screen.record.id}/` : "/",
+                {
+                    method: editing ? "PUT" : "POST",
+                    body: JSON.stringify(payload)
+                }
+            );
         } catch (err) {
-            return err.message;
+            console.error("Expense Save Error:", err);
+            return err.message || "Unable to save expense.";
         }
 
-        await loadData().catch((err) => alert(err.message));
         goList();
 
-        return undefined;
+        loadData(false).catch((err) => {
+            console.error("Expense Reload Error:", err);
+            toast.error(
+                "Expense saved, but list could not refresh: " + err.message
+            );
+        });
 
+        return undefined;
     };
 
+    /* DELETE / RESTORE / PERMANENT DELETE */
 
-    // DELETE / RESTORE
-    const runAction = async (url, method) => {
+    const runAction = async (url, method, actionType) => {
         try {
             await request(url, { method });
-            await loadData();
+            await loadData(showDeleted);
+
+            if (actionType === "delete") {
+                toast.success("Expense moved to Deleted Expenses.");
+            } else if (actionType === "restore") {
+                toast.success("Expense restored successfully.");
+            } else if (actionType === "permanent") {
+                toast.success("Expense permanently deleted.");
+            }
         } catch (err) {
-            alert(err.message);
+            console.error("Expense Action Error:", err);
+            toast.error(err.message || "Unable to complete expense action.");
         }
     };
 
     const deleteExpense = (item) => {
-        if (!window.confirm(`Move voucher "${item.voucherNo}" to Deleted Expenses?`)) return;
-        runAction(`/${item.id}/`, "DELETE");
+        if (
+            !window.confirm(
+                `Move voucher "${item.voucherNo}" to Deleted Expenses?`
+            )
+        ) return;
+
+        runAction(`/${item.id}/`, "DELETE", "delete");
     };
 
-    const restoreExpense = (item) => runAction(`/${item.id}/restore/`, "POST");
+    const restoreExpense = (item) =>
+        runAction(`/${item.id}/restore/`, "POST", "restore");
 
     const permanentlyDelete = (item) => {
-        if (!window.confirm(`Permanently delete voucher "${item.voucherNo}"?`)) return;
-        runAction(`/${item.id}/?permanent=1`, "DELETE");
+        if (
+            !window.confirm(
+                `Permanently delete voucher "${item.voucherNo}"?`
+            )
+        ) return;
+
+        runAction(`/${item.id}/?permanent=1`, "DELETE", "permanent");
     };
 
+    /* TABLE SORT / FILTER HEADER */
 
     const renderSortableTh = (label, key) => (
-
         <th>
-
             <div className="ex-th-inner">
-
                 <span>{label}</span>
 
                 <div className="ex-th-tools">
-
                     <button
                         type="button"
                         className={`ex-th-btn ${columnFilters[key] ? "active" : ""}`}
                         title="Filter"
-                        onClick={() => setOpenFilter((cur) => (cur === key ? null : key))}
+                        onClick={() =>
+                            setOpenFilter((cur) => cur === key ? null : key)
+                        }
                     >
                         <IconFilter />
                     </button>
 
                     <button
                         type="button"
-                        className={`ex-th-btn ${sort.key === key ? "active" : ""} ${sort.key === key && sort.dir === "desc" ? "desc" : ""}`}
+                        className={`ex-th-btn ${
+                            sort.key === key ? "active" : ""
+                        } ${
+                            sort.key === key && sort.dir === "desc" ? "desc" : ""
+                        }`}
                         title="Sort"
                         onClick={() => toggleSort(key)}
                     >
                         <IconChevronUp />
                     </button>
-
                 </div>
-
             </div>
 
             {openFilter === key && (
-
                 <div className="ex-filter-pop">
-
                     <input
                         type="text"
                         autoFocus
                         placeholder={`Filter ${label}...`}
                         value={columnFilters[key] || ""}
-                        onChange={(e) => setColumnFilters((cur) => ({ ...cur, [key]: e.target.value }))}
-                        onKeyDown={(e) => e.key === "Enter" && setOpenFilter(null)}
+                        onChange={(e) =>
+                            setColumnFilters((cur) => ({
+                                ...cur,
+                                [key]: e.target.value
+                            }))
+                        }
+                        onKeyDown={(e) =>
+                            e.key === "Enter" && setOpenFilter(null)
+                        }
                     />
-
                 </div>
-
             )}
-
         </th>
-
     );
 
+    /* ENTRY SCREEN */
 
-    // ENTRY SCREEN
     if (screen.name === "entry" && masters) {
-
         return (
-
             <ExpenseEntry
                 key={`${screen.mode}-${screen.record?.id ?? "new"}`}
                 mode={screen.mode}
@@ -1095,38 +1281,39 @@ export default function Expense() {
                 onSave={handleSave}
                 onCancel={goList}
             />
-
         );
-
     }
 
+    /* LIST SCREEN */
 
-    // LIST SCREEN
     return (
-
         <main className="ex-list-page">
-
             <header className="ex-toolbar">
-
                 <div className="ex-toolbar-left">
-
-                    <h1>{showDeleted ? "Deleted Expenses" : "Expense Master"}</h1>
+                    <h1>
+                        {showDeleted ? "Deleted Expenses" : "Expense Master"}
+                    </h1>
 
                     {!showDeleted && (
-                        <button className="ex-btn ex-btn-primary" onClick={openAdd} disabled={!masters}>
+                        <button
+                            className="ex-btn ex-btn-primary"
+                            onClick={openAdd}
+                            disabled={!masters}
+                        >
                             <IconPlus />
                             Record Expense
                         </button>
                     )}
 
-                    <button className="ex-btn ex-btn-light" onClick={() => setShowDeleted((v) => !v)}>
+                    <button
+                        className="ex-btn ex-btn-light"
+                        onClick={() => setShowDeleted((v) => !v)}
+                    >
                         {showDeleted ? "Active Expenses" : "Deleted Expenses"}
                     </button>
-
                 </div>
 
                 <div className="ex-search">
-
                     <IconSearch />
 
                     <input
@@ -1135,43 +1322,36 @@ export default function Expense() {
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="Search Voucher, Vendor, Ledger"
                     />
-
                 </div>
-
             </header>
 
+            {!showDeleted && (
+                <section className="ex-cards">
+                    <div className="ex-summary blue">
+                        <span>TOTAL EXPENSES</span>
+                        <strong>₹ {money(summary.total)}</strong>
+                    </div>
 
-            {!showDeleted && <section className="ex-cards">
+                    <div className="ex-summary orange">
+                        <span>UNPAID PAYABLES</span>
+                        <strong>₹ {money(summary.unpaid)}</strong>
+                    </div>
 
-                <div className="ex-summary blue">
-                    <span>TOTAL EXPENSES</span>
-                    <strong>₹ {money(summary.total)}</strong>
-                </div>
+                    <div className="ex-summary purple">
+                        <span>CASH EXPENSES</span>
+                        <strong>₹ {money(summary.cash)}</strong>
+                    </div>
 
-                <div className="ex-summary orange">
-                    <span>UNPAID PAYABLES</span>
-                    <strong>₹ {money(summary.unpaid)}</strong>
-                </div>
-
-                <div className="ex-summary purple">
-                    <span>CASH EXPENSES</span>
-                    <strong>₹ {money(summary.cash)}</strong>
-                </div>
-
-                <div className="ex-summary green">
-                    <span>BANK / CARD PAID</span>
-                    <strong>₹ {money(summary.bank)}</strong>
-                </div>
-
-            </section>}
-
+                    <div className="ex-summary green">
+                        <span>BANK / CARD PAID</span>
+                        <strong>₹ {money(summary.bank)}</strong>
+                    </div>
+                </section>
+            )}
 
             <div className="ex-table-wrap">
-
                 <table className="ex-list-table">
-
                     <thead>
-
                         <tr>
                             {renderSortableTh("Date", "date")}
                             {renderSortableTh("Voucher No.", "voucherNo")}
@@ -1180,79 +1360,109 @@ export default function Expense() {
                             <th>Total Amt</th>
                             {renderSortableTh("Payment Status", "status")}
                             <th className="ex-action-col">View</th>
-                            <th className="ex-action-col">{showDeleted ? "Restore" : "Edit"}</th>
+                            <th className="ex-action-col">
+                                {showDeleted ? "Restore" : "Edit"}
+                            </th>
                             <th className="ex-action-col">Delete</th>
                         </tr>
-
                     </thead>
 
                     <tbody>
-
                         {visibleExpenses.map((item) => (
-
                             <tr key={item.id}>
+                                <td className="ex-muted">
+                                    {formatDate(item.date)}
+                                </td>
 
-                                <td className="ex-muted">{formatDate(item.date)}</td>
-                                <td className="ex-bold">{item.voucherNo}</td>
+                                <td className="ex-bold">
+                                    {item.voucherNo}
+                                </td>
+
                                 <td>{item.primaryLedger}</td>
-                                <td className="ex-muted">{item.vendor || "—"}</td>
-                                <td className="ex-bold">₹ {money(item.totalExpense)}</td>
+
+                                <td className="ex-muted">
+                                    {item.vendor || "—"}
+                                </td>
+
+                                <td className="ex-bold">
+                                    ₹ {money(item.totalExpense)}
+                                </td>
 
                                 <td>
-                                    <span className={`ex-status ${item.status.toLowerCase()}`}>{item.status}</span>
+                                    <span
+                                        className={`ex-status ${
+                                            (item.status || "").toLowerCase()
+                                        }`}
+                                    >
+                                        {item.status}
+                                    </span>
                                 </td>
 
                                 <td className="ex-action-col">
-                                    <button className="ex-icon-btn" title="View" onClick={() => openView(item)}>
+                                    <button
+                                        className="ex-icon-btn"
+                                        title="View"
+                                        onClick={() => openView(item)}
+                                    >
                                         <IconEye />
                                     </button>
                                 </td>
 
                                 <td className="ex-action-col">
                                     {showDeleted ? (
-                                        <button className="ex-icon-btn" title="Restore" onClick={() => restoreExpense(item)}>
+                                        <button
+                                            className="ex-icon-btn"
+                                            title="Restore"
+                                            onClick={() => restoreExpense(item)}
+                                        >
                                             ↺
                                         </button>
                                     ) : (
-                                        <button className="ex-icon-btn" title="Edit" onClick={() => openEdit(item)}>
+                                        <button
+                                            className="ex-icon-btn"
+                                            title="Edit"
+                                            onClick={() => openEdit(item)}
+                                        >
                                             <IconPencil />
                                         </button>
                                     )}
                                 </td>
 
                                 <td className="ex-action-col">
-                                    <button className="ex-icon-btn danger" title={showDeleted ? "Permanently Delete" : "Delete"} onClick={() => (showDeleted ? permanentlyDelete(item) : deleteExpense(item))}>
+                                    <button
+                                        className="ex-icon-btn danger"
+                                        title={
+                                            showDeleted
+                                                ? "Permanently Delete"
+                                                : "Delete"
+                                        }
+                                        onClick={() =>
+                                            showDeleted
+                                                ? permanentlyDelete(item)
+                                                : deleteExpense(item)
+                                        }
+                                    >
                                         <IconTrash />
                                     </button>
                                 </td>
-
                             </tr>
-
                         ))}
 
                         {visibleExpenses.length === 0 && (
-
                             <tr>
                                 <td colSpan="9" className="ex-empty">
-                                    No expense records found. Click 'Record Expense' to create one.
+                                    No expense records found. Click 'Record
+                                    Expense' to create one.
                                 </td>
                             </tr>
-
                         )}
-
                     </tbody>
-
                 </table>
-
             </div>
-
 
             <footer className="ex-list-footer">
                 Showing {visibleExpenses.length} records
             </footer>
-
         </main>
-
     );
-
 }

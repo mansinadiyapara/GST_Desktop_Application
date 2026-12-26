@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { toast } from "react-toastify";
 import api from "../api/axios";
 
 import {
@@ -103,10 +104,10 @@ const stateMismatch = (form) => {
     return "";
 };
 
-// main cities of each state; a city that is not listed is not checked
+// main cities of each state; add more here when needed
 const STATE_CITIES = {
     "Gujarat": "ahmedabad,surat,vadodara,baroda,rajkot,bhavnagar,jamnagar,junagadh,gandhinagar,anand,nadiad,mehsana,morbi,bharuch,ankleshwar,vapi,valsad,navsari,porbandar,surendranagar,bhuj,gandhidham,palanpur,patan,amreli,botad,dahod,godhra,himatnagar,veraval",
-    "Maharashtra": "mumbai,pune,nagpur,nashik,thane,navi mumbai,solapur,kolhapur,amravati,sangli,akola,latur,jalgaon,aurangabad",
+    "Maharashtra": "mumbai,pune,nagpur,nashik,thane,navi mumbai,solapur,kolhapur,amravati,sangli,akola,latur,jalgaon,aurangabad,chhatrapati sambhajinagar",
     "Rajasthan": "jaipur,jodhpur,udaipur,kota,ajmer,bikaner,alwar,bhilwara,sikar",
     "Madhya Pradesh": "indore,bhopal,gwalior,jabalpur,ujjain,sagar,ratlam,rewa",
     "Uttar Pradesh": "lucknow,kanpur,agra,varanasi,noida,ghaziabad,prayagraj,meerut,bareilly,aligarh,moradabad,gorakhpur,mathura",
@@ -129,24 +130,64 @@ const STATE_CITIES = {
     "Goa": "panaji,margao,vasco da gama,mapusa",
     "Jammu and Kashmir": "srinagar,jammu",
     "Chandigarh": "chandigarh",
+    "Arunachal Pradesh": "itanagar,naharlagun,pasighat,tawang,ziro",
+    "Nagaland": "kohima,dimapur,mokokchung",
+    "Manipur": "imphal,thoubal,churachandpur",
+    "Mizoram": "aizawl,lunglei,champhai",
+    "Tripura": "agartala,udaipur,dharmanagar",
+    "Meghalaya": "shillong,tura,jowai",
+    "Sikkim": "gangtok,namchi,gyalshing",
+    "Dadra and Nagar Haveli and Daman and Diu": "daman,diu,silvassa",
+    "Lakshadweep": "kavaratti,agatti,minicoy",
+    "Puducherry": "puducherry,pondicherry,karaikal,mahe,yanam",
+    "Andaman and Nicobar Islands": "port blair,sri vijaya puram",
+    "Ladakh": "leh,kargil"
 };
 
-// error when the city belongs to another state
+// error when the city is not in the selected state's list
 const cityMismatch = (form) => {
-    const city = String(form.city || "").trim().toLowerCase();
-    const companyCode = findStateCode(form.state);
-    if (!city || !companyCode) return "";
+    const city = String(form.city || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (!city) return "";
 
-    const states = Object.keys(STATE_CITIES).filter((name) =>
-        STATE_CITIES[name].split(",").includes(city)
-    );
+    const stateName = GST_STATES[findStateCode(form.state)];
+    if (!stateName) return "Select a state for this city.";
 
-    return states.length && !states.includes(GST_STATES[companyCode])
-        ? `${form.city.trim()} is in ${states.join(" or ")}, not ${GST_STATES[companyCode]}.`
-        : "";
+    return (STATE_CITIES[stateName] || "").split(",").includes(city)
+        ? ""
+        : `${form.city.trim()} is not in the city list of ${stateName}.`;
+};
+
+// turns a Django error response into a readable message
+const djangoError = (data) => {
+    if (data && typeof data === "object") {
+        return Object.values(data).flat().join(" ");
+    }
+    return "Unable to save company.";
 };
 
 function CompanyMaster() {
+
+    const handleEnterKey = (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+
+            const formElement = e.currentTarget.form;
+
+            const fields = Array.from(
+                formElement.querySelectorAll(
+                    'input:not([type="checkbox"]):not([type="file"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+                )
+            );
+
+            const currentIndex = fields.indexOf(e.currentTarget);
+
+            if (currentIndex >= 0 && currentIndex < fields.length - 1) {
+                fields[currentIndex + 1].focus();
+            } else {
+                formElement.querySelector('button[type="submit"]')?.focus();
+            }
+        }
+    };
 
     const { openedCompany, setOpenedCompany } = useCompany();
 
@@ -171,7 +212,7 @@ function CompanyMaster() {
 
         } catch (error) {
             console.error("Error fetching companies:", error);
-            alert("Unable to load companies from the server.");
+            toast.error("Unable to load companies from the server.");
 
         } finally {
             setLoading(false);
@@ -215,6 +256,8 @@ function CompanyMaster() {
 
         if (["gstin", "pan"].includes(name)) value = value.toUpperCase();
         if (["validFrom", "validTo"].includes(name)) value = maskDate(value);
+        // PIN code: digits only, at most 6
+        if (name === "pincode") value = value.replace(/\D/g, "").slice(0, 6);
 
         setForm(prev => {
             const next = { ...prev, [name]: value };
@@ -240,7 +283,9 @@ function CompanyMaster() {
         setErrors(prev => ({
             ...prev,
             [name]: "",
-            ...(name === "registrationType" ? { gstin: "" } : {})
+            ...(name === "state" ? { city: "" } : {}),
+            ...(name === "gstin" ? { pan: "", state: "", city: "" } : {}),
+            ...(name === "registrationType" ? { gstin: "", pan: "" } : {})
         }));
     };
 
@@ -252,7 +297,7 @@ function CompanyMaster() {
         if (!file) return;
 
         if (!file.type.startsWith("image/")) {
-            alert("Please select an image file.");
+            toast.error("Please select an image file.");
             e.target.value = "";
             return;
         }
@@ -302,7 +347,7 @@ function CompanyMaster() {
 
         } catch (error) {
             console.error("Error loading company:", error);
-            alert("Unable to load company details.");
+            toast.error("Unable to load company details.");
         }
     };
 
@@ -317,7 +362,7 @@ function CompanyMaster() {
 
         } catch (error) {
             console.error("Error viewing company:", error);
-            alert("Unable to load company details.");
+            toast.error("Unable to load company details.");
         }
     };
 
@@ -343,6 +388,30 @@ function CompanyMaster() {
             ) {
                 newErrors.gstin = "Enter a valid GSTIN format";
             }
+        }
+
+        // PIN code must be exactly 6 digits
+        if (form.pincode && !/^[1-9][0-9]{5}$/.test(form.pincode)) {
+            newErrors.pincode = "PIN code must be exactly 6 digits";
+        }
+
+        // PAN format, GSTIN match and duplicate checks
+        const gstin = form.registrationType === "Unregistered"
+            ? ""
+            : String(form.gstin || "").trim().toUpperCase();
+        const pan = String(form.pan || "").trim().toUpperCase();
+        const others = companies.filter(c => c.id !== editingId);
+
+        if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
+            newErrors.pan = "Enter a valid PAN (e.g. ABCDE1234F)";
+        } else if (pan && gstin && gstin.slice(2, 12) !== pan) {
+            newErrors.pan = "PAN does not match the GSTIN";
+        } else if (pan && others.some(c => (c.pan || "").toUpperCase() === pan)) {
+            newErrors.pan = "This PAN is already used by another company";
+        }
+
+        if (gstin && others.some(c => (c.gstin || "").toUpperCase() === gstin)) {
+            newErrors.gstin = "This GSTIN is already used by another company";
         }
 
         if (cityMismatch(form)) {
@@ -383,7 +452,10 @@ function CompanyMaster() {
 
         e.preventDefault();
 
-        if (!validateForm()) return;
+        if (!validateForm()) {
+            toast.error("Please correct the errors in the form.");
+            return;
+        }
 
         try {
 
@@ -450,21 +522,21 @@ function CompanyMaster() {
                     });
                 }
 
-                alert("Company updated successfully!");
+                toast.success("Company updated successfully!");
 
-                } else {
-                    await api.post(
-                        "companies/",
-                        formData,
-                        {
-                            headers: {
-                                "Content-Type": "multipart/form-data"
-                            }
+            } else {
+                await api.post(
+                    "companies/",
+                    formData,
+                    {
+                        headers: {
+                            "Content-Type": "multipart/form-data"
                         }
-                    );
+                    }
+                );
 
-                    alert("Company added successfully!");
-                }
+                toast.success("Company added successfully!");
+            }
 
             // Refresh company list
             await fetchCompanies();
@@ -486,16 +558,13 @@ function CompanyMaster() {
                     error.response.data
                 );
 
-                alert(
-                    "Django Error:\n" +
-                    JSON.stringify(error.response.data, null, 2)
-                );
+                toast.error(djangoError(error.response.data));
 
             } else {
 
                 console.log("CONNECTION ERROR:", error.message);
 
-                alert("Unable to connect to Django server.");
+                toast.error("Unable to connect to Django server.");
             }
         }
     };
@@ -517,13 +586,13 @@ function CompanyMaster() {
                 setOpenedCompany(null);
             }
 
-            alert("Company moved to Deleted Companies.");
+            toast.success("Company moved to Deleted Companies.");
 
             await fetchCompanies();
 
         } catch (error) {
             console.error("Error deleting company:", error);
-            alert("Unable to delete company.");
+            toast.error("Unable to delete company.");
         }
     };
 
@@ -534,13 +603,13 @@ function CompanyMaster() {
 
             await api.post(`companies/${company.id}/restore/`);
 
-            alert("Company restored successfully!");
+            toast.success("Company restored successfully!");
 
             await fetchCompanies();
 
         } catch (error) {
             console.error("Error restoring company:", error);
-            alert("Unable to restore company.");
+            toast.error("Unable to restore company.");
         }
     };
 
@@ -559,13 +628,13 @@ function CompanyMaster() {
                 `companies/${company.id}/permanent_delete/`
             );
 
-            alert("Company permanently deleted.");
+            toast.success("Company permanently deleted.");
 
             await fetchCompanies();
 
         } catch (error) {
             console.error("Error permanently deleting company:", error);
-            alert("Unable to permanently delete company.");
+            toast.error("Unable to permanently delete company.");
         }
     };
 
@@ -631,6 +700,7 @@ function CompanyMaster() {
                             value={form.companyName}
                             onChange={handleChange}
                             readOnly={readOnly}
+                            onKeyDown={handleEnterKey}
                         />
 
                         {errors.companyName && (
@@ -646,6 +716,7 @@ function CompanyMaster() {
                             value={form.address}
                             onChange={handleChange}
                             readOnly={readOnly}
+                            onKeyDown={handleEnterKey}
                         />
 
                         <div className="field-row three">
@@ -657,7 +728,14 @@ function CompanyMaster() {
                                     value={form.pincode}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    inputMode="numeric"
+                                    maxLength={6}
+                                    onKeyDown={handleEnterKey}
                                 />
+
+                                {errors.pincode && (
+                                    <small className="error">{errors.pincode}</small>
+                                )}
                             </div>
 
                             <div>
@@ -666,11 +744,16 @@ function CompanyMaster() {
                                     name="city"
                                     value={form.city}
                                     onChange={handleChange}
+                                    onBlur={() => setErrors(prev => ({
+                                        ...prev,
+                                        city: cityMismatch(form)
+                                    }))}
                                     readOnly={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 />
 
-                                {cityMismatch(form) && (
-                                    <small className="error">{cityMismatch(form)}</small>
+                                {errors.city && (
+                                    <small className="error">{errors.city}</small>
                                 )}
                             </div>
 
@@ -681,6 +764,7 @@ function CompanyMaster() {
                                     value={form.state}
                                     onChange={handleChange}
                                     disabled={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 >
                                     <option value="">Select State...</option>
                                     {Object.values(GST_STATES).map(name => (
@@ -707,6 +791,7 @@ function CompanyMaster() {
                                     value={form.contact}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 />
                             </div>
 
@@ -717,6 +802,7 @@ function CompanyMaster() {
                                     value={form.email}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 />
 
                                 {errors.email && (
@@ -745,6 +831,7 @@ function CompanyMaster() {
                                     value={form.registrationType}
                                     onChange={handleChange}
                                     disabled={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 >
                                     <option value="Regular">
                                         Regular
@@ -778,6 +865,7 @@ function CompanyMaster() {
                                     style={form.registrationType === "Unregistered"
                                         ? { background: "#f3f4f6", cursor: "not-allowed" }
                                         : undefined}
+                                    onKeyDown={handleEnterKey}
                                 />
 
                                 {errors.gstin && (
@@ -800,6 +888,7 @@ function CompanyMaster() {
                                     value={form.stateCode}
                                     onChange={handleChange}
                                     disabled={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 >
                                     <option value="">Select State...</option>
                                     {Object.keys(GST_STATES).map(code => (
@@ -825,7 +914,13 @@ function CompanyMaster() {
                                     value={form.pan}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    maxLength={10}
+                                    onKeyDown={handleEnterKey}
                                 />
+
+                                {errors.pan && (
+                                    <small className="error">{errors.pan}</small>
+                                )}
                             </div>
 
                         </div>
@@ -843,6 +938,7 @@ function CompanyMaster() {
                                     value={form.validFrom}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 />
 
                                 {errors.validFrom && (
@@ -861,6 +957,7 @@ function CompanyMaster() {
                                     value={form.validTo}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 />
 
                                 {errors.validTo && (

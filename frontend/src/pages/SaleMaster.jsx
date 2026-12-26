@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import api from "../api/axios";
+import { toast } from "react-toastify";
 import EWayBillModal from "./EWayBillModal";
 import { useCompany } from "../context/CompanyContext";
 import "../css/SaleMaster.css";
@@ -44,47 +45,49 @@ const today = () => {
 const asList = (data) =>
   Array.isArray(data) ? data : data?.results || [];
 
-// "2026-12-23" -> "23/12/26"
 const showDate = (iso) => {
   if (!iso) return "";
   const [y, m, d] = String(iso).slice(0, 10).split("-");
   return `${d}/${m}/${y.slice(2)}`;
 };
 
-// "23/12/26" -> "2026-12-23", or "" when the date is not valid
 const toISODate = (text) => {
   const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
   if (!match) return "";
+
   const [, d, m, y] = match;
   const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
-  return date.getUTCDate() === Number(d) && date.getUTCMonth() === m - 1
+
+  return date.getUTCDate() === Number(d) &&
+    date.getUTCMonth() === m - 1
     ? `20${y}-${m}-${d}`
     : "";
 };
 
-// adds the slashes while the user types
 const maskDate = (value) => {
   const digits = value.replace(/\D/g, "").slice(0, 6);
+
   return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
     .filter(Boolean)
     .join("/");
 };
 
-// "2026-12-24" + 30 days -> "2027-01-23"
 const addDays = (iso, days) => {
-    if (!iso) return "";
-    const d = new Date(iso);
-    d.setUTCDate(d.getUTCDate() + Number(days || 0));
-    return d.toISOString().slice(0, 10);
+  if (!iso) return "";
+
+  const d = new Date(iso);
+  d.setUTCDate(d.getUTCDate() + Number(days || 0));
+
+  return d.toISOString().slice(0, 10);
 };
 
-// number of days from one date to another
 const daysBetween = (from, to) =>
-    Math.round((new Date(to) - new Date(from)) / 86400000);
+  Math.round((new Date(to) - new Date(from)) / 86400000);
 
 function nextNumber(prefix, start, pad, values) {
   const highest = values.reduce((max, value) => {
     const number = parseInt(String(value).replace(/\D/g, ""), 10);
+
     return Number.isNaN(number) ? max : Math.max(max, number);
   }, start - 1);
 
@@ -182,7 +185,7 @@ const errorText = (error, fallback) => {
   const data = error.response?.data;
 
   if (data && typeof data === "object") {
-    return Object.entries(data)
+    const message = Object.entries(data)
       .map(([field, messages]) => {
         const text = Array.isArray(messages)
           ? messages.map((m) =>
@@ -196,13 +199,15 @@ const errorText = (error, fallback) => {
           ? text
           : `${field}: ${text}`;
       })
+      .filter(Boolean)
       .join(" | ");
+
+    return message || fallback;
   }
 
-  return fallback;
+  return error.message || fallback;
 };
 
-// "Under Group" name of a ledger, as sent by the API
 const groupName = (ledger) => {
   const group =
     ledger.group_name ??
@@ -218,7 +223,6 @@ const groupName = (ledger) => {
   ).trim().toLowerCase();
 };
 
-// only ledgers under the Sales group can be picked as customer
 const isSalesLedger = (ledger) => groupName(ledger).includes("sale");
 
 const escapeHtml = (value) =>
@@ -325,155 +329,291 @@ const saleToApi = (form, totals, roundOff, grandTotal, taxType) => ({
    PRINT INVOICE
 ===================================================== */
 
-function printSale(sale) {
+// 1234.5 -> "Rupees One Thousand Two Hundred Thirty Four and Fifty Paise Only"
+function amountInWords(amount) {
+  const ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen",
+    "Eighteen", "Nineteen"];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+  const two = (n) =>
+    n < 20 ? ones[n] : `${tens[Math.floor(n / 10)]} ${ones[n % 10]}`.trim();
+
+  // Indian system: crore, lakh, thousand, hundred
+  const words = (n) => {
+    const parts = [];
+    if (n >= 10000000) parts.push(`${words(Math.floor(n / 10000000))} Crore`);
+    if (n % 10000000 >= 100000) parts.push(`${two(Math.floor((n % 10000000) / 100000))} Lakh`);
+    if (n % 100000 >= 1000) parts.push(`${two(Math.floor((n % 100000) / 1000))} Thousand`);
+    if (n % 1000 >= 100) parts.push(`${ones[Math.floor((n % 1000) / 100)]} Hundred`);
+    if (n % 100) parts.push(two(n % 100));
+    return parts.join(" ");
+  };
+
+  const paise = Math.round(Math.abs(amount) * 100);
+  const rupees = Math.floor(paise / 100);
+  const rest = paise % 100;
+
+  return `Rupees ${words(rupees) || "Zero"}${rest ? ` and ${two(rest)} Paise` : ""} Only`;
+}
+
+// one row per HSN code + GST rate
+function hsnSummary(items, taxType) {
+  const rows = {};
+
+  items.forEach((item) => {
+    const line = calculateLine(item, taxType);
+    const key = `${item.hsnCode || "-"}|${item.taxRate}`;
+    const row = (rows[key] ||= {
+      hsn: item.hsnCode || "-", rate: item.taxRate,
+      taxable: 0, cgst: 0, sgst: 0, igst: 0, tax: 0,
+    });
+
+    ["taxable", "cgst", "sgst", "igst", "tax"].forEach((k) => {
+      row[k] += line[k];
+    });
+  });
+
+  return Object.values(rows);
+}
+
+async function printSale(sale, companyId) {
+  // open first: a window opened after "await" gets blocked
+  const win = window.open("", "_blank");
+
+  if (!win) {
+    toast.error("Please allow pop-ups to print the invoice.");
+    return;
+  }
+
+  win.document.write("<p>Preparing invoice...</p>");
+
+  let company = {};
+
+  try {
+    if (companyId) {
+      company = (await api.get(`companies/${companyId}/`)).data;
+    }
+  } catch (error) {
+    console.error("Company load error:", error);
+    toast.error("Company details could not be loaded. Seller details may be missing.");
+  }
+
   const f = sale.form;
+  const e = escapeHtml;
   const taxType = getTaxType(f.placeOfSupply);
   const t = computeTotals(f.items, taxType);
   const roundOff = sale.amount - t.total;
 
-  const lines = f.items.map((item, index) => {
+  const title =
+    company.registrationType === "Composition" ? "Bill of Supply"
+      : company.registrationType === "Unregistered" ? "Invoice"
+        : "Tax Invoice";
+
+  const taxHeads =
+    taxType === "INTRA" ? [["CGST", "cgst"], ["SGST", "sgst"]]
+      : taxType === "INTER" ? [["IGST", "igst"]]
+        : [];
+
+  const image = (src, cls) =>
+    src ? `<img class="${cls}" src="${e(src)}" alt="" />` : "";
+
+  const itemRows = f.items.map((item, index) => {
     const line = calculateLine(item, taxType);
 
     return `
       <tr>
-        <td>${index + 1}</td>
-        <td>${escapeHtml(item.itemName)}</td>
-        <td class="r">${escapeHtml(item.qty)} ${escapeHtml(item.unit)}</td>
+        <td><span class="num">${index + 1}</span></td>
+        <td><b>${e(item.itemName)}</b><small>HSN ${e(item.hsnCode || "-")}</small></td>
+        <td class="r">${e(item.qty)} ${e(item.unit)}</td>
         <td class="r">${money(item.price)}</td>
-        <td class="r">${escapeHtml(item.taxRate)}%</td>
+        <td class="r">${e(item.taxRate)}%</td>
         <td class="r">${money(line.taxable)}</td>
-        <td class="r">${money(line.cgst)}</td>
-        <td class="r">${money(line.sgst)}</td>
-        <td class="r">${money(line.igst)}</td>
-        <td class="r">${money(line.total)}</td>
-      </tr>
-    `;
+        <td class="r"><b>${money(line.total)}</b></td>
+      </tr>`;
   }).join("");
 
-  const taxRows = taxType === "INTRA"
-    ? `
-      <div><span>CGST</span><span>${money(t.cgst)}</span></div>
-      <div><span>SGST</span><span>${money(t.sgst)}</span></div>
-    `
-    : taxType === "INTER"
-      ? `<div><span>IGST</span><span>${money(t.igst)}</span></div>`
-      : "";
+  const summaryRows = hsnSummary(f.items, taxType).map((row) => `
+    <tr>
+      <td>${e(row.hsn)}</td>
+      <td class="r">${e(row.rate)}%</td>
+      <td class="r">${money(row.taxable)}</td>
+      ${taxHeads.map(([, key]) => `<td class="r">${money(row[key])}</td>`).join("")}
+      <td class="r">${money(row.tax)}</td>
+    </tr>`).join("");
 
-  const html = `
-    <!doctype html>
-    <html>
-    <head>
-      <meta charset="utf-8" />
-      <title>Invoice ${escapeHtml(sale.invoiceNo)}</title>
-      <style>
-        body {
-          font-family: Arial, sans-serif;
-          color: #111;
-          margin: 32px;
-          font-size: 13px;
-        }
-        h1 { margin: 0 0 4px; font-size: 22px; }
-        .meta {
-          display: flex;
-          justify-content: space-between;
-          margin: 16px 0;
-        }
-        .meta div { line-height: 1.7; }
-        table {
-          width: 100%;
-          border-collapse: collapse;
-          margin-top: 12px;
-        }
-        th, td {
-          border: 1px solid #999;
-          padding: 6px;
-          text-align: left;
-        }
-        th { background: #f1f1f1; }
-        .r { text-align: right; }
-        .totals {
-          margin-top: 12px;
-          margin-left: auto;
-          width: 280px;
-        }
-        .totals div {
-          display: flex;
-          justify-content: space-between;
-          padding: 4px 0;
-        }
-        .grand {
-          border-top: 2px solid #111;
-          font-weight: bold;
-          font-size: 15px;
-          margin-top: 4px;
-          padding-top: 6px;
-        }
-      </style>
-    </head>
-    <body>
-      <h1>Tax Invoice</h1>
+  const totalRow = (label, value) =>
+    `<div class="line"><span>${label}</span><span>${money(value)}</span></div>`;
 
-      <div class="meta">
+  const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${title} ${e(sale.invoiceNo)}</title>
+  <style>
+    @page { size: A4; margin: 8mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; color: #1f2937; }
+    .sheet { border-left: 10px solid #0f766e; padding: 4px 0 4px 18px; }
+
+    .head { display: flex; justify-content: space-between; gap: 16px; }
+    .seller { display: flex; gap: 12px; }
+    .logo { max-width: 80px; max-height: 70px; object-fit: contain; }
+    .seller h1 { font-size: 22px; color: #0f766e; }
+    .muted { color: #6b7280; line-height: 1.6; }
+
+    .ticket { background: #0f766e; color: #fff; border-radius: 0 0 0 28px;
+              padding: 12px 20px; text-align: right; min-width: 210px; }
+    .ticket span { display: block; font-size: 10px; letter-spacing: 3px; text-transform: uppercase; }
+    .ticket strong { display: block; font-size: 20px; margin: 2px 0; }
+
+    .cards { display: flex; gap: 10px; margin: 16px 0; }
+    .card { flex: 1; background: #f0fdfa; border-radius: 10px; padding: 10px 12px; line-height: 1.6; }
+    .card h3 { font-size: 10px; letter-spacing: 2px; color: #0f766e; text-transform: uppercase; }
+
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; font-size: 10px; letter-spacing: 1px; text-transform: uppercase;
+         color: #0f766e; border-top: 2px solid #0f766e; border-bottom: 2px solid #0f766e; padding: 7px 6px; }
+    td { padding: 7px 6px; border-bottom: 1px dashed #cbd5e1; vertical-align: top; }
+    tr { break-inside: avoid; }
+    td small { display: block; color: #6b7280; }
+    .r { text-align: right; }
+    .num { display: inline-block; width: 20px; height: 20px; border-radius: 50%;
+           background: #ccfbf1; text-align: center; line-height: 20px; font-size: 10px; }
+
+    .bottom { display: flex; gap: 20px; margin-top: 16px; align-items: flex-start; break-inside: avoid; }
+    .left { flex: 1; }
+    .summary th, .summary td { font-size: 10px; padding: 4px 6px; }
+    .words { margin-top: 10px; border: 1px dashed #0f766e; border-radius: 8px; padding: 8px 10px; }
+    .totals { width: 250px; }
+    .line { display: flex; justify-content: space-between; padding: 4px 10px; }
+    .grand { background: #0f766e; color: #fff; border-radius: 10px; padding: 10px;
+             display: flex; justify-content: space-between; font-size: 17px; font-weight: 700; margin-top: 6px; }
+
+    .sign { display: flex; justify-content: space-between; align-items: flex-end;
+            margin-top: 28px; break-inside: avoid; }
+    .stamp, .signature { max-width: 110px; max-height: 70px; object-fit: contain; }
+    .signbox { text-align: center; min-width: 200px; }
+    .signbox p { border-top: 1px solid #1f2937; padding-top: 4px; margin-top: 4px; }
+    .thanks { text-align: center; margin-top: 18px; color: #0f766e; letter-spacing: 3px; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+
+    <div class="head">
+      <div class="seller">
+        ${image(company.logo, "logo")}
         <div>
-          <strong>${escapeHtml(f.customer)}</strong><br />
-          ${escapeHtml(f.address).replace(/\n/g, "<br />")}<br />
-          Place of Supply: ${escapeHtml(f.placeOfSupply)}<br />
-          GST Type: ${taxType === "INTRA" ? "CGST + SGST" : taxType === "INTER" ? "IGST" : "Not Selected"}
-        </div>
-
-        <div>
-          Invoice No: <strong>${escapeHtml(sale.invoiceNo)}</strong><br />
-          Date: ${escapeHtml(showDate(sale.date))}<br />
-          Ref: ${escapeHtml(sale.invoiceRef)}
-          ${f.customerRef ? `<br />PO / Ref: ${escapeHtml(f.customerRef)}` : ""}
+          <h1>${e(company.companyName)}</h1>
+          <div class="muted">
+            ${e([company.address, company.city, company.state, company.pincode].filter(Boolean).join(", "))}<br />
+            ${e([company.contact, company.email].filter(Boolean).join(" | "))}<br />
+            ${company.gstin ? `GSTIN: <b>${e(company.gstin)}</b>` : ""}
+          </div>
         </div>
       </div>
 
-      <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Item</th>
-            <th>Qty</th>
-            <th>Price</th>
-            <th>GST %</th>
-            <th>Taxable</th>
-            <th>CGST</th>
-            <th>SGST</th>
-            <th>IGST</th>
-            <th>Amount</th>
-          </tr>
-        </thead>
-        <tbody>${lines}</tbody>
-      </table>
+      <div class="ticket">
+        <span>${title}</span>
+        <strong>${e(sale.invoiceNo)}</strong>
+        ${e(showDate(sale.date))}
+      </div>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <h3>Billed To</h3>
+        <b>${e(f.customer)}</b><br />
+        ${e(f.address).replace(/\n/g, "<br />")}
+      </div>
+      <div class="card">
+        <h3>Supply</h3>
+        Place: <b>${e(f.placeOfSupply)}</b><br />
+        Payment: ${f.cashInvoice ? "Cash" : "Credit"}
+        ${f.dueDate ? `<br />Due Date: ${e(showDate(f.dueDate))}` : ""}
+      </div>
+      <div class="card">
+        <h3>Reference</h3>
+        Ref: ${e(sale.invoiceRef)}
+        ${f.customerRef ? `<br />PO No: ${e(f.customerRef)}` : ""}
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>#</th><th>Item</th><th class="r">Qty</th><th class="r">Price</th>
+          <th class="r">GST</th><th class="r">Taxable</th><th class="r">Amount</th>
+        </tr>
+      </thead>
+      <tbody>${itemRows}</tbody>
+    </table>
+
+    <div class="bottom">
+      <div class="left">
+        <table class="summary">
+          <thead>
+            <tr>
+              <th>HSN</th><th class="r">Rate</th><th class="r">Taxable</th>
+              ${taxHeads.map(([label]) => `<th class="r">${label}</th>`).join("")}
+              <th class="r">Tax</th>
+            </tr>
+          </thead>
+          <tbody>${summaryRows}</tbody>
+        </table>
+
+        <div class="words">${amountInWords(sale.amount)}</div>
+        ${f.remark ? `<p class="muted">Note: ${e(f.remark)}</p>` : ""}
+        ${company.registrationType === "Composition"
+          ? `<p class="muted">Composition taxable person, not eligible to collect tax on supplies.</p>`
+          : ""}
+      </div>
 
       <div class="totals">
-        <div><span>Taxable</span><span>${money(t.taxable)}</span></div>
-        ${taxRows}
-        <div><span>Total Tax</span><span>${money(t.tax)}</span></div>
-        <div><span>Round Off</span><span>${money(roundOff)}</span></div>
-        <div class="grand">
-          <span>Total</span>
-          <span>₹ ${money(sale.amount)}</span>
-        </div>
+        ${totalRow("Taxable", t.taxable)}
+        ${taxHeads.map(([label, key]) => totalRow(label, t[key])).join("")}
+        ${totalRow("Round Off", roundOff)}
+        <div class="grand"><span>Total</span><span>₹ ${money(sale.amount)}</span></div>
       </div>
-    </body>
-    </html>
-  `;
+    </div>
 
-  const win = window.open("", "_blank");
+    <div class="sign">
+      <div class="signbox">${image(company.stamp, "stamp")}<p>Company Stamp</p></div>
+      <div class="signbox">
+        ${image(company.signature, "signature")}
+        <p>Authorised Signatory<br />for ${e(company.companyName)}</p>
+      </div>
+    </div>
 
-  if (!win) {
-    alert("Please allow pop-ups to print the invoice.");
-    return;
-  }
+    <div class="thanks">THANK YOU FOR YOUR BUSINESS</div>
+  </div>
+</body>
+</html>`;
 
   win.document.open();
   win.document.write(html);
   win.document.close();
   win.focus();
 
-  setTimeout(() => win.print(), 300);
+  // wait for logo, stamp and signature before printing
+  await Promise.all(
+    Array.from(win.document.images).map((img) =>
+      img.complete
+        ? null
+        : new Promise((done) => { img.onload = img.onerror = done; })
+    )
+  );
+
+  setTimeout(() => {
+    try {
+      win.print();
+      toast.success("Invoice is ready to print.");
+    } catch (error) {
+      console.error("Print error:", error);
+      toast.error("Unable to print invoice.");
+    }
+  }, 300);
 }
 
 /* =====================================================
@@ -542,12 +682,10 @@ const IconRestore = () => (
    DATE BOX (dd/mm/yy)
 ===================================================== */
 
-// value / onChange use yyyy-mm-dd (what Django needs)
 function DateInput({ value, onChange, disabled }) {
   const [text, setText] = useState(showDate(value));
   const picker = useRef(null);
 
-  // follow changes made outside this box (calendar)
   useEffect(() => {
     setText((current) =>
       toISODate(current) === (value || "") ? current : showDate(value)
@@ -565,7 +703,9 @@ function DateInput({ value, onChange, disabled }) {
         style={{
           flex: 1,
           minWidth: 0,
-          ...(text.length === 8 && !toISODate(text) ? { borderColor: "#dc2626" } : {}),
+          ...(text.length === 8 && !toISODate(text)
+            ? { borderColor: "#dc2626" }
+            : {}),
         }}
         onChange={(e) => {
           const next = maskDate(e.target.value);
@@ -578,7 +718,14 @@ function DateInput({ value, onChange, disabled }) {
         <button
           type="button"
           title="Open calendar"
-          style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "inline-flex", color: "#64748b" }}
+          style={{
+            background: "none",
+            border: "none",
+            padding: 0,
+            cursor: "pointer",
+            display: "inline-flex",
+            color: "#64748b",
+          }}
           onClick={() => picker.current?.showPicker()}
         >
           <svg {...svgProps}>
@@ -595,9 +742,92 @@ function DateInput({ value, onChange, disabled }) {
         aria-hidden="true"
         value={value || ""}
         onChange={(e) => onChange(e.target.value)}
-        style={{ position: "absolute", right: 0, bottom: 0, width: 1, height: 1, minHeight: 0, padding: 0, border: 0, opacity: 0, pointerEvents: "none" }}
+        style={{
+          position: "absolute",
+          right: 0,
+          bottom: 0,
+          width: 1,
+          height: 1,
+          minHeight: 0,
+          padding: 0,
+          border: 0,
+          opacity: 0,
+          pointerEvents: "none",
+        }}
       />
     </span>
+  );
+}
+
+function SaleHistory({ hover, sales, customer, invoiceNo }) {
+  const { name, rect } = hover;
+  const key = name.trim().toLowerCase();
+
+  // every earlier sale of this item, newest first
+  const all = sales
+    .filter((s) => s.invoiceNo !== invoiceNo)
+    .map((s) => ({
+      sale: s,
+      line: s.form.items.find((i) => i.itemName.trim().toLowerCase() === key),
+    }))
+    .filter((e) => e.line)
+    .sort((a, b) =>
+      String(b.sale.date).localeCompare(String(a.sale.date)) || b.sale.id - a.sale.id
+    );
+
+  const own = all.filter((e) => e.sale.customer === customer);
+  const entries = (own.length ? own : all).slice(0, 3);
+
+  const heading = own.length
+    ? `Last sales to ${customer}`
+    : customer
+      ? `No sales to ${customer}. Last sales to others`
+      : "Last sales";
+
+  const width = 320;
+  const left = rect.right + width + 8 > window.innerWidth
+    ? Math.max(8, rect.left - width - 4)
+    : rect.right + 4;
+  // grow upwards from the hovered line; go down only when there is no room above
+  const position = rect.bottom > 250
+    ? { bottom: Math.max(8, window.innerHeight - rect.bottom) }
+    : { top: Math.max(8, rect.top) };
+
+  return (
+    <div
+      style={{
+        position: "fixed", left, ...position, width, zIndex: 2000,
+        background: "#fcfcfc", color: "#1f1f1f", padding: 6,
+        border: "1px solid #e5e5e5", borderRadius: 8,
+        boxShadow: "0 8px 24px rgba(0,0,0,.14)",
+        pointerEvents: "none", textAlign: "left",
+      }}
+    >
+      <div style={{ padding: "6px 10px", fontSize: 12, color: "#666", borderBottom: "1px solid #eee" }}>
+        <strong>{name}</strong><br />{heading}
+      </div>
+
+      {entries.length === 0 && (
+        <div style={{ padding: 10, fontSize: 13 }}>No previous sale.</div>
+      )}
+
+      {entries.map(({ sale, line }) => (
+        <div key={sale.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "8px 10px" }}>
+          <div>
+            <div style={{ fontSize: 14 }}>{sale.customer}</div>
+            <div style={{ fontSize: 12, color: "#666" }}>
+              {showDate(sale.date)} · {sale.invoiceNo}
+            </div>
+          </div>
+          <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+            <div style={{ fontSize: 14 }}>₹{money(line.price)}</div>
+            <div style={{ fontSize: 12, color: "#666" }}>
+              Qty {line.qty} · {line.taxRate}% GST
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -611,10 +841,91 @@ function ItemsTable({
   onChange,
   onNameChange,
   onRemove,
-  datalistId,
+  itemOptions,
   taxType,
   gstRateOptions,
+  sales,
+  customer,
+  invoiceNo,
 }) {
+  const [hover, setHover] = useState(null); // history popup: { name, rect }
+  const [search, setSearch] = useState(null); // open item list: { index, rect, active }
+
+  const matches = search
+    ? itemOptions.filter((option) =>
+        option.name
+          .toLowerCase()
+          .includes((items[search.index]?.itemName || "").trim().toLowerCase())
+      )
+    : [];
+
+  const showHistory = (event, name) =>
+    setHover({ name, rect: event.currentTarget.getBoundingClientRect() });
+
+  const openSearch = (event, index) => {
+    setHover(null);
+    const input = event.target;
+    setSearch({ index, input, rect: input.getBoundingClientRect(), active: -1 });
+  };
+
+  const closeSearch = () => {
+    setSearch(null);
+    setHover(null);
+  };
+
+  const pickItem = (name) => {
+    onNameChange(search.index, name);
+    closeSearch();
+  };
+
+  // arrow keys move in the list, Enter selects, Escape closes
+  const onSearchKey = (event) => {
+    if (!search || !matches.length) return;
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const active = Math.max(0, Math.min(search.active + step, matches.length - 1));
+      setSearch({ ...search, active });
+      document.getElementById(`sr-option-${active}`)?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter") {
+      // the highlighted item, or else the best match for the typed text
+      const typed = (items[search.index]?.itemName || "").trim().toLowerCase();
+      const option =
+        matches[search.active] ||
+        (typed && (matches.find((m) => m.name.toLowerCase() === typed) || matches[0]));
+
+      if (option) {
+        event.preventDefault();
+        event.nativeEvent.itemPicked = true;
+        pickItem(option.name);
+      }
+    } else if (event.key === "Escape") {
+      event.stopPropagation();
+      closeSearch();
+    }
+  };
+
+  // the list is position: fixed, so move it along when the page scrolls
+  useEffect(() => {
+    if (!search) return;
+
+    const onScroll = (event) => {
+      if (event.target.id === "sr-item-list") return;
+
+      setHover(null);
+      setSearch((current) =>
+        current && { ...current, rect: current.input.getBoundingClientRect() }
+      );
+    };
+
+    window.addEventListener("scroll", onScroll, true);
+    return () => window.removeEventListener("scroll", onScroll, true);
+  }, [Boolean(search)]);
+
+  // open the list upwards (downwards only when there is almost no room above)
+  const openUp = search && search.rect.top > 130;
+
   return (
     <div className="sr-table-wrap sr-items-wrap">
       <table className="sr-table sr-items-table">
@@ -647,15 +958,26 @@ function ItemsTable({
               <tr key={item.id}>
                 <td>{index + 1}</td>
 
-                <td>
+                <td
+                  onMouseEnter={(e) =>
+                    !search && item.itemName.trim() && showHistory(e, item.itemName)
+                  }
+                  onMouseLeave={() => setHover(null)}
+                >
                   <input
                     className="sr-cell-input sr-item-name"
-                    list={datalistId}
+                    autoComplete="off"
                     value={item.itemName}
                     disabled={readOnly}
-                    onChange={(e) =>
-                      onNameChange(index, e.target.value)
-                    }
+                    style={readOnly ? { pointerEvents: "none" } : undefined}
+                    onFocus={(e) => !item.itemName.trim() && openSearch(e, index)}
+                    onClick={(e) => openSearch(e, index)}
+                    onBlur={closeSearch}
+                    onKeyDown={onSearchKey}
+                    onChange={(e) => {
+                      openSearch(e, index);
+                      onNameChange(index, e.target.value);
+                    }}
                     placeholder="Search Item..."
                   />
                 </td>
@@ -668,9 +990,7 @@ function ItemsTable({
                     step="0.001"
                     value={item.qty}
                     disabled={readOnly}
-                    onChange={(e) =>
-                      onChange(index, "qty", e.target.value)
-                    }
+                    onChange={(e) => onChange(index, "qty", e.target.value)}
                   />
                 </td>
 
@@ -679,9 +999,7 @@ function ItemsTable({
                     className="sr-cell-input sr-unit"
                     value={item.unit}
                     disabled={readOnly}
-                    onChange={(e) =>
-                      onChange(index, "unit", e.target.value)
-                    }
+                    onChange={(e) => onChange(index, "unit", e.target.value)}
                   />
                 </td>
 
@@ -693,9 +1011,7 @@ function ItemsTable({
                     step="0.01"
                     value={item.price}
                     disabled={readOnly}
-                    onChange={(e) =>
-                      onChange(index, "price", e.target.value)
-                    }
+                    onChange={(e) => onChange(index, "price", e.target.value)}
                   />
                 </td>
 
@@ -704,9 +1020,7 @@ function ItemsTable({
                     className="sr-cell-input"
                     value={item.taxRate}
                     disabled={readOnly}
-                    onChange={(e) =>
-                      onChange(index, "taxRate", Number(e.target.value))
-                    }
+                    onChange={(e) => onChange(index, "taxRate", Number(e.target.value))}
                   >
                     {gstRateOptions.map((rate) => (
                       <option key={rate} value={rate}>
@@ -716,34 +1030,25 @@ function ItemsTable({
                   </select>
                 </td>
 
-                <td className="sr-muted-number">
-                  {money(line.taxable)}
-                </td>
+                <td className="sr-muted-number">{money(line.taxable)}</td>
 
                 {taxType === "INTRA" && (
                   <>
-                    <td className="sr-muted-number">
-                      {money(line.cgst)}
-                    </td>
-                    <td className="sr-muted-number">
-                      {money(line.sgst)}
-                    </td>
+                    <td className="sr-muted-number">{money(line.cgst)}</td>
+                    <td className="sr-muted-number">{money(line.sgst)}</td>
                   </>
                 )}
 
                 {taxType === "INTER" && (
-                  <td className="sr-muted-number">
-                    {money(line.igst)}
-                  </td>
+                  <td className="sr-muted-number">{money(line.igst)}</td>
                 )}
 
-                <td className="sr-blue-number">
-                  {money(line.total)}
-                </td>
+                <td className="sr-blue-number">{money(line.total)}</td>
 
                 {!readOnly && (
                   <td>
                     <button
+                      type="button"
                       className="sr-icon-btn"
                       onClick={() => onRemove(index)}
                       title="Remove item"
@@ -757,6 +1062,69 @@ function ItemsTable({
           })}
         </tbody>
       </table>
+
+      {search && matches.length > 0 && (
+        <ul
+          id="sr-item-list"
+          onMouseDown={(e) => e.preventDefault()}
+          style={{
+            position: "fixed",
+            left: search.rect.left,
+            ...(openUp
+              ? { bottom: window.innerHeight - search.rect.top + 4 }
+              : { top: search.rect.bottom + 4 }),
+            width: Math.max(search.rect.width, 280),
+            maxHeight: openUp ? Math.min(260, search.rect.top - 12) : 260,
+            overflowY: "auto",
+            zIndex: 1500,
+            margin: 0,
+            padding: 4,
+            listStyle: "none",
+            background: "#fff",
+            color: "#1f1f1f",
+            border: "1px solid #e5e5e5",
+            borderRadius: 8,
+            boxShadow: "0 8px 24px rgba(0,0,0,.14)",
+            textAlign: "left",
+          }}
+        >
+          {matches.map((option, i) => (
+            <li
+              key={option.id}
+              id={`sr-option-${i}`}
+              onMouseEnter={(e) => {
+                setSearch({ ...search, active: i });
+                showHistory(e, option.name);
+              }}
+              onMouseLeave={() => setHover(null)}
+              onClick={() => pickItem(option.name)}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 12,
+                padding: "8px 10px",
+                borderRadius: 6,
+                cursor: "pointer",
+                background: search.active === i ? "#f0f0f0" : "transparent",
+              }}
+            >
+              <span>{option.name}</span>
+              <small style={{ color: "#666", whiteSpace: "nowrap" }}>
+                ₹{money(option.price)} / {option.unit}
+              </small>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {hover && (
+        <SaleHistory
+          hover={hover}
+          sales={sales}
+          customer={customer}
+          invoiceNo={invoiceNo}
+        />
+      )}
     </div>
   );
 }
@@ -830,7 +1198,6 @@ function BottomPanel({
               <span>CGST:</span>
               <strong>{money(totals.cgst)}</strong>
             </div>
-
             <div>
               <span>SGST:</span>
               <strong>{money(totals.sgst)}</strong>
@@ -856,9 +1223,7 @@ function BottomPanel({
               type="checkbox"
               checked={form.autoRoundOff}
               disabled={readOnly}
-              onChange={(e) =>
-                onChange("autoRoundOff", e.target.checked)
-              }
+              onChange={(e) => onChange("autoRoundOff", e.target.checked)}
             />
             Auto Round-Off:
           </label>
@@ -872,9 +1237,7 @@ function BottomPanel({
                 : form.roundOff
             }
             disabled={readOnly || form.autoRoundOff}
-            onChange={(e) =>
-              onChange("roundOff", e.target.value)
-            }
+            onChange={(e) => onChange("roundOff", e.target.value)}
           />
         </div>
 
@@ -911,7 +1274,7 @@ export default function SaleMaster() {
         : [0, 5, 12, 18, 28],
     [registrationType]
   );
-  
+
   const defaultGstRate =
     registrationType === "Composition" ? 1 : 18;
 
@@ -938,6 +1301,12 @@ export default function SaleMaster() {
     () => getTaxType(form?.placeOfSupply),
     [form?.placeOfSupply]
   );
+
+  // Show validation error both inline and as toast.
+  function showFormError(message) {
+    setFormError(message);
+    toast.error(message);
+  }
 
   /* ---------- UPDATE GST WHEN COMPANY CHANGES ---------- */
 
@@ -979,14 +1348,15 @@ export default function SaleMaster() {
       setSales(rows.filter((row) => !row.deleted));
       setDeletedSales(rows.filter((row) => row.deleted));
     } catch (error) {
-      console.error(
-        "Fetch sales error:",
-        error.response?.data || error
-      );
+      console.error("Fetch sales error:", error.response?.data || error);
 
-      setListError(
+      const message = errorText(
+        error,
         "Unable to load sales. Check that the Django API is running."
       );
+
+      setListError(message);
+      toast.error(message);
     }
   };
 
@@ -997,9 +1367,10 @@ export default function SaleMaster() {
       setLookupLedgers(data.ledgers || []);
       setLookupItems(data.items || []);
     } catch (error) {
-      console.error(
-        "Sale lookups error:",
-        error.response?.data || error
+      console.error("Sale lookups error:", error.response?.data || error);
+
+      toast.error(
+        errorText(error, "Unable to load customer ledgers and items.")
       );
     }
   };
@@ -1074,19 +1445,22 @@ export default function SaleMaster() {
     setForm((current) => {
       const next = { ...current, [field]: value };
 
-      // Date, Credit Days and Due Date stay linked
       if (field === "creditDays") {
         next.dueDate = value === "" ? "" : addDays(next.invoiceDate, value);
       }
+
       if (field === "invoiceDate" && value && Number(next.creditDays) > 0) {
         next.dueDate = addDays(value, next.creditDays);
       }
+
       if (field === "dueDate" && value && next.invoiceDate) {
         next.creditDays = String(daysBetween(next.invoiceDate, value));
       }
 
       return next;
     });
+
+    if (formError) setFormError("");
   }
 
   function updateItem(index, field, value) {
@@ -1098,6 +1472,8 @@ export default function SaleMaster() {
           : item
       ),
     }));
+
+    if (formError) setFormError("");
   }
 
   function addItem() {
@@ -1148,6 +1524,8 @@ export default function SaleMaster() {
             }
       ),
     }));
+
+    if (formError) setFormError("");
   }
 
   /* ---------- CUSTOMER SELECTION ---------- */
@@ -1166,6 +1544,8 @@ export default function SaleMaster() {
         ? { address: ledger.address || "" }
         : {}),
     }));
+
+    if (formError) setFormError("");
   }
 
   /* ---------- ADD NEW SALE ---------- */
@@ -1241,17 +1621,20 @@ export default function SaleMaster() {
     if (saving) return;
 
     if (!form.customer.trim()) {
-      setFormError("Please select or enter Customer Ledger.");
+      showFormError("Please select or enter Customer Ledger.");
       return;
     }
 
-    if (Number(form.creditDays) < 0 || (form.dueDate && form.dueDate < form.invoiceDate)) {
-      setFormError("Due Date cannot be before the invoice date.");
+    if (
+      Number(form.creditDays) < 0 ||
+      (form.dueDate && form.dueDate < form.invoiceDate)
+    ) {
+      showFormError("Due Date cannot be before the invoice date.");
       return;
     }
 
     if (!form.placeOfSupply) {
-      setFormError("Please select Place of Supply.");
+      showFormError("Please select Place of Supply.");
       return;
     }
 
@@ -1260,9 +1643,7 @@ export default function SaleMaster() {
       !form.invoiceNo.trim() ||
       !form.invoiceRef.trim()
     ) {
-      setFormError(
-        "Please enter Date, Invoice No. and Invoice Ref."
-      );
+      showFormError("Please enter Date, Invoice No. and Invoice Ref.");
       return;
     }
 
@@ -1273,9 +1654,7 @@ export default function SaleMaster() {
           Number(item.qty) > 0
       )
     ) {
-      setFormError(
-        "Add at least one item with quantity greater than zero."
-      );
+      showFormError("Add at least one item with quantity greater than zero.");
       return;
     }
 
@@ -1291,7 +1670,7 @@ export default function SaleMaster() {
           )
       )
     ) {
-      setFormError(
+      showFormError(
         "Please enter valid item quantity, price and GST rate for the selected company."
       );
       return;
@@ -1310,28 +1689,30 @@ export default function SaleMaster() {
 
     try {
       if (editingId) {
-        await api.put(
-          `sales/${editingId}/`,
-          payload
-        );
+        await api.put(`sales/${editingId}/`, payload);
       } else {
         await api.post("sales/", payload);
       }
 
       await fetchSales();
-      goToList();
-    } catch (error) {
-      console.error(
-        "Save sale error:",
-        error.response?.data || error
+
+      toast.success(
+        editingId
+          ? "Sale updated successfully."
+          : "Sale saved successfully."
       );
 
-      setFormError(
-        errorText(
-          error,
-          "Unable to save sale. Please check the server and try again."
-        )
+      goToList();
+    } catch (error) {
+      console.error("Save sale error:", error.response?.data || error);
+
+      const message = errorText(
+        error,
+        "Unable to save sale. Please check the server and try again."
       );
+
+      setFormError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -1339,17 +1720,19 @@ export default function SaleMaster() {
 
   /* ---------- DELETE / RESTORE ---------- */
 
-  async function runAction(request, failMessage) {
+  async function runAction(request, successMessage, failMessage) {
     try {
       await request();
       await fetchSales();
-    } catch (error) {
-      console.error(
-        failMessage,
-        error.response?.data || error
-      );
 
-      alert(failMessage);
+      toast.success(successMessage);
+    } catch (error) {
+      console.error(failMessage, error.response?.data || error);
+
+      const message = errorText(error, failMessage);
+
+      setListError(message);
+      toast.error(message);
     }
   }
 
@@ -1364,6 +1747,7 @@ export default function SaleMaster() {
 
     runAction(
       () => api.delete(`sales/${row.id}/`),
+      "Sale moved to Deleted Sales successfully.",
       "Unable to delete this sale."
     );
   };
@@ -1371,6 +1755,7 @@ export default function SaleMaster() {
   const restoreSale = (row) =>
     runAction(
       () => api.post(`sales/${row.id}/restore/`),
+      "Sale restored successfully.",
       "Unable to restore this sale."
     );
 
@@ -1384,10 +1769,8 @@ export default function SaleMaster() {
     }
 
     runAction(
-      () =>
-        api.delete(
-          `sales/${row.id}/permanent-delete/`
-        ),
+      () => api.delete(`sales/${row.id}/permanent-delete/`),
+      "Sale permanently deleted.",
       "Unable to permanently delete this sale."
     );
   };
@@ -1412,6 +1795,46 @@ export default function SaleMaster() {
       window.removeEventListener("keydown", onKeyDown);
   });
 
+  /* ---------- ENTER = NEXT FIELD ---------- */
+
+  function handleEnterKey(e) {
+    const current = e.target;
+
+    // buttons keep their normal Enter, Shift+Enter makes a new line
+    if (e.key !== "Enter" || e.shiftKey) return;
+    if (!current.matches("input, select, textarea")) return;
+
+    e.preventDefault();
+
+    const fields = Array.from(
+      e.currentTarget.querySelectorAll("input, select, textarea")
+    ).filter(
+      (field) =>
+        !field.matches(":disabled") &&
+        !field.readOnly &&
+        field.type !== "checkbox" &&
+        field.tabIndex !== -1
+    );
+
+    let next = fields[fields.indexOf(current) + 1];
+
+    // Enter on an empty item box = items are finished, go to Credit Days
+    if (
+      current.matches(".sr-item-name") &&
+      !current.value &&
+      !e.nativeEvent.itemPicked
+    ) {
+      next = fields.find((field) => field.closest(".sr-left-bottom"));
+    }
+
+    if (next) {
+      next.focus();
+      next.select?.();
+    } else {
+      e.currentTarget.querySelector(".sr-save")?.focus();
+    }
+  }
+
   /* =====================================================
      SALE ENTRY / VIEW
   ===================================================== */
@@ -1420,14 +1843,21 @@ export default function SaleMaster() {
     const readOnly = page === "saleView";
 
     return (
-      <div className="sr-app">
+      <div className="sr-app" onKeyDown={handleEnterKey}>
 
         <div className="sr-entry-heading">
           <button
             type="button"
             title="Back to List"
             onClick={goToList}
-            style={{ background: "none", border: "none", padding: 4, cursor: "pointer", display: "inline-flex", color: "#475569" }}
+            style={{
+              background: "none",
+              border: "none",
+              padding: 4,
+              cursor: "pointer",
+              display: "inline-flex",
+              color: "#475569",
+            }}
           >
             <svg {...svgProps} width={20} height={20}>
               <path d="M19 12H5" />
@@ -1471,7 +1901,6 @@ export default function SaleMaster() {
         {/* CUSTOMER AND INVOICE DETAILS */}
 
         <div className="sr-form-grid">
-
           <label>
             Customer Ledger *
 
@@ -1488,7 +1917,6 @@ export default function SaleMaster() {
                 </option>
               ))}
 
-              {/* keep the saved customer of an old invoice visible */}
               {form.customer &&
                 !lookupLedgers
                   .filter(isSalesLedger)
@@ -1586,19 +2014,7 @@ export default function SaleMaster() {
               }
             />
           </label>
-
         </div>
-
-        {/* ITEM DATALIST */}
-
-        <datalist id="sr-sale-items">
-          {lookupItems.map((item) => (
-            <option
-              key={item.id}
-              value={item.name}
-            />
-          ))}
-        </datalist>
 
         {/* ITEMS TABLE */}
 
@@ -1608,13 +2024,17 @@ export default function SaleMaster() {
           onChange={updateItem}
           onNameChange={changeItemName}
           onRemove={removeItem}
-          datalistId="sr-sale-items"
+          itemOptions={lookupItems}
           taxType={taxType}
           gstRateOptions={gstRateOptions}
+          sales={sales}
+          customer={form.customer}
+          invoiceNo={form.invoiceNo}
         />
 
         {!readOnly && (
           <button
+            type="button"
             className="sr-add-line"
             onClick={addItem}
           >
@@ -1644,6 +2064,7 @@ export default function SaleMaster() {
 
         <div className="sr-footer-actions">
           <button
+            type="button"
             className="sr-btn sr-btn-light"
             onClick={goToList}
           >
@@ -1652,6 +2073,7 @@ export default function SaleMaster() {
 
           {!readOnly && (
             <button
+              type="button"
               className="sr-btn sr-btn-primary sr-save"
               onClick={saveSale}
               disabled={saving}
@@ -1664,7 +2086,6 @@ export default function SaleMaster() {
             </button>
           )}
         </div>
-
       </div>
     );
   }
@@ -1675,7 +2096,6 @@ export default function SaleMaster() {
 
   return (
     <div className="sr-app">
-
       <style>{`
         .sr-sales-master-table .sr-action-btn {
           background: transparent !important;
@@ -1712,13 +2132,13 @@ export default function SaleMaster() {
       `}</style>
 
       <div className="sr-sales-master-heading">
-
         <h2>
           {showDeleted ? "Deleted Sales" : "Sales Master"}
         </h2>
 
         {!showDeleted && (
           <button
+            type="button"
             className="sr-btn sr-btn-primary"
             onClick={openNewSale}
           >
@@ -1736,7 +2156,7 @@ export default function SaleMaster() {
               const file = e.target.files?.[0];
 
               if (file) {
-                alert(
+                toast.info(
                   `Selected file: ${file.name}. Connect your E-Way JSON API to import it.`
                 );
               }
@@ -1747,6 +2167,7 @@ export default function SaleMaster() {
         </label>
 
         <button
+          type="button"
           className="sr-btn sr-btn-light sr-deleted-sales"
           onClick={toggleDeleted}
         >
@@ -1759,7 +2180,6 @@ export default function SaleMaster() {
           onChange={(e) => setSearch(e.target.value)}
           placeholder="⌕ Search Invoice No, Customer..."
         />
-
       </div>
 
       {listError && (
@@ -1769,13 +2189,10 @@ export default function SaleMaster() {
       )}
 
       <div className="sr-table-wrap">
-
         {loading ? (
           <p className="sr-empty">Loading sales...</p>
         ) : (
-
           <table className="sr-table sr-sales-master-table">
-
             <thead>
               <tr>
                 <th>Date</th>
@@ -1801,10 +2218,8 @@ export default function SaleMaster() {
             </thead>
 
             <tbody>
-
               {visibleSales.map((sale) => (
                 <tr key={sale.id}>
-
                   <td>{showDate(sale.date)}</td>
 
                   <td>
@@ -1825,11 +2240,10 @@ export default function SaleMaster() {
 
                   <td className="sr-action-col">
                     <button
+                      type="button"
                       className="sr-action-btn"
                       title="View"
-                      onClick={() =>
-                        openSale(sale, "saleView")
-                      }
+                      onClick={() => openSale(sale, "saleView")}
                     >
                       <IconEye />
                     </button>
@@ -1839,9 +2253,10 @@ export default function SaleMaster() {
                     <>
                       <td className="sr-action-col">
                         <button
+                          type="button"
                           className="sr-action-btn"
                           title="Print"
-                          onClick={() => printSale(sale)}
+                          onClick={() => printSale(sale, openedCompany?.id)}
                         >
                           <IconPrint />
                         </button>
@@ -1849,6 +2264,7 @@ export default function SaleMaster() {
 
                       <td className="sr-action-col">
                         <button
+                          type="button"
                           className="sr-action-btn"
                           title="E-Way Bill"
                           onClick={() => eWayBill(sale)}
@@ -1859,11 +2275,10 @@ export default function SaleMaster() {
 
                       <td className="sr-action-col">
                         <button
+                          type="button"
                           className="sr-action-btn"
                           title="Edit"
-                          onClick={() =>
-                            openSale(sale, "saleForm")
-                          }
+                          onClick={() => openSale(sale, "saleForm")}
                         >
                           <IconPencil />
                         </button>
@@ -1872,10 +2287,10 @@ export default function SaleMaster() {
                   )}
 
                   <td className="sr-action-col">
-
                     {showDeleted ? (
                       <>
                         <button
+                          type="button"
                           className="sr-action-btn restore"
                           title="Restore"
                           onClick={() => restoreSale(sale)}
@@ -1884,17 +2299,17 @@ export default function SaleMaster() {
                         </button>
 
                         <button
+                          type="button"
                           className="sr-action-btn danger"
                           title="Delete Forever"
-                          onClick={() =>
-                            permanentlyDeleteSale(sale)
-                          }
+                          onClick={() => permanentlyDeleteSale(sale)}
                         >
                           <IconTrash />
                         </button>
                       </>
                     ) : (
                       <button
+                        type="button"
                         className="sr-action-btn danger"
                         title="Delete"
                         onClick={() => deleteSale(sale)}
@@ -1902,9 +2317,7 @@ export default function SaleMaster() {
                         <IconTrash />
                       </button>
                     )}
-
                   </td>
-
                 </tr>
               ))}
 
@@ -1920,17 +2333,16 @@ export default function SaleMaster() {
                   </td>
                 </tr>
               )}
-
             </tbody>
-
           </table>
-
         )}
-
       </div>
 
       {ewaySale && (
-        <EWayBillModal sale={ewaySale} onClose={() => setEwaySale(null)} />
+        <EWayBillModal
+          sale={ewaySale}
+          onClose={() => setEwaySale(null)}
+        />
       )}
     </div>
   );

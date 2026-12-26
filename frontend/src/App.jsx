@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 import api from "./api/axios";
 import SubAdmins from "./pages/SubAdmins";
 import TitleBar from "./components/TitleBar";
@@ -20,7 +22,7 @@ import Payment from "./pages/Payment";
 import PaymentLedger from "./pages/PaymentLedger";
 import Receipt from "./pages/Receipt";
 import ExpenseMaster from "./pages/ExpenseMaster";
-import Setting from "./pages/Setting";
+import Setting, { GlobalShortcuts } from "./pages/Setting";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/login";
 import Signup from "./pages/Signup";
@@ -147,6 +149,12 @@ function App() {
 
         <div className="app-container">
 
+            {/* Toast popup messages for the whole app */}
+            <ToastContainer position="top-right" autoClose={3000} />
+
+            {/* Keyboard shortcuts for the whole app */}
+            <GlobalShortcuts onOpenPage={openPage} />
+
             {/* Application Title Bar */}
             <TitleBar />
 
@@ -189,7 +197,7 @@ function App() {
                             <ItemMaster />
                         ) : activeTab === "Unit Master" ? (
                             <UnitMaster />
-                         ) : activeTab === "Stock Summary" ? (
+                        ) : activeTab === "Stock Summary" ? (
                             <StockSummary />
                         ) : activeTab === "Ledger Groups" ? (
                             <LedgerGroups />
