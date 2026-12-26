@@ -1,4 +1,6 @@
+
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "react-toastify";
 import "../css/Payment.css";
 
 const API = "http://127.0.0.1:8000/payment";
@@ -11,38 +13,43 @@ const paymentModes = [
     "Card"
 ];
 
-// today's date in the user's own time zone (not UTC)
 const todayISO = () => {
     const d = new Date();
     d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
     return d.toISOString().slice(0, 10);
 };
 
-// "2026-12-23" -> "23/12/26"
 const showDate = (iso) => {
     if (!iso) return "";
     const [y, m, d] = String(iso).slice(0, 10).split("-");
     return `${d}/${m}/${y.slice(2)}`;
 };
 
-// "23/12/26" -> "2026-12-23", or "" when the date is not valid
 const toISODate = (text) => {
     const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
     if (!match) return "";
+
     const [, d, m, y] = match;
     const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
-    return date.getUTCDate() === Number(d) && date.getUTCMonth() === m - 1
+
+    return date.getUTCDate() === Number(d) &&
+        date.getUTCMonth() === m - 1
         ? `20${y}-${m}-${d}`
         : "";
 };
 
-// adds the slashes while the user types
 const maskDate = (value) => {
     const digits = value.replace(/\D/g, "").slice(0, 6);
-    return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
+
+    return [
+        digits.slice(0, 2),
+        digits.slice(2, 4),
+        digits.slice(4)
+    ]
         .filter(Boolean)
         .join("/");
 };
+
 const num = (value) => Number(value || 0);
 
 const money = (value) =>
@@ -60,22 +67,17 @@ const newMode = () => ({
     ledgerId: ""
 });
 
-/* ==============================
-   TOKEN + COMPANY HEADERS
-============================== */
-
 const authHeaders = () => {
     const token = localStorage.getItem("access");
-    const company = JSON.parse(localStorage.getItem("openedCompany") || "null");
+    const company = JSON.parse(
+        localStorage.getItem("openedCompany") || "null"
+    );
 
     return {
         ...(token && { Authorization: `Bearer ${token}` }),
         ...(company && { "X-Company-ID": String(company.id) })
     };
 };
-/* ==============================
-   API REQUEST FUNCTION
-============================== */
 
 async function apiRequest(path, options = {}) {
     const controller = new AbortController();
@@ -106,7 +108,9 @@ async function apiRequest(path, options = {}) {
         return data;
     } catch (error) {
         if (error.name === "AbortError") {
-            throw new Error(`${path} API timed out. Check Django server.`);
+            throw new Error(
+                `${path} API timed out. Check Django server.`
+            );
         }
 
         throw error;
@@ -114,8 +118,6 @@ async function apiRequest(path, options = {}) {
         clearTimeout(timeout);
     }
 }
-
-/* LEDGER GROUP HELPERS */
 
 const getGroupName = (ledger) => {
     const group =
@@ -128,20 +130,24 @@ const getGroupName = (ledger) => {
         "";
 
     return String(
-        group && typeof group === "object" ? group.name ?? "" : group
-    ).trim().toLowerCase();
+        group && typeof group === "object"
+            ? group.name ?? ""
+            : group
+    )
+        .trim()
+        .toLowerCase();
 };
 
 const isPartyLedger = (ledger) =>
-    /sundry\s*(debtor|creditor)/.test(getGroupName(ledger));
+    /sundry\s*(debtor|creditor)/i.test(getGroupName(ledger));
 
-const isBankGroupLedger = (ledger) => /bank/.test(getGroupName(ledger));
+const isBankGroupLedger = (ledger) =>
+    /bank/i.test(getGroupName(ledger));
 
 const isCashLedger = (ledger) =>
     String(ledger.name || "").trim().toLowerCase() === "cash" ||
-    (/cash/.test(getGroupName(ledger)) && !isBankGroupLedger(ledger));
-
-/* ICONS */
+    (/cash/.test(getGroupName(ledger)) &&
+        !isBankGroupLedger(ledger));
 
 const svgProps = {
     width: 17,
@@ -238,24 +244,27 @@ const IconBack = () => (
     </svg>
 );
 
-/* ==============================
-   DATE BOX (dd/mm/yy)
-   value / onChange use yyyy-mm-dd
-============================== */
-
 function DateInput({ value, onChange, className, readOnly }) {
     const [text, setText] = useState(showDate(value));
     const picker = useRef(null);
 
-    // follow changes made outside this box (reset, calendar)
     useEffect(() => {
         setText((current) =>
-            toISODate(current) === (value || "") ? current : showDate(value)
+            toISODate(current) === (value || "")
+                ? current
+                : showDate(value)
         );
     }, [value]);
 
     return (
-        <span style={{ display: "flex", alignItems: "center", gap: 4, position: "relative" }}>
+        <span
+            style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                position: "relative"
+            }}
+        >
             <input
                 type="text"
                 inputMode="numeric"
@@ -265,7 +274,9 @@ function DateInput({ value, onChange, className, readOnly }) {
                 style={{
                     flex: 1,
                     minWidth: 0,
-                    ...(text.length === 8 && !toISODate(text) ? { borderColor: "#dc2626" } : {})
+                    ...(text.length === 8 && !toISODate(text)
+                        ? { borderColor: "#dc2626" }
+                        : {})
                 }}
                 onChange={(e) => {
                     const next = maskDate(e.target.value);
@@ -278,7 +289,14 @@ function DateInput({ value, onChange, className, readOnly }) {
                 <button
                     type="button"
                     title="Open calendar"
-                    style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "inline-flex", color: "#64748b" }}
+                    style={{
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        color: "#64748b"
+                    }}
                     onClick={() => picker.current?.showPicker()}
                 >
                     <svg {...svgProps}>
@@ -295,15 +313,23 @@ function DateInput({ value, onChange, className, readOnly }) {
                 aria-hidden="true"
                 value={value || ""}
                 onChange={(e) => onChange(e.target.value)}
-                style={{ position: "absolute", right: 0, bottom: 0, width: 1, height: 1, minHeight: 0, padding: 0, border: 0, opacity: 0, pointerEvents: "none" }}
+                style={{
+                    position: "absolute",
+                    right: 0,
+                    bottom: 0,
+                    width: 1,
+                    height: 1,
+                    minHeight: 0,
+                    padding: 0,
+                    border: 0,
+                    opacity: 0,
+                    pointerEvents: "none"
+                }}
             />
         </span>
     );
 }
 
-/* ==============================
-   PAYMENT ENTRY
-============================== */
 function PaymentEntry({
     mode = "add",
     data = null,
@@ -362,19 +388,12 @@ function PaymentEntry({
     const isPurchaseReturn = against === "Purchase Return";
     const isReturn = isSalesReturn || isPurchaseReturn;
 
-    /*
-       PARTY / LEDGER: Sundry Debtors and Sundry Creditors ledgers.
-       BANK LEDGER: ledgers under the Bank group.
-       CASH MODE: Cash ledger is selected automatically.
-    */
-
     const uniqueLedgers = useMemo(
         () => [
             ...new Map(
-                [...allLedgers, ...ledgers, ...bankLedgers].map((ledger) => [
-                    String(ledger.id),
-                    ledger
-                ])
+                [...allLedgers, ...ledgers, ...bankLedgers].map(
+                    (ledger) => [String(ledger.id), ledger]
+                )
             ).values()
         ],
         [allLedgers, ledgers, bankLedgers]
@@ -385,7 +404,9 @@ function PaymentEntry({
     const cashLedger = uniqueLedgers.find(isCashLedger);
 
     const ledgerIdFor = (item) =>
-        item.mode === "Cash" ? String(cashLedger?.id ?? "") : item.ledgerId;
+        item.mode === "Cash"
+            ? String(cashLedger?.id ?? "")
+            : item.ledgerId;
 
     const showInvoices = useMemo(() => {
         if (against === "Advance Payment") return [];
@@ -423,11 +444,9 @@ function PaymentEntry({
         0
     );
 
-    // rounded to paise so that 0.1 + 0.2 does not leave a tiny balance
     const unallocated =
         Math.round((totalPaid - totalAllocated) * 100) / 100 || 0;
 
-    // only invoice payments must be fully allocated
     const mustBalance = against === "Purchase Invoices";
     const notBalanced = mustBalance && unallocated !== 0;
 
@@ -495,13 +514,18 @@ function PaymentEntry({
         else resetForm();
     };
 
+    const showValidationError = (message) => {
+        setError(message);
+        toast.error(message);
+    };
+
     const handleSave = async () => {
         if (readOnly) return;
 
         setError("");
 
         if (!against) {
-            setError("Please select Payment Against.");
+            showValidationError("Please select Payment Against.");
             return;
         }
 
@@ -510,27 +534,27 @@ function PaymentEntry({
         );
 
         if (!party) {
-            setError("Please select a valid Party / Ledger.");
+            showValidationError("Please select a valid Party / Ledger.");
             return;
         }
 
         if (!date) {
-            setError("Please enter Payment Date as dd/mm/yy.");
+            showValidationError("Please enter Payment Date as dd/mm/yy.");
             return;
         }
 
         if (!vNo.trim()) {
-            setError("Please enter Voucher No.");
+            showValidationError("Please enter Voucher No.");
             return;
         }
 
         if (totalPaid <= 0) {
-            setError("Please enter payment amount.");
+            showValidationError("Please enter payment amount.");
             return;
         }
 
         if (notBalanced) {
-            setError(
+            showValidationError(
                 `Unallocated Balance must be 0. It is ₹ ${money(unallocated)}.`
             );
             return;
@@ -542,18 +566,22 @@ function PaymentEntry({
         );
 
         if (invalidInvoice) {
-            setError(
+            showValidationError(
                 `Settle amount of invoice ${invalidInvoice.invoiceNo} is more than pending.`
             );
             return;
         }
 
-        const paidModes = modes.filter((item) => num(item.amount) > 0);
+        const paidModes = modes.filter(
+            (item) => num(item.amount) > 0
+        );
 
-        const invalidMode = paidModes.find((item) => !ledgerIdFor(item));
+        const invalidMode = paidModes.find(
+            (item) => !ledgerIdFor(item)
+        );
 
         if (invalidMode) {
-            setError(
+            showValidationError(
                 invalidMode.mode === "Cash"
                     ? "Cash ledger not found. Please create it in Ledger Master."
                     : "Please select Bank Ledger for every payment mode."
@@ -594,7 +622,9 @@ function PaymentEntry({
         try {
             await onSave(payload);
         } catch (err) {
-            setError(err.message || "Unable to save payment.");
+            showValidationError(
+                err.message || "Unable to save payment."
+            );
         }
     };
 
@@ -605,7 +635,10 @@ function PaymentEntry({
                 handleSave();
             }
 
-            if (event.altKey && event.key.toLowerCase() === "a") {
+            if (
+                event.altKey &&
+                event.key.toLowerCase() === "a"
+            ) {
                 event.preventDefault();
                 autoAllocate();
             }
@@ -659,7 +692,14 @@ function PaymentEntry({
                         type="button"
                         title="Back to List"
                         onClick={handleCancel}
-                        style={{ background: "none", border: "none", padding: 4, cursor: "pointer", display: "inline-flex", color: "#475569" }}
+                        style={{
+                            background: "none",
+                            border: "none",
+                            padding: 4,
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            color: "#475569"
+                        }}
                     >
                         <IconBack />
                     </button>
@@ -692,7 +732,8 @@ function PaymentEntry({
                                 onChange={(e) => setVNo(e.target.value)}
                                 onBlur={() => setEditingNo(false)}
                                 onKeyDown={(e) =>
-                                    e.key === "Enter" && setEditingNo(false)
+                                    e.key === "Enter" &&
+                                    setEditingNo(false)
                                 }
                             />
                         ) : (
@@ -713,10 +754,6 @@ function PaymentEntry({
             </header>
 
             <fieldset className="pay-fieldset" disabled={readOnly}>
-
-                {/* TOP FORM */}
-
-
                 <section className="pay-top">
                     <div className="pay-field pay-against">
                         <label>Payment Against *</label>
@@ -768,7 +805,8 @@ function PaymentEntry({
 
                         {partyOptions.length === 0 && (
                             <small className="pay-error">
-                                No Sundry Debtors / Creditors ledgers found. Check group name in masters API.
+                                No Sundry Debtors / Creditors ledgers found.
+                                Check group name in masters API.
                             </small>
                         )}
                     </div>
@@ -1000,11 +1038,12 @@ function PaymentEntry({
                                                     Select Bank
                                                 </option>
 
-                                                {item.mode === "Cash" && cashLedger && (
-                                                    <option value={cashLedger.id}>
-                                                        {cashLedger.name}
-                                                    </option>
-                                                )}
+                                                {item.mode === "Cash" &&
+                                                    cashLedger && (
+                                                        <option value={cashLedger.id}>
+                                                            {cashLedger.name}
+                                                        </option>
+                                                    )}
 
                                                 {bankOptions.map((ledger) => (
                                                     <option
@@ -1023,7 +1062,9 @@ function PaymentEntry({
                                                     type="button"
                                                     className="pay-del-btn"
                                                     title="Remove row"
-                                                    onClick={() => removeMode(item.key)}
+                                                    onClick={() =>
+                                                        removeMode(item.key)
+                                                    }
                                                 >
                                                     <IconTrash />
                                                 </button>
@@ -1127,8 +1168,6 @@ function PaymentEntry({
     );
 }
 
-/* PAYMENT MASTER LIST */
-
 const sortableColumns = {
     date: (row) => row.date,
     voucherNo: (row) => row.voucherNo,
@@ -1175,7 +1214,7 @@ export default function Payment() {
         payment_start_sequence: 27001
     });
 
-    const loadData = async () => {
+    const loadData = async (showErrorToast = true) => {
         try {
             setApiError("");
 
@@ -1244,6 +1283,12 @@ export default function Payment() {
         } catch (error) {
             console.error("Payment API Error:", error);
             setApiError(error.message || "Unable to load Payment data.");
+
+            if (showErrorToast) {
+                toast.error(
+                    error.message || "Unable to load Payment data."
+                );
+            }
         } finally {
             setLoading(false);
         }
@@ -1254,9 +1299,12 @@ export default function Payment() {
     }, []);
 
     useEffect(() => {
-        fetch("http://127.0.0.1:8000/api/settings/payment-voucher/", {
-            headers: authHeaders()
-        })
+        fetch(
+            "http://127.0.0.1:8000/api/settings/payment-voucher/",
+            {
+                headers: authHeaders()
+            }
+        )
             .then((response) => {
                 if (!response.ok) {
                     throw new Error("Unable to load Payment settings");
@@ -1274,25 +1322,24 @@ export default function Payment() {
             });
     }, []);
 
-    /* SAFE PAYMENT ALLOCATIONS */
-
-    // The API pending amount already subtracts saved payments.
-    // When editing, add this payment's own allocation back to the pending amount.
     const invoicesWithPending = (list, against, editingId = null) => {
         const editing = payments.find(
             (payment) => String(payment.id) === String(editingId)
         );
+
         const own = {};
 
         (editing?.allocations || []).forEach((allocation) => {
             own[allocation.invoiceId] =
-                (own[allocation.invoiceId] || 0) + num(allocation.amount);
+                (own[allocation.invoiceId] || 0) +
+                num(allocation.amount);
         });
 
         return (list || []).map((invoice) => ({
             ...invoice,
             pending:
-                num(invoice.pending ?? invoice.total) + (own[invoice.id] || 0)
+                num(invoice.pending ?? invoice.total) +
+                (own[invoice.id] || 0)
         }));
     };
 
@@ -1314,7 +1361,10 @@ export default function Payment() {
 
         masters.invoices.forEach((invoice) => {
             const done = paid[invoice.id] || 0;
-            const pending = Math.max(0, num(invoice.total) - done);
+            const pending = Math.max(
+                0,
+                num(invoice.total) - done
+            );
 
             overdue += pending;
 
@@ -1327,11 +1377,13 @@ export default function Payment() {
             overdue,
             partial,
             advances: payments.reduce(
-                (total, payment) => total + num(payment.unallocated),
+                (total, payment) =>
+                    total + num(payment.unallocated),
                 0
             ),
             totalPaid: payments.reduce(
-                (total, payment) => total + num(payment.totalPaid),
+                (total, payment) =>
+                    total + num(payment.totalPaid),
                 0
             )
         };
@@ -1446,6 +1498,7 @@ export default function Payment() {
 
     const handleSave = async (payload) => {
         const editingId = screen.record?.id;
+
         const path = screen.mode === "edit"
             ? `/${editingId}/`
             : "/";
@@ -1455,7 +1508,13 @@ export default function Payment() {
             body: JSON.stringify(payload)
         });
 
-        await loadData();
+        toast.success(
+            screen.mode === "edit"
+                ? "Payment updated successfully!"
+                : "Payment saved successfully!"
+        );
+
+        await loadData(false);
         goList();
     };
 
@@ -1469,9 +1528,10 @@ export default function Payment() {
                 method: "DELETE"
             });
 
-            await loadData();
+            toast.success("Payment deleted successfully!");
+            await loadData(false);
         } catch (error) {
-            alert(error.message);
+            toast.error(error.message || "Unable to delete payment.");
         }
     };
 
@@ -1482,9 +1542,10 @@ export default function Payment() {
                 body: JSON.stringify({})
             });
 
-            await loadData();
+            toast.success("Payment restored successfully!");
+            await loadData(false);
         } catch (error) {
-            alert(error.message);
+            toast.error(error.message || "Unable to restore payment.");
         }
     };
 
@@ -1498,9 +1559,12 @@ export default function Payment() {
                 method: "DELETE"
             });
 
-            await loadData();
+            toast.success("Payment permanently deleted!");
+            await loadData(false);
         } catch (error) {
-            alert(error.message);
+            toast.error(
+                error.message || "Unable to permanently delete payment."
+            );
         }
     };
 
@@ -1711,8 +1775,13 @@ export default function Payment() {
                     <tbody>
                         {visiblePayments.map((item) => (
                             <tr key={item.id}>
-                                <td className="pay-muted">{showDate(item.date)}</td>
-                                <td className="pay-bold">{item.voucherNo}</td>
+                                <td className="pay-muted">
+                                    {showDate(item.date)}
+                                </td>
+
+                                <td className="pay-bold">
+                                    {item.voucherNo}
+                                </td>
 
                                 <td>
                                     <button
@@ -1723,7 +1792,9 @@ export default function Payment() {
                                     </button>
                                 </td>
 
-                                <td className="pay-muted">{item.against}</td>
+                                <td className="pay-muted">
+                                    {item.against}
+                                </td>
 
                                 <td className="pay-bold">
                                     ₹ {money(item.totalPaid)}

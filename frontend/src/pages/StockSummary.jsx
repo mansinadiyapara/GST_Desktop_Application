@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "react-toastify";
 import { Plus, Search, X } from "lucide-react";
 import "../css/StockSummary.css";
 import { authFetch } from "../api/auth";
@@ -12,6 +13,10 @@ const API = "http://127.0.0.1:8000/api/";
 const show = (field) => canSeeField("item", field);
 
 const round3 = (value) => Number(Number(value || 0).toFixed(3));
+
+// Error toast (the same message is not shown twice)
+const toastError = (message) =>
+    toast.error(message, { toastId: message });
 
 const emptyForm = {
     itemName: "",
@@ -112,6 +117,7 @@ function StockSummary() {
         } catch (err) {
             console.error("Load Items Error:", err);
             setLoadError(err.message);
+            toastError(err.message);
         }
     };
 
@@ -127,6 +133,7 @@ function StockSummary() {
         } catch (err) {
             console.error("Load Lookups Error:", err);
             setLoadError(err.message);
+            toastError(err.message);
         }
     };
 
@@ -213,7 +220,10 @@ function StockSummary() {
         e.preventDefault();
 
         const name = form.itemName.trim();
-        const fail = (message) => setFormError(message);
+        const fail = (message) => {
+            setFormError(message);
+            toastError(message);
+        };
 
         if (!name) return fail("Please enter item description.");
         if (show("group") && !form.group) return fail("Please select Item Group.");
@@ -280,6 +290,12 @@ function StockSummary() {
                 return fail(data.error || data.message || "Unable to save item.");
             }
 
+            toast.success(
+                editingId !== null
+                    ? "Item updated successfully!"
+                    : "Item added successfully!"
+            );
+
             await loadItems();
             setShowModal(false);
             setForm(emptyForm);
@@ -304,14 +320,15 @@ function StockSummary() {
 
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
-                alert(data.error || data.message || "Unable to delete item.");
+                toastError(data.error || data.message || "Unable to delete item.");
                 return;
             }
 
+            toast.success("Item moved to Deleted Items.");
             await loadItems();
         } catch (err) {
             console.error("Delete Item Error:", err);
-            alert("Cannot connect to server.");
+            toastError("Cannot connect to server.");
         }
     };
 

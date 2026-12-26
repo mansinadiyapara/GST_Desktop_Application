@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { toast } from "react-toastify";
 import api from "../api/axios";
 
 import {
@@ -156,6 +157,14 @@ const cityMismatch = (form) => {
         : `${form.city.trim()} is not in the city list of ${stateName}.`;
 };
 
+// turns a Django error response into a readable message
+const djangoError = (data) => {
+    if (data && typeof data === "object") {
+        return Object.values(data).flat().join(" ");
+    }
+    return "Unable to save company.";
+};
+
 function CompanyMaster() {
 
     const handleEnterKey = (e) => {
@@ -166,7 +175,7 @@ function CompanyMaster() {
 
             const fields = Array.from(
                 formElement.querySelectorAll(
-                    'input:not([type="checkbox"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+                    'input:not([type="checkbox"]):not([type="file"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
                 )
             );
 
@@ -203,7 +212,7 @@ function CompanyMaster() {
 
         } catch (error) {
             console.error("Error fetching companies:", error);
-            alert("Unable to load companies from the server.");
+            toast.error("Unable to load companies from the server.");
 
         } finally {
             setLoading(false);
@@ -288,7 +297,7 @@ function CompanyMaster() {
         if (!file) return;
 
         if (!file.type.startsWith("image/")) {
-            alert("Please select an image file.");
+            toast.error("Please select an image file.");
             e.target.value = "";
             return;
         }
@@ -338,7 +347,7 @@ function CompanyMaster() {
 
         } catch (error) {
             console.error("Error loading company:", error);
-            alert("Unable to load company details.");
+            toast.error("Unable to load company details.");
         }
     };
 
@@ -353,7 +362,7 @@ function CompanyMaster() {
 
         } catch (error) {
             console.error("Error viewing company:", error);
-            alert("Unable to load company details.");
+            toast.error("Unable to load company details.");
         }
     };
 
@@ -443,7 +452,10 @@ function CompanyMaster() {
 
         e.preventDefault();
 
-        if (!validateForm()) return;
+        if (!validateForm()) {
+            toast.error("Please correct the errors in the form.");
+            return;
+        }
 
         try {
 
@@ -510,7 +522,7 @@ function CompanyMaster() {
                     });
                 }
 
-                alert("Company updated successfully!");
+                toast.success("Company updated successfully!");
 
             } else {
                 await api.post(
@@ -523,7 +535,7 @@ function CompanyMaster() {
                     }
                 );
 
-                alert("Company added successfully!");
+                toast.success("Company added successfully!");
             }
 
             // Refresh company list
@@ -546,16 +558,13 @@ function CompanyMaster() {
                     error.response.data
                 );
 
-                alert(
-                    "Django Error:\n" +
-                    JSON.stringify(error.response.data, null, 2)
-                );
+                toast.error(djangoError(error.response.data));
 
             } else {
 
                 console.log("CONNECTION ERROR:", error.message);
 
-                alert("Unable to connect to Django server.");
+                toast.error("Unable to connect to Django server.");
             }
         }
     };
@@ -577,13 +586,13 @@ function CompanyMaster() {
                 setOpenedCompany(null);
             }
 
-            alert("Company moved to Deleted Companies.");
+            toast.success("Company moved to Deleted Companies.");
 
             await fetchCompanies();
 
         } catch (error) {
             console.error("Error deleting company:", error);
-            alert("Unable to delete company.");
+            toast.error("Unable to delete company.");
         }
     };
 
@@ -594,13 +603,13 @@ function CompanyMaster() {
 
             await api.post(`companies/${company.id}/restore/`);
 
-            alert("Company restored successfully!");
+            toast.success("Company restored successfully!");
 
             await fetchCompanies();
 
         } catch (error) {
             console.error("Error restoring company:", error);
-            alert("Unable to restore company.");
+            toast.error("Unable to restore company.");
         }
     };
 
@@ -619,13 +628,13 @@ function CompanyMaster() {
                 `companies/${company.id}/permanent_delete/`
             );
 
-            alert("Company permanently deleted.");
+            toast.success("Company permanently deleted.");
 
             await fetchCompanies();
 
         } catch (error) {
             console.error("Error permanently deleting company:", error);
-            alert("Unable to permanently delete company.");
+            toast.error("Unable to permanently delete company.");
         }
     };
 

@@ -1,9 +1,16 @@
+
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "react-toastify";
 import "../css/LedgerMaster.css";
 import LedgerStatement from "./LedgerStatement";
 
 const SERVER = "http://127.0.0.1:8000";
 const API = `${SERVER}/api/`;
+
+const toastError = (message) =>
+    toast.error(message, { toastId: message });
+
+const toastSuccess = (message) => toast.success(message);
 
 // Send token and opened company with every request
 const authFetch = (url, options = {}) => {
@@ -23,8 +30,6 @@ const authFetch = (url, options = {}) => {
 // Ledger groups are loaded from Ledger Group Master.
 const LEDGER_GROUPS_API = `${API}ledger-groups/`;
 
-// These seven groups are currently frontend-only defaults in LedgerGroup.jsx.
-// Keep them as fallback until they are also returned by the backend API.
 const DEFAULT_LEDGER_GROUP_NAMES = [
     "Sundry Creditors",
     "Sundry Debtors",
@@ -35,8 +40,6 @@ const DEFAULT_LEDGER_GROUP_NAMES = [
     "Bank"
 ];
 
-// Je groups select karo tyare Tax / MSME / Party sections khule
-// (biji group add karvi hoy to ahiya naam umero)
 const partyGroups = [
     "Current Assets",
     "Current Liabilities",
@@ -47,21 +50,18 @@ const partyGroups = [
     "Sundry Debtors(Current Assets)"
 ];
 
-// Bank groups
 const bankGroups = ["Bank", "Bank Accounts"];
 
-// Aa groups ma fakt "Opening Balance" dekhase (lowercase ma lakho)
 const openingOnlyGroups = {
-    "expense": "Dr",
-    "expenses": "Dr",
+    expense: "Dr",
+    expenses: "Dr",
     "direct expense": "Dr",
     "direct expenses": "Dr",
-    "cash": "Dr",
-    "sale": "Cr",
-    "sales": "Cr"
+    cash: "Dr",
+    sale: "Cr",
+    sales: "Cr"
 };
 
-// Group select karo tyare Dr/Cr aapo-aap set thay (Creditors = Cr, Debtors = Dr)
 const groupBalanceType = {
     "Sundry Creditors": "Cr",
     "Sundry Debtors": "Dr",
@@ -142,6 +142,16 @@ const sendJson = (url, body = {}) =>
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)
     });
+
+// Safely read API error messages
+const getResponseMessage = async (res, fallback) => {
+    try {
+        const data = await res.json();
+        return data.error || data.message || fallback;
+    } catch {
+        return fallback;
+    }
+};
 
 // Calculate payment and receipt balances
 const withBalances = async (ledger) => {
@@ -367,14 +377,19 @@ export default function LedgerMaster() {
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
 
+    // Show error in form and toast
+    const showError = (message) => {
+        setError(message);
+        toastError(message);
+    };
+
     // Bank group select thay tyare bank design khule
     const isBank = bankGroups.includes(form.group);
 
     // Current Assets select thay tyare Tax / MSME / Party design khule
     const isParty = partyGroups.includes(form.group);
 
-    // Bank / Current Assets mate "FINANCIALS" section
-    // (Dr/Cr radio + Credit Limit + Credit Days fakt party groups mate)
+    // Bank / Current Assets mate "FINANCIALS"
     const hasFinancials = isBank || isParty;
 
     // Purchase select thay tyare fakt "Opening Stock" vali simple design khule
@@ -405,14 +420,16 @@ export default function LedgerMaster() {
                 .map((group) => group.name || group.group_name)
                 .filter(Boolean);
 
-            // Remove duplicate names while preserving their original order.
             setLedgerGroups([
                 ...new Set([...DEFAULT_LEDGER_GROUP_NAMES, ...names])
             ]);
         } catch (err) {
             console.error("Ledger groups loading error:", err);
             setLedgerGroups(DEFAULT_LEDGER_GROUP_NAMES);
-            setError("Ledger Group API could not be loaded. Showing default groups; custom groups may be missing.");
+
+            toastError(
+                "Ledger Group API could not be loaded. Showing default groups; custom groups may be missing."
+            );
         } finally {
             setGroupsLoading(false);
         }
@@ -438,7 +455,7 @@ export default function LedgerMaster() {
 
         } catch (err) {
             console.error(err);
-            setError("Cannot connect to server.");
+            toastError("Cannot connect to server.");
         }
     };
 
@@ -583,17 +600,18 @@ export default function LedgerMaster() {
     // SAVE LEDGER
     const saveLedger = async (event) => {
         event.preventDefault();
+        setError("");
 
         const name = form.name.trim();
         const shortCode = form.shortCode.trim();
 
         if (!form.group || !ledgerGroups.includes(form.group)) {
-            setError("Please select a valid Under Group.");
+            showError("Please select a valid Under Group.");
             return;
         }
 
         if (!name) {
-            setError("Please enter Ledger Name.");
+            showError("Please enter Ledger Name.");
             return;
         }
 
@@ -602,36 +620,36 @@ export default function LedgerMaster() {
             !Number.isFinite(Number(form.openingBalance)) ||
             Number(form.openingBalance) < 0
         ) {
-            setError("Please enter a valid opening balance.");
+            showError("Please enter a valid opening balance.");
             return;
         }
 
         // Bank validation
         if (isBank) {
             if (!form.accountNo.trim()) {
-                setError("Please enter Account No.");
+                showError("Please enter Account No.");
                 return;
             }
 
             if (!/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(form.ifscCode.trim())) {
-                setError("Please enter a valid IFSC Code (e.g., HDFC0001234).");
+                showError("Please enter a valid IFSC Code (e.g., HDFC0001234).");
                 return;
             }
 
             if (form.bankMobile && form.bankMobile.length !== 10) {
-                setError("Mobile No. must be 10 digits.");
+                showError("Mobile No. must be 10 digits.");
                 return;
             }
         }
 
-        // Credit Limit / Credit Days validation (party groups only)
+        // Credit Limit / Credit Days validation
         if (isParty) {
             if (
                 form.creditLimit !== "" &&
                 (!Number.isFinite(Number(form.creditLimit)) ||
                     Number(form.creditLimit) < 0)
             ) {
-                setError("Please enter a valid Credit Limit.");
+                showError("Please enter a valid Credit Limit.");
                 return;
             }
 
@@ -640,7 +658,7 @@ export default function LedgerMaster() {
                 (!Number.isInteger(Number(form.creditDays)) ||
                     Number(form.creditDays) < 0)
             ) {
-                setError("Credit Days must be a whole number.");
+                showError("Credit Days must be a whole number.");
                 return;
             }
         }
@@ -652,7 +670,7 @@ export default function LedgerMaster() {
             const udyam = form.udyamRegNo.trim().toUpperCase();
 
             if (form.regType === "Regular" && !gstin) {
-                setError("GSTIN is required for Regular registration.");
+                showError("GSTIN is required for Regular registration.");
                 return;
             }
 
@@ -660,22 +678,22 @@ export default function LedgerMaster() {
                 gstin &&
                 !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)
             ) {
-                setError("Please enter a valid 15 character GSTIN.");
+                showError("Please enter a valid 15 character GSTIN.");
                 return;
             }
 
             if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
-                setError("Please enter a valid PAN (e.g., ABCDE1234F).");
+                showError("Please enter a valid PAN (e.g., ABCDE1234F).");
                 return;
             }
 
             if (udyam && !/^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/.test(udyam)) {
-                setError("Udyam Reg. No. format: UDYAM-XX-00-0000000");
+                showError("Udyam Reg. No. format: UDYAM-XX-00-0000000");
                 return;
             }
 
             if (form.partyMobile && form.partyMobile.length !== 10) {
-                setError("Mobile No. must be 10 digits.");
+                showError("Mobile No. must be 10 digits.");
                 return;
             }
 
@@ -683,7 +701,7 @@ export default function LedgerMaster() {
                 form.email.trim() &&
                 !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())
             ) {
-                setError("Please enter a valid Email Address.");
+                showError("Please enter a valid Email Address.");
                 return;
             }
         }
@@ -695,31 +713,27 @@ export default function LedgerMaster() {
         );
 
         if (duplicateName) {
-            setError("This Ledger Name already exists.");
+            showError("This Ledger Name already exists.");
             return;
         }
 
         const duplicateCode = shortCode && ledgers.some(
             (ledger) =>
                 (ledger.shortCode || "").toLowerCase() ===
-                    shortCode.toLowerCase() &&
+                shortCode.toLowerCase() &&
                 ledger.id !== editingId
         );
 
         if (duplicateCode) {
-            setError("This Short Code already exists.");
+            showError("This Short Code already exists.");
             return;
         }
 
-        // Send selected static group name to backend.
-        // Backend must resolve group_name to LedgerGroup FK.
-        // Bank fields: bank na hoy to khali moklo (purani value clear thai jay)
         const payload = {
             group_name: form.group,
             short_code: shortCode,
             name,
             opening_balance: Number(form.openingBalance),
-            // Dr/Cr option na hoy tya group pramane set thay (Sales = Cr)
             balance_type:
                 openingOnlyType ||
                 (isPurchase || isBank ? "Dr" : form.balanceType),
@@ -756,6 +770,8 @@ export default function LedgerMaster() {
         };
 
         try {
+            const wasEditing = Boolean(editingId);
+
             const url = editingId
                 ? `${API}ledgers/update/${editingId}/`
                 : `${API}ledgers/add/`;
@@ -763,12 +779,11 @@ export default function LedgerMaster() {
             const res = await sendJson(url, payload);
 
             if (!res.ok) {
-                const data = await res.json();
-                setError(
-                    data.error ||
-                    data.message ||
+                const message = await getResponseMessage(
+                    res,
                     "Something went wrong."
                 );
+                showError(message);
                 return;
             }
 
@@ -779,9 +794,15 @@ export default function LedgerMaster() {
             setForm({ ...emptyForm });
             setError("");
 
+            toastSuccess(
+                wasEditing
+                    ? "Ledger updated successfully!"
+                    : "Ledger added successfully!"
+            );
+
         } catch (err) {
             console.error(err);
-            setError("Cannot connect to server.");
+            showError("Cannot connect to server.");
         }
     };
 
@@ -793,31 +814,52 @@ export default function LedgerMaster() {
             )
         ) return;
 
-        const res = await sendJson(
-            `${API}ledgers/trash/${ledger.id}/`
-        );
+        try {
+            const res = await sendJson(
+                `${API}ledgers/trash/${ledger.id}/`
+            );
 
-        if (!res.ok) {
-            alert("Unable to delete ledger.");
-            return;
+            if (!res.ok) {
+                const message = await getResponseMessage(
+                    res,
+                    "Unable to delete ledger."
+                );
+                toastError(message);
+                return;
+            }
+
+            await loadLedgers();
+            toastSuccess(`"${ledger.name}" moved to Deleted Ledgers!`);
+
+        } catch (err) {
+            console.error(err);
+            toastError("Unable to connect to server. Ledger was not deleted.");
         }
-
-        await loadLedgers();
     };
 
     // RESTORE LEDGER
     const restoreLedger = async (ledger) => {
-        const res = await sendJson(
-            `${API}ledgers/restore/${ledger.id}/`
-        );
+        try {
+            const res = await sendJson(
+                `${API}ledgers/restore/${ledger.id}/`
+            );
 
-        if (!res.ok) {
-            const data = await res.json();
-            alert(data.error || "Cannot restore this ledger.");
-            return;
+            if (!res.ok) {
+                const message = await getResponseMessage(
+                    res,
+                    "Cannot restore this ledger."
+                );
+                toastError(message);
+                return;
+            }
+
+            await loadLedgers();
+            toastSuccess(`"${ledger.name}" restored successfully!`);
+
+        } catch (err) {
+            console.error(err);
+            toastError("Unable to connect to server. Ledger was not restored.");
         }
-
-        await loadLedgers();
     };
 
     // PERMANENT DELETE
@@ -828,16 +870,27 @@ export default function LedgerMaster() {
             )
         ) return;
 
-        const res = await sendJson(
-            `${API}ledgers/delete/${ledger.id}/`
-        );
+        try {
+            const res = await sendJson(
+                `${API}ledgers/delete/${ledger.id}/`
+            );
 
-        if (!res.ok) {
-            alert("Cannot permanently delete this ledger.");
-            return;
+            if (!res.ok) {
+                const message = await getResponseMessage(
+                    res,
+                    "Cannot permanently delete this ledger."
+                );
+                toastError(message);
+                return;
+            }
+
+            await loadLedgers();
+            toastSuccess(`"${ledger.name}" permanently deleted!`);
+
+        } catch (err) {
+            console.error(err);
+            toastError("Unable to connect to server. Ledger was not permanently deleted.");
         }
-
-        await loadLedgers();
     };
 
     // TOGGLE DELETED LEDGERS
@@ -935,7 +988,7 @@ export default function LedgerMaster() {
         );
     }
 
-    // FULL-PAGE VIEW LEDGER (opened from the eye icon)
+    // FULL-PAGE VIEW LEDGER
     if (viewingLedger) {
         return (
             <main className="lm-view-page">
@@ -973,6 +1026,7 @@ export default function LedgerMaster() {
                                 readOnly
                             />
                         </label>
+
                         {!bankGroups.includes(viewingLedger.group) && (
                             <div className="lm-view-balance-type" aria-label="Opening balance type">
                                 <label>
@@ -1316,8 +1370,8 @@ export default function LedgerMaster() {
                                             : isPurchase
                                                 ? "e.g., Inter-state Purchase"
                                                 : form.group.startsWith("Sundry Creditors")
-                                                ? "e.g., Alpha Suppliers"
-                                                : "e.g., General Ledger"
+                                                    ? "e.g., Alpha Suppliers"
+                                                    : "e.g., General Ledger"
                                     }
                                     value={form.name}
                                     onChange={(e) =>
@@ -1331,7 +1385,7 @@ export default function LedgerMaster() {
                             </div>
                         </div>
 
-                        {/* TAX / MSME / PARTY (only for Current Assets) */}
+                        {/* TAX / MSME / PARTY */}
                         {isParty && (
                             <>
                                 {/* TAX & REGISTRATION */}
@@ -1584,7 +1638,7 @@ export default function LedgerMaster() {
                             </>
                         )}
 
-                        {/* BANK & CONTACT DETAILS (only for Bank Accounts) */}
+                        {/* BANK & CONTACT DETAILS */}
                         {isBank && (
                             <div className="lm-section">
                                 <h3>BANK &amp; CONTACT DETAILS</h3>
@@ -1705,7 +1759,7 @@ export default function LedgerMaster() {
                             </div>
                         )}
 
-                        {/* FINANCIALS (Bank: only Opening Balance) */}
+                        {/* FINANCIALS (Bank / Party) */}
                         {hasFinancials && (
                             <div className="lm-section">
                                 <h3>FINANCIALS</h3>
@@ -1910,8 +1964,6 @@ export default function LedgerMaster() {
                     </form>
                 </aside>
             )}
-
-
         </main>
     );
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import api from "../api/axios";
+import { toast } from "react-toastify";
 import EWayBillModal from "./EWayBillModal";
 import { useCompany } from "../context/CompanyContext";
 import "../css/SaleMaster.css";
@@ -44,47 +45,49 @@ const today = () => {
 const asList = (data) =>
   Array.isArray(data) ? data : data?.results || [];
 
-// "2026-12-23" -> "23/12/26"
 const showDate = (iso) => {
   if (!iso) return "";
   const [y, m, d] = String(iso).slice(0, 10).split("-");
   return `${d}/${m}/${y.slice(2)}`;
 };
 
-// "23/12/26" -> "2026-12-23", or "" when the date is not valid
 const toISODate = (text) => {
   const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
   if (!match) return "";
+
   const [, d, m, y] = match;
   const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
-  return date.getUTCDate() === Number(d) && date.getUTCMonth() === m - 1
+
+  return date.getUTCDate() === Number(d) &&
+    date.getUTCMonth() === m - 1
     ? `20${y}-${m}-${d}`
     : "";
 };
 
-// adds the slashes while the user types
 const maskDate = (value) => {
   const digits = value.replace(/\D/g, "").slice(0, 6);
+
   return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
     .filter(Boolean)
     .join("/");
 };
 
-// "2026-12-24" + 30 days -> "2027-01-23"
 const addDays = (iso, days) => {
-    if (!iso) return "";
-    const d = new Date(iso);
-    d.setUTCDate(d.getUTCDate() + Number(days || 0));
-    return d.toISOString().slice(0, 10);
+  if (!iso) return "";
+
+  const d = new Date(iso);
+  d.setUTCDate(d.getUTCDate() + Number(days || 0));
+
+  return d.toISOString().slice(0, 10);
 };
 
-// number of days from one date to another
 const daysBetween = (from, to) =>
-    Math.round((new Date(to) - new Date(from)) / 86400000);
+  Math.round((new Date(to) - new Date(from)) / 86400000);
 
 function nextNumber(prefix, start, pad, values) {
   const highest = values.reduce((max, value) => {
     const number = parseInt(String(value).replace(/\D/g, ""), 10);
+
     return Number.isNaN(number) ? max : Math.max(max, number);
   }, start - 1);
 
@@ -182,7 +185,7 @@ const errorText = (error, fallback) => {
   const data = error.response?.data;
 
   if (data && typeof data === "object") {
-    return Object.entries(data)
+    const message = Object.entries(data)
       .map(([field, messages]) => {
         const text = Array.isArray(messages)
           ? messages.map((m) =>
@@ -196,13 +199,15 @@ const errorText = (error, fallback) => {
           ? text
           : `${field}: ${text}`;
       })
+      .filter(Boolean)
       .join(" | ");
+
+    return message || fallback;
   }
 
-  return fallback;
+  return error.message || fallback;
 };
 
-// "Under Group" name of a ledger, as sent by the API
 const groupName = (ledger) => {
   const group =
     ledger.group_name ??
@@ -218,7 +223,6 @@ const groupName = (ledger) => {
   ).trim().toLowerCase();
 };
 
-// only ledgers under the Sales group can be picked as customer
 const isSalesLedger = (ledger) => groupName(ledger).includes("sale");
 
 const escapeHtml = (value) =>
@@ -331,7 +335,6 @@ function amountInWords(amount) {
     "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen",
     "Eighteen", "Nineteen"];
   const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
-
   const two = (n) =>
     n < 20 ? ones[n] : `${tens[Math.floor(n / 10)]} ${ones[n % 10]}`.trim();
 
@@ -378,7 +381,7 @@ async function printSale(sale, companyId) {
   const win = window.open("", "_blank");
 
   if (!win) {
-    alert("Please allow pop-ups to print the invoice.");
+    toast.error("Please allow pop-ups to print the invoice.");
     return;
   }
 
@@ -392,7 +395,7 @@ async function printSale(sale, companyId) {
     }
   } catch (error) {
     console.error("Company load error:", error);
-    alert("Company details could not be loaded. The invoice has no seller details.");
+    toast.error("Company details could not be loaded. Seller details may be missing.");
   }
 
   const f = sale.form;
@@ -602,7 +605,15 @@ async function printSale(sale, companyId) {
     )
   );
 
-  setTimeout(() => win.print(), 300);
+  setTimeout(() => {
+    try {
+      win.print();
+      toast.success("Invoice is ready to print.");
+    } catch (error) {
+      console.error("Print error:", error);
+      toast.error("Unable to print invoice.");
+    }
+  }, 300);
 }
 
 /* =====================================================
@@ -671,12 +682,10 @@ const IconRestore = () => (
    DATE BOX (dd/mm/yy)
 ===================================================== */
 
-// value / onChange use yyyy-mm-dd (what Django needs)
 function DateInput({ value, onChange, disabled }) {
   const [text, setText] = useState(showDate(value));
   const picker = useRef(null);
 
-  // follow changes made outside this box (calendar)
   useEffect(() => {
     setText((current) =>
       toISODate(current) === (value || "") ? current : showDate(value)
@@ -694,7 +703,9 @@ function DateInput({ value, onChange, disabled }) {
         style={{
           flex: 1,
           minWidth: 0,
-          ...(text.length === 8 && !toISODate(text) ? { borderColor: "#dc2626" } : {}),
+          ...(text.length === 8 && !toISODate(text)
+            ? { borderColor: "#dc2626" }
+            : {}),
         }}
         onChange={(e) => {
           const next = maskDate(e.target.value);
@@ -707,7 +718,14 @@ function DateInput({ value, onChange, disabled }) {
         <button
           type="button"
           title="Open calendar"
-          style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "inline-flex", color: "#64748b" }}
+          style={{
+            background: "none",
+            border: "none",
+            padding: 0,
+            cursor: "pointer",
+            display: "inline-flex",
+            color: "#64748b",
+          }}
           onClick={() => picker.current?.showPicker()}
         >
           <svg {...svgProps}>
@@ -724,7 +742,18 @@ function DateInput({ value, onChange, disabled }) {
         aria-hidden="true"
         value={value || ""}
         onChange={(e) => onChange(e.target.value)}
-        style={{ position: "absolute", right: 0, bottom: 0, width: 1, height: 1, minHeight: 0, padding: 0, border: 0, opacity: 0, pointerEvents: "none" }}
+        style={{
+          position: "absolute",
+          right: 0,
+          bottom: 0,
+          width: 1,
+          height: 1,
+          minHeight: 0,
+          padding: 0,
+          border: 0,
+          opacity: 0,
+          pointerEvents: "none",
+        }}
       />
     </span>
   );
@@ -961,9 +990,7 @@ function ItemsTable({
                     step="0.001"
                     value={item.qty}
                     disabled={readOnly}
-                    onChange={(e) =>
-                      onChange(index, "qty", e.target.value)
-                    }
+                    onChange={(e) => onChange(index, "qty", e.target.value)}
                   />
                 </td>
 
@@ -972,9 +999,7 @@ function ItemsTable({
                     className="sr-cell-input sr-unit"
                     value={item.unit}
                     disabled={readOnly}
-                    onChange={(e) =>
-                      onChange(index, "unit", e.target.value)
-                    }
+                    onChange={(e) => onChange(index, "unit", e.target.value)}
                   />
                 </td>
 
@@ -986,9 +1011,7 @@ function ItemsTable({
                     step="0.01"
                     value={item.price}
                     disabled={readOnly}
-                    onChange={(e) =>
-                      onChange(index, "price", e.target.value)
-                    }
+                    onChange={(e) => onChange(index, "price", e.target.value)}
                   />
                 </td>
 
@@ -997,9 +1020,7 @@ function ItemsTable({
                     className="sr-cell-input"
                     value={item.taxRate}
                     disabled={readOnly}
-                    onChange={(e) =>
-                      onChange(index, "taxRate", Number(e.target.value))
-                    }
+                    onChange={(e) => onChange(index, "taxRate", Number(e.target.value))}
                   >
                     {gstRateOptions.map((rate) => (
                       <option key={rate} value={rate}>
@@ -1009,34 +1030,25 @@ function ItemsTable({
                   </select>
                 </td>
 
-                <td className="sr-muted-number">
-                  {money(line.taxable)}
-                </td>
+                <td className="sr-muted-number">{money(line.taxable)}</td>
 
                 {taxType === "INTRA" && (
                   <>
-                    <td className="sr-muted-number">
-                      {money(line.cgst)}
-                    </td>
-                    <td className="sr-muted-number">
-                      {money(line.sgst)}
-                    </td>
+                    <td className="sr-muted-number">{money(line.cgst)}</td>
+                    <td className="sr-muted-number">{money(line.sgst)}</td>
                   </>
                 )}
 
                 {taxType === "INTER" && (
-                  <td className="sr-muted-number">
-                    {money(line.igst)}
-                  </td>
+                  <td className="sr-muted-number">{money(line.igst)}</td>
                 )}
 
-                <td className="sr-blue-number">
-                  {money(line.total)}
-                </td>
+                <td className="sr-blue-number">{money(line.total)}</td>
 
                 {!readOnly && (
                   <td>
                     <button
+                      type="button"
                       className="sr-icon-btn"
                       onClick={() => onRemove(index)}
                       title="Remove item"
@@ -1186,7 +1198,6 @@ function BottomPanel({
               <span>CGST:</span>
               <strong>{money(totals.cgst)}</strong>
             </div>
-
             <div>
               <span>SGST:</span>
               <strong>{money(totals.sgst)}</strong>
@@ -1212,9 +1223,7 @@ function BottomPanel({
               type="checkbox"
               checked={form.autoRoundOff}
               disabled={readOnly}
-              onChange={(e) =>
-                onChange("autoRoundOff", e.target.checked)
-              }
+              onChange={(e) => onChange("autoRoundOff", e.target.checked)}
             />
             Auto Round-Off:
           </label>
@@ -1228,9 +1237,7 @@ function BottomPanel({
                 : form.roundOff
             }
             disabled={readOnly || form.autoRoundOff}
-            onChange={(e) =>
-              onChange("roundOff", e.target.value)
-            }
+            onChange={(e) => onChange("roundOff", e.target.value)}
           />
         </div>
 
@@ -1267,7 +1274,7 @@ export default function SaleMaster() {
         : [0, 5, 12, 18, 28],
     [registrationType]
   );
-  
+
   const defaultGstRate =
     registrationType === "Composition" ? 1 : 18;
 
@@ -1294,6 +1301,12 @@ export default function SaleMaster() {
     () => getTaxType(form?.placeOfSupply),
     [form?.placeOfSupply]
   );
+
+  // Show validation error both inline and as toast.
+  function showFormError(message) {
+    setFormError(message);
+    toast.error(message);
+  }
 
   /* ---------- UPDATE GST WHEN COMPANY CHANGES ---------- */
 
@@ -1335,14 +1348,15 @@ export default function SaleMaster() {
       setSales(rows.filter((row) => !row.deleted));
       setDeletedSales(rows.filter((row) => row.deleted));
     } catch (error) {
-      console.error(
-        "Fetch sales error:",
-        error.response?.data || error
-      );
+      console.error("Fetch sales error:", error.response?.data || error);
 
-      setListError(
+      const message = errorText(
+        error,
         "Unable to load sales. Check that the Django API is running."
       );
+
+      setListError(message);
+      toast.error(message);
     }
   };
 
@@ -1353,9 +1367,10 @@ export default function SaleMaster() {
       setLookupLedgers(data.ledgers || []);
       setLookupItems(data.items || []);
     } catch (error) {
-      console.error(
-        "Sale lookups error:",
-        error.response?.data || error
+      console.error("Sale lookups error:", error.response?.data || error);
+
+      toast.error(
+        errorText(error, "Unable to load customer ledgers and items.")
       );
     }
   };
@@ -1430,19 +1445,22 @@ export default function SaleMaster() {
     setForm((current) => {
       const next = { ...current, [field]: value };
 
-      // Date, Credit Days and Due Date stay linked
       if (field === "creditDays") {
         next.dueDate = value === "" ? "" : addDays(next.invoiceDate, value);
       }
+
       if (field === "invoiceDate" && value && Number(next.creditDays) > 0) {
         next.dueDate = addDays(value, next.creditDays);
       }
+
       if (field === "dueDate" && value && next.invoiceDate) {
         next.creditDays = String(daysBetween(next.invoiceDate, value));
       }
 
       return next;
     });
+
+    if (formError) setFormError("");
   }
 
   function updateItem(index, field, value) {
@@ -1454,6 +1472,8 @@ export default function SaleMaster() {
           : item
       ),
     }));
+
+    if (formError) setFormError("");
   }
 
   function addItem() {
@@ -1504,6 +1524,8 @@ export default function SaleMaster() {
             }
       ),
     }));
+
+    if (formError) setFormError("");
   }
 
   /* ---------- CUSTOMER SELECTION ---------- */
@@ -1522,6 +1544,8 @@ export default function SaleMaster() {
         ? { address: ledger.address || "" }
         : {}),
     }));
+
+    if (formError) setFormError("");
   }
 
   /* ---------- ADD NEW SALE ---------- */
@@ -1597,17 +1621,20 @@ export default function SaleMaster() {
     if (saving) return;
 
     if (!form.customer.trim()) {
-      setFormError("Please select or enter Customer Ledger.");
+      showFormError("Please select or enter Customer Ledger.");
       return;
     }
 
-    if (Number(form.creditDays) < 0 || (form.dueDate && form.dueDate < form.invoiceDate)) {
-      setFormError("Due Date cannot be before the invoice date.");
+    if (
+      Number(form.creditDays) < 0 ||
+      (form.dueDate && form.dueDate < form.invoiceDate)
+    ) {
+      showFormError("Due Date cannot be before the invoice date.");
       return;
     }
 
     if (!form.placeOfSupply) {
-      setFormError("Please select Place of Supply.");
+      showFormError("Please select Place of Supply.");
       return;
     }
 
@@ -1616,9 +1643,7 @@ export default function SaleMaster() {
       !form.invoiceNo.trim() ||
       !form.invoiceRef.trim()
     ) {
-      setFormError(
-        "Please enter Date, Invoice No. and Invoice Ref."
-      );
+      showFormError("Please enter Date, Invoice No. and Invoice Ref.");
       return;
     }
 
@@ -1629,9 +1654,7 @@ export default function SaleMaster() {
           Number(item.qty) > 0
       )
     ) {
-      setFormError(
-        "Add at least one item with quantity greater than zero."
-      );
+      showFormError("Add at least one item with quantity greater than zero.");
       return;
     }
 
@@ -1647,7 +1670,7 @@ export default function SaleMaster() {
           )
       )
     ) {
-      setFormError(
+      showFormError(
         "Please enter valid item quantity, price and GST rate for the selected company."
       );
       return;
@@ -1666,28 +1689,30 @@ export default function SaleMaster() {
 
     try {
       if (editingId) {
-        await api.put(
-          `sales/${editingId}/`,
-          payload
-        );
+        await api.put(`sales/${editingId}/`, payload);
       } else {
         await api.post("sales/", payload);
       }
 
       await fetchSales();
-      goToList();
-    } catch (error) {
-      console.error(
-        "Save sale error:",
-        error.response?.data || error
+
+      toast.success(
+        editingId
+          ? "Sale updated successfully."
+          : "Sale saved successfully."
       );
 
-      setFormError(
-        errorText(
-          error,
-          "Unable to save sale. Please check the server and try again."
-        )
+      goToList();
+    } catch (error) {
+      console.error("Save sale error:", error.response?.data || error);
+
+      const message = errorText(
+        error,
+        "Unable to save sale. Please check the server and try again."
       );
+
+      setFormError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -1695,17 +1720,19 @@ export default function SaleMaster() {
 
   /* ---------- DELETE / RESTORE ---------- */
 
-  async function runAction(request, failMessage) {
+  async function runAction(request, successMessage, failMessage) {
     try {
       await request();
       await fetchSales();
-    } catch (error) {
-      console.error(
-        failMessage,
-        error.response?.data || error
-      );
 
-      alert(failMessage);
+      toast.success(successMessage);
+    } catch (error) {
+      console.error(failMessage, error.response?.data || error);
+
+      const message = errorText(error, failMessage);
+
+      setListError(message);
+      toast.error(message);
     }
   }
 
@@ -1720,6 +1747,7 @@ export default function SaleMaster() {
 
     runAction(
       () => api.delete(`sales/${row.id}/`),
+      "Sale moved to Deleted Sales successfully.",
       "Unable to delete this sale."
     );
   };
@@ -1727,6 +1755,7 @@ export default function SaleMaster() {
   const restoreSale = (row) =>
     runAction(
       () => api.post(`sales/${row.id}/restore/`),
+      "Sale restored successfully.",
       "Unable to restore this sale."
     );
 
@@ -1740,10 +1769,8 @@ export default function SaleMaster() {
     }
 
     runAction(
-      () =>
-        api.delete(
-          `sales/${row.id}/permanent-delete/`
-        ),
+      () => api.delete(`sales/${row.id}/permanent-delete/`),
+      "Sale permanently deleted.",
       "Unable to permanently delete this sale."
     );
   };
@@ -1823,7 +1850,14 @@ export default function SaleMaster() {
             type="button"
             title="Back to List"
             onClick={goToList}
-            style={{ background: "none", border: "none", padding: 4, cursor: "pointer", display: "inline-flex", color: "#475569" }}
+            style={{
+              background: "none",
+              border: "none",
+              padding: 4,
+              cursor: "pointer",
+              display: "inline-flex",
+              color: "#475569",
+            }}
           >
             <svg {...svgProps} width={20} height={20}>
               <path d="M19 12H5" />
@@ -1867,7 +1901,6 @@ export default function SaleMaster() {
         {/* CUSTOMER AND INVOICE DETAILS */}
 
         <div className="sr-form-grid">
-
           <label>
             Customer Ledger *
 
@@ -1884,7 +1917,6 @@ export default function SaleMaster() {
                 </option>
               ))}
 
-              {/* keep the saved customer of an old invoice visible */}
               {form.customer &&
                 !lookupLedgers
                   .filter(isSalesLedger)
@@ -1982,7 +2014,6 @@ export default function SaleMaster() {
               }
             />
           </label>
-
         </div>
 
         {/* ITEMS TABLE */}
@@ -2003,6 +2034,7 @@ export default function SaleMaster() {
 
         {!readOnly && (
           <button
+            type="button"
             className="sr-add-line"
             onClick={addItem}
           >
@@ -2032,6 +2064,7 @@ export default function SaleMaster() {
 
         <div className="sr-footer-actions">
           <button
+            type="button"
             className="sr-btn sr-btn-light"
             onClick={goToList}
           >
@@ -2040,6 +2073,7 @@ export default function SaleMaster() {
 
           {!readOnly && (
             <button
+              type="button"
               className="sr-btn sr-btn-primary sr-save"
               onClick={saveSale}
               disabled={saving}
@@ -2052,7 +2086,6 @@ export default function SaleMaster() {
             </button>
           )}
         </div>
-
       </div>
     );
   }
@@ -2063,7 +2096,6 @@ export default function SaleMaster() {
 
   return (
     <div className="sr-app">
-
       <style>{`
         .sr-sales-master-table .sr-action-btn {
           background: transparent !important;
@@ -2100,13 +2132,13 @@ export default function SaleMaster() {
       `}</style>
 
       <div className="sr-sales-master-heading">
-
         <h2>
           {showDeleted ? "Deleted Sales" : "Sales Master"}
         </h2>
 
         {!showDeleted && (
           <button
+            type="button"
             className="sr-btn sr-btn-primary"
             onClick={openNewSale}
           >
@@ -2124,7 +2156,7 @@ export default function SaleMaster() {
               const file = e.target.files?.[0];
 
               if (file) {
-                alert(
+                toast.info(
                   `Selected file: ${file.name}. Connect your E-Way JSON API to import it.`
                 );
               }
@@ -2135,6 +2167,7 @@ export default function SaleMaster() {
         </label>
 
         <button
+          type="button"
           className="sr-btn sr-btn-light sr-deleted-sales"
           onClick={toggleDeleted}
         >
@@ -2147,7 +2180,6 @@ export default function SaleMaster() {
           onChange={(e) => setSearch(e.target.value)}
           placeholder="⌕ Search Invoice No, Customer..."
         />
-
       </div>
 
       {listError && (
@@ -2157,13 +2189,10 @@ export default function SaleMaster() {
       )}
 
       <div className="sr-table-wrap">
-
         {loading ? (
           <p className="sr-empty">Loading sales...</p>
         ) : (
-
           <table className="sr-table sr-sales-master-table">
-
             <thead>
               <tr>
                 <th>Date</th>
@@ -2189,10 +2218,8 @@ export default function SaleMaster() {
             </thead>
 
             <tbody>
-
               {visibleSales.map((sale) => (
                 <tr key={sale.id}>
-
                   <td>{showDate(sale.date)}</td>
 
                   <td>
@@ -2213,11 +2240,10 @@ export default function SaleMaster() {
 
                   <td className="sr-action-col">
                     <button
+                      type="button"
                       className="sr-action-btn"
                       title="View"
-                      onClick={() =>
-                        openSale(sale, "saleView")
-                      }
+                      onClick={() => openSale(sale, "saleView")}
                     >
                       <IconEye />
                     </button>
@@ -2227,6 +2253,7 @@ export default function SaleMaster() {
                     <>
                       <td className="sr-action-col">
                         <button
+                          type="button"
                           className="sr-action-btn"
                           title="Print"
                           onClick={() => printSale(sale, openedCompany?.id)}
@@ -2237,6 +2264,7 @@ export default function SaleMaster() {
 
                       <td className="sr-action-col">
                         <button
+                          type="button"
                           className="sr-action-btn"
                           title="E-Way Bill"
                           onClick={() => eWayBill(sale)}
@@ -2247,11 +2275,10 @@ export default function SaleMaster() {
 
                       <td className="sr-action-col">
                         <button
+                          type="button"
                           className="sr-action-btn"
                           title="Edit"
-                          onClick={() =>
-                            openSale(sale, "saleForm")
-                          }
+                          onClick={() => openSale(sale, "saleForm")}
                         >
                           <IconPencil />
                         </button>
@@ -2260,10 +2287,10 @@ export default function SaleMaster() {
                   )}
 
                   <td className="sr-action-col">
-
                     {showDeleted ? (
                       <>
                         <button
+                          type="button"
                           className="sr-action-btn restore"
                           title="Restore"
                           onClick={() => restoreSale(sale)}
@@ -2272,17 +2299,17 @@ export default function SaleMaster() {
                         </button>
 
                         <button
+                          type="button"
                           className="sr-action-btn danger"
                           title="Delete Forever"
-                          onClick={() =>
-                            permanentlyDeleteSale(sale)
-                          }
+                          onClick={() => permanentlyDeleteSale(sale)}
                         >
                           <IconTrash />
                         </button>
                       </>
                     ) : (
                       <button
+                        type="button"
                         className="sr-action-btn danger"
                         title="Delete"
                         onClick={() => deleteSale(sale)}
@@ -2290,9 +2317,7 @@ export default function SaleMaster() {
                         <IconTrash />
                       </button>
                     )}
-
                   </td>
-
                 </tr>
               ))}
 
@@ -2308,17 +2333,16 @@ export default function SaleMaster() {
                   </td>
                 </tr>
               )}
-
             </tbody>
-
           </table>
-
         )}
-
       </div>
 
       {ewaySale && (
-        <EWayBillModal sale={ewaySale} onClose={() => setEwaySale(null)} />
+        <EWayBillModal
+          sale={ewaySale}
+          onClose={() => setEwaySale(null)}
+        />
       )}
     </div>
   );

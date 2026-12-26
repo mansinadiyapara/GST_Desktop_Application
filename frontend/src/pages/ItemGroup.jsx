@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { toast } from "react-toastify";
 import {
     Plus,
     Trash2,
@@ -49,6 +50,10 @@ const sendJson = (url, body = {}) =>
         body: JSON.stringify(body)
     });
 
+// Error toast (the same message is not shown twice)
+const toastError = (message) =>
+    toast.error(message, { toastId: message });
+
 function ItemGroup() {
 
     // Move to the next input when Enter is pressed
@@ -98,6 +103,12 @@ const handleEnterKey = (e) => {
     const [showDeleted, setShowDeleted] = useState(false);
     const [error, setError] = useState("");
 
+    // show the error in the panel and as a toast
+    const showError = (message) => {
+        setError(message);
+        toastError(message);
+    };
+
     // ---------- LOAD DATA FROM DJANGO ----------
     const loadGroups = async () => {
         try {
@@ -117,7 +128,7 @@ const handleEnterKey = (e) => {
 
         } catch (err) {
             console.error("Load groups error:", err);
-            setError("Cannot connect to server.");
+            showError("Cannot connect to server.");
         }
     };
 
@@ -216,12 +227,12 @@ const handleEnterKey = (e) => {
         e.preventDefault();
 
         if (!form.groupName.trim()) {
-            setError("Group Name is required.");
+            showError("Group Name is required.");
             return;
         }
 
         if (!isUnregistered && (!form.gst || !gstOptions.includes(form.gst))) {
-            setError(
+            showError(
                 "Please select a valid GST rate for this company."
             );
             return;
@@ -235,7 +246,7 @@ const handleEnterKey = (e) => {
         );
 
         if (duplicate) {
-            setError("This group name already exists.");
+            showError("This group name already exists.");
             return;
         }
 
@@ -264,7 +275,7 @@ const handleEnterKey = (e) => {
             if (!res.ok) {
                 const data = await res.json();
 
-                setError(
+                showError(
                     data.error ||
                     data.message ||
                     "Something went wrong."
@@ -273,12 +284,18 @@ const handleEnterKey = (e) => {
                 return;
             }
 
+            toast.success(
+                selectedGroup
+                    ? "Group updated successfully!"
+                    : "Group added successfully!"
+            );
+
             await loadGroups();
             closePanel();
 
         } catch (err) {
             console.error("Save group error:", err);
-            setError("Cannot connect to server.");
+            showError("Cannot connect to server.");
         }
     };
 
@@ -294,7 +311,7 @@ const handleEnterKey = (e) => {
             if (!res.ok) {
                 const data = await res.json();
 
-                setError(
+                showError(
                     data.error ||
                     "Cannot delete this group."
                 );
@@ -302,12 +319,14 @@ const handleEnterKey = (e) => {
                 return;
             }
 
+            toast.success("Group moved to Deleted Groups.");
+
             await loadGroups();
             closePanel();
 
         } catch (err) {
             console.error("Delete group error:", err);
-            setError("Cannot connect to server.");
+            showError("Cannot connect to server.");
         }
     };
 
@@ -321,7 +340,7 @@ const handleEnterKey = (e) => {
             if (!res.ok) {
                 const data = await res.json();
 
-                alert(
+                toastError(
                     data.error ||
                     "Cannot restore this group."
                 );
@@ -329,11 +348,13 @@ const handleEnterKey = (e) => {
                 return;
             }
 
+            toast.success("Group restored successfully!");
+
             await loadGroups();
 
         } catch (err) {
             console.error("Restore group error:", err);
-            alert("Cannot connect to server.");
+            toastError("Cannot connect to server.");
         }
     };
 
@@ -353,7 +374,7 @@ const handleEnterKey = (e) => {
             if (!res.ok) {
                 const data = await res.json();
 
-                alert(
+                toastError(
                     data.error ||
                     "Cannot delete this group."
                 );
@@ -361,11 +382,13 @@ const handleEnterKey = (e) => {
                 return;
             }
 
+            toast.success("Group permanently deleted.");
+
             await loadGroups();
 
         } catch (err) {
             console.error("Permanent delete error:", err);
-            alert("Cannot connect to server.");
+            toastError("Cannot connect to server.");
         }
     };
 
@@ -387,13 +410,19 @@ const handleEnterKey = (e) => {
             if (!res.ok) {
                 const data = await res.json();
 
-                setError(
+                showError(
                     data.error ||
                     "Cannot update status."
                 );
 
                 return;
             }
+
+            toast.success(
+                newStatus === "Active"
+                    ? "Group enabled."
+                    : "Group disabled."
+            );
 
             setSelectedGroup(prev => ({
                 ...prev,
@@ -409,7 +438,7 @@ const handleEnterKey = (e) => {
 
         } catch (err) {
             console.error("Toggle status error:", err);
-            setError("Cannot connect to server.");
+            showError("Cannot connect to server.");
         }
     };
 

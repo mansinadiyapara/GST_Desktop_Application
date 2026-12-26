@@ -1,5 +1,6 @@
 from django.urls import path
-from .views import PurchaseEntrySettingsAPI, PurchaseReturnSettingsAPI, SalesEntrySettingsAPI,SalesReturnSettingsAPI,ReceiptVoucherSettingsAPI,PaymentVoucherSettingsAPI
+from rest_framework.routers import SimpleRouter
+from .views import PurchaseEntrySettingsAPI, PurchaseReturnSettingsAPI, SalesEntrySettingsAPI,SalesReturnSettingsAPI,ReceiptVoucherSettingsAPI,PaymentVoucherSettingsAPI, KeyboardShortcutViewSet
 
 urlpatterns = [
     path("purchase-entry/", PurchaseEntrySettingsAPI.as_view(), name="purchase-entry-settings"),
@@ -10,3 +11,7 @@ urlpatterns = [
     path("payment-voucher/", PaymentVoucherSettingsAPI.as_view(), name="payment-voucher-settings"),
 
 ]
+
+router = SimpleRouter()
+router.register("shortcuts", KeyboardShortcutViewSet, basename="shortcuts")
+urlpatterns += router.urls
