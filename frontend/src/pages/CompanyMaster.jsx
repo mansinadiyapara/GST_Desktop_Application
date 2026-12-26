@@ -158,6 +158,28 @@ const cityMismatch = (form) => {
 
 function CompanyMaster() {
 
+    const handleEnterKey = (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+
+            const formElement = e.currentTarget.form;
+
+            const fields = Array.from(
+                formElement.querySelectorAll(
+                    'input:not([type="checkbox"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+                )
+            );
+
+            const currentIndex = fields.indexOf(e.currentTarget);
+
+            if (currentIndex >= 0 && currentIndex < fields.length - 1) {
+                fields[currentIndex + 1].focus();
+            } else {
+                formElement.querySelector('button[type="submit"]')?.focus();
+            }
+        }
+    };
+
     const { openedCompany, setOpenedCompany } = useCompany();
 
     const [companies, setCompanies] = useState([]);
@@ -669,6 +691,7 @@ function CompanyMaster() {
                             value={form.companyName}
                             onChange={handleChange}
                             readOnly={readOnly}
+                            onKeyDown={handleEnterKey}
                         />
 
                         {errors.companyName && (
@@ -684,6 +707,7 @@ function CompanyMaster() {
                             value={form.address}
                             onChange={handleChange}
                             readOnly={readOnly}
+                            onKeyDown={handleEnterKey}
                         />
 
                         <div className="field-row three">
@@ -697,6 +721,7 @@ function CompanyMaster() {
                                     readOnly={readOnly}
                                     inputMode="numeric"
                                     maxLength={6}
+                                    onKeyDown={handleEnterKey}
                                 />
 
                                 {errors.pincode && (
@@ -715,6 +740,7 @@ function CompanyMaster() {
                                         city: cityMismatch(form)
                                     }))}
                                     readOnly={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 />
 
                                 {errors.city && (
@@ -729,6 +755,7 @@ function CompanyMaster() {
                                     value={form.state}
                                     onChange={handleChange}
                                     disabled={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 >
                                     <option value="">Select State...</option>
                                     {Object.values(GST_STATES).map(name => (
@@ -755,6 +782,7 @@ function CompanyMaster() {
                                     value={form.contact}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 />
                             </div>
 
@@ -765,6 +793,7 @@ function CompanyMaster() {
                                     value={form.email}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 />
 
                                 {errors.email && (
@@ -793,6 +822,7 @@ function CompanyMaster() {
                                     value={form.registrationType}
                                     onChange={handleChange}
                                     disabled={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 >
                                     <option value="Regular">
                                         Regular
@@ -826,6 +856,7 @@ function CompanyMaster() {
                                     style={form.registrationType === "Unregistered"
                                         ? { background: "#f3f4f6", cursor: "not-allowed" }
                                         : undefined}
+                                    onKeyDown={handleEnterKey}
                                 />
 
                                 {errors.gstin && (
@@ -848,6 +879,7 @@ function CompanyMaster() {
                                     value={form.stateCode}
                                     onChange={handleChange}
                                     disabled={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 >
                                     <option value="">Select State...</option>
                                     {Object.keys(GST_STATES).map(code => (
@@ -874,6 +906,7 @@ function CompanyMaster() {
                                     onChange={handleChange}
                                     readOnly={readOnly}
                                     maxLength={10}
+                                    onKeyDown={handleEnterKey}
                                 />
 
                                 {errors.pan && (
@@ -896,6 +929,7 @@ function CompanyMaster() {
                                     value={form.validFrom}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 />
 
                                 {errors.validFrom && (
@@ -914,6 +948,7 @@ function CompanyMaster() {
                                     value={form.validTo}
                                     onChange={handleChange}
                                     readOnly={readOnly}
+                                    onKeyDown={handleEnterKey}
                                 />
 
                                 {errors.validTo && (

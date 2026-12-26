@@ -1071,6 +1071,41 @@ function ReturnEntry({
     };
 
 
+    // Enter = go to the next field
+    const handleEnterKey = (e) => {
+        const current = e.target;
+
+        // buttons keep their normal Enter, Shift+Enter makes a new line
+        if (e.key !== "Enter" || e.shiftKey) return;
+        if (!current.matches("input, select, textarea")) return;
+
+        e.preventDefault();
+
+        const fields = Array.from(
+            e.currentTarget.querySelectorAll("input, select, textarea")
+        ).filter(
+            (field) =>
+                !field.matches(":disabled") &&
+                !field.readOnly &&
+                field.type !== "checkbox" &&
+                field.tabIndex !== -1
+        );
+
+        let next = fields[fields.indexOf(current) + 1];
+
+        // Enter on an empty item box = items are finished, go to Credit Days
+        if (current.matches(".sre-item-input") && !current.value) {
+            next = fields.find((field) => field.closest(".sre-footer"));
+        }
+
+        if (next) {
+            next.focus();
+            next.select?.();
+        } else {
+            e.currentTarget.querySelector(".sre-actions .sre-btn-primary")?.focus();
+        }
+    };
+
     // F2 = Save
     useEffect(() => {
 
@@ -1089,7 +1124,7 @@ function ReturnEntry({
 
     return (
 
-        <main className="sre-page">
+        <main className="sre-page" onKeyDown={handleEnterKey}>
 
             {/* HEADER (outside fieldset so Back also works in View) */}
 
@@ -1439,6 +1474,12 @@ function ReturnEntry({
                                                         itemId: null
                                                     });
                                                     setActiveSearch(row.key);
+                                                }}
+                                                onKeyDown={(e) => {
+                                                    // Enter picks the first matching item
+                                                    if (e.key === "Enter" && !row.itemId && row.name && matches.length) {
+                                                        pickItem(row.key, matches[0]);
+                                                    }
                                                 }}
                                                 onBlur={() =>
                                                     setTimeout(

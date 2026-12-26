@@ -252,8 +252,34 @@ export default function SubAdmins() {
         }
     };
 
+    // Enter moves to the next input field instead of saving
+    const handleEnterKey = (e) => {
+        if (e.key !== "Enter" || e.shiftKey) return;
+
+        const { target } = e;
+        if (!["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+
+        e.preventDefault();
+
+        const card = target.closest(".sa-card");
+        if (!card) return;
+
+        // order: text fields, companies, permissions. Space ticks a checkbox.
+        const fields = Array.from(card.querySelectorAll("input, select, textarea")).filter(
+            (el) => !el.disabled && !el.readOnly && el.tabIndex !== -1
+        );
+        const next = fields[fields.indexOf(target) + 1];
+
+        if (next) {
+            next.focus();
+            if (next.type !== "checkbox") next.select?.();
+        } else {
+            card.querySelector(".sa-actions .sa-btn.primary")?.focus();
+        }
+    };
+
     return (
-        <div className="sa-page">
+        <div className="sa-page" onKeyDown={handleEnterKey}>
             <h2 className="sa-title">Sub Admins</h2>
 
             {error && <div className="sa-error">{error}</div>}

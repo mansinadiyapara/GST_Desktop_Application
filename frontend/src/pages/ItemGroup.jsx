@@ -51,6 +51,29 @@ const sendJson = (url, body = {}) =>
 
 function ItemGroup() {
 
+    // Move to the next input when Enter is pressed
+const handleEnterKey = (e) => {
+    if (e.key === "Enter") {
+        e.preventDefault();
+
+        const form = e.currentTarget.form;
+
+        const fields = Array.from(
+            form.querySelectorAll(
+                "input:not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])"
+            )
+        );
+
+        const currentIndex = fields.indexOf(e.currentTarget);
+
+        if (currentIndex >= 0 && currentIndex < fields.length - 1) {
+            fields[currentIndex + 1].focus();
+        } else {
+            form.querySelector('button[type="submit"]')?.focus();
+        }
+    }
+};
+
     // Company Context
     const { openedCompany } = useCompany();
 
@@ -670,6 +693,7 @@ function ItemGroup() {
                                 placeholder="E.g., Hardware"
                                 value={form.groupName}
                                 onChange={handleChange}
+                                onKeyDown={handleEnterKey}
                                 autoFocus
                             />
 
@@ -681,6 +705,7 @@ function ItemGroup() {
                                 name="parentGroup"
                                 value={form.parentGroup}
                                 onChange={handleChange}
+                                onKeyDown={handleEnterKey}
                             >
                                 <option value="">
                                     Primary (No Parent)
@@ -712,6 +737,7 @@ function ItemGroup() {
                                         value={isUnregistered ? "" : form.hsn}
                                         maxLength={8}
                                         onChange={handleChange}
+                                        onKeyDown={handleEnterKey}
                                         disabled={isUnregistered}
                                     />
                                 </div>
@@ -723,6 +749,7 @@ function ItemGroup() {
                                         name="gst"
                                         value={isUnregistered ? "" : form.gst}
                                         onChange={handleChange}
+                                        onKeyDown={handleEnterKey}
                                         disabled={isUnregistered}
                                     >
                                         <option value="">

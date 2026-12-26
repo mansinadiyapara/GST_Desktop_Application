@@ -982,6 +982,42 @@ export default function PurchaseReturn() {
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
+  // ---------- ENTER = NEXT FIELD ----------
+
+  function handleEnterKey(e) {
+    const current = e.target;
+
+    // buttons keep their normal Enter, Shift+Enter makes a new line
+    if (e.key !== "Enter" || e.shiftKey) return;
+    if (!current.matches("input, select, textarea")) return;
+
+    e.preventDefault();
+
+    const fields = Array.from(
+      e.currentTarget.querySelectorAll("input, select, textarea")
+    ).filter(
+      (field) =>
+        !field.matches(":disabled") &&
+        !field.readOnly &&
+        field.type !== "checkbox" &&
+        field.tabIndex !== -1
+    );
+
+    let next = fields[fields.indexOf(current) + 1];
+
+    // Enter on an empty item box = items are finished, go to Remark
+    if (current.matches(".pr-item-name") && !current.value) {
+      next = fields.find((field) => field.closest(".pr-remark"));
+    }
+
+    if (next) {
+      next.focus();
+      next.select?.();
+    } else {
+      e.currentTarget.querySelector(".pr-save")?.focus();
+    }
+  }
+
   // ---------- SELECT PURCHASE INVOICE SCREEN ----------
 
   if (page === "select") {
@@ -1104,7 +1140,7 @@ export default function PurchaseReturn() {
     const readOnly = page === "view";
 
     return (
-      <div className="pr-app">
+      <div className="pr-app" onKeyDown={handleEnterKey}>
         <div className="pr-entry-heading">
           <button
             type="button"

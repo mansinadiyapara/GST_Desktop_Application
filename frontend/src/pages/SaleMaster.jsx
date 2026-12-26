@@ -730,6 +730,78 @@ function DateInput({ value, onChange, disabled }) {
   );
 }
 
+function SaleHistory({ hover, sales, customer, invoiceNo }) {
+  const { name, rect } = hover;
+  const key = name.trim().toLowerCase();
+
+  // every earlier sale of this item, newest first
+  const all = sales
+    .filter((s) => s.invoiceNo !== invoiceNo)
+    .map((s) => ({
+      sale: s,
+      line: s.form.items.find((i) => i.itemName.trim().toLowerCase() === key),
+    }))
+    .filter((e) => e.line)
+    .sort((a, b) =>
+      String(b.sale.date).localeCompare(String(a.sale.date)) || b.sale.id - a.sale.id
+    );
+
+  const own = all.filter((e) => e.sale.customer === customer);
+  const entries = (own.length ? own : all).slice(0, 3);
+
+  const heading = own.length
+    ? `Last sales to ${customer}`
+    : customer
+      ? `No sales to ${customer}. Last sales to others`
+      : "Last sales";
+
+  const width = 320;
+  const left = rect.right + width + 8 > window.innerWidth
+    ? Math.max(8, rect.left - width - 4)
+    : rect.right + 4;
+  // grow upwards from the hovered line; go down only when there is no room above
+  const position = rect.bottom > 250
+    ? { bottom: Math.max(8, window.innerHeight - rect.bottom) }
+    : { top: Math.max(8, rect.top) };
+
+  return (
+    <div
+      style={{
+        position: "fixed", left, ...position, width, zIndex: 2000,
+        background: "#fcfcfc", color: "#1f1f1f", padding: 6,
+        border: "1px solid #e5e5e5", borderRadius: 8,
+        boxShadow: "0 8px 24px rgba(0,0,0,.14)",
+        pointerEvents: "none", textAlign: "left",
+      }}
+    >
+      <div style={{ padding: "6px 10px", fontSize: 12, color: "#666", borderBottom: "1px solid #eee" }}>
+        <strong>{name}</strong><br />{heading}
+      </div>
+
+      {entries.length === 0 && (
+        <div style={{ padding: 10, fontSize: 13 }}>No previous sale.</div>
+      )}
+
+      {entries.map(({ sale, line }) => (
+        <div key={sale.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "8px 10px" }}>
+          <div>
+            <div style={{ fontSize: 14 }}>{sale.customer}</div>
+            <div style={{ fontSize: 12, color: "#666" }}>
+              {showDate(sale.date)} · {sale.invoiceNo}
+            </div>
+          </div>
+          <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+            <div style={{ fontSize: 14 }}>₹{money(line.price)}</div>
+            <div style={{ fontSize: 12, color: "#666" }}>
+              Qty {line.qty} · {line.taxRate}% GST
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /* =====================================================
    ITEMS TABLE
 ===================================================== */
@@ -740,10 +812,91 @@ function ItemsTable({
   onChange,
   onNameChange,
   onRemove,
-  datalistId,
+  itemOptions,
   taxType,
   gstRateOptions,
+  sales,
+  customer,
+  invoiceNo,
 }) {
+  const [hover, setHover] = useState(null); // history popup: { name, rect }
+  const [search, setSearch] = useState(null); // open item list: { index, rect, active }
+
+  const matches = search
+    ? itemOptions.filter((option) =>
+        option.name
+          .toLowerCase()
+          .includes((items[search.index]?.itemName || "").trim().toLowerCase())
+      )
+    : [];
+
+  const showHistory = (event, name) =>
+    setHover({ name, rect: event.currentTarget.getBoundingClientRect() });
+
+  const openSearch = (event, index) => {
+    setHover(null);
+    const input = event.target;
+    setSearch({ index, input, rect: input.getBoundingClientRect(), active: -1 });
+  };
+
+  const closeSearch = () => {
+    setSearch(null);
+    setHover(null);
+  };
+
+  const pickItem = (name) => {
+    onNameChange(search.index, name);
+    closeSearch();
+  };
+
+  // arrow keys move in the list, Enter selects, Escape closes
+  const onSearchKey = (event) => {
+    if (!search || !matches.length) return;
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const active = Math.max(0, Math.min(search.active + step, matches.length - 1));
+      setSearch({ ...search, active });
+      document.getElementById(`sr-option-${active}`)?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter") {
+      // the highlighted item, or else the best match for the typed text
+      const typed = (items[search.index]?.itemName || "").trim().toLowerCase();
+      const option =
+        matches[search.active] ||
+        (typed && (matches.find((m) => m.name.toLowerCase() === typed) || matches[0]));
+
+      if (option) {
+        event.preventDefault();
+        event.nativeEvent.itemPicked = true;
+        pickItem(option.name);
+      }
+    } else if (event.key === "Escape") {
+      event.stopPropagation();
+      closeSearch();
+    }
+  };
+
+  // the list is position: fixed, so move it along when the page scrolls
+  useEffect(() => {
+    if (!search) return;
+
+    const onScroll = (event) => {
+      if (event.target.id === "sr-item-list") return;
+
+      setHover(null);
+      setSearch((current) =>
+        current && { ...current, rect: current.input.getBoundingClientRect() }
+      );
+    };
+
+    window.addEventListener("scroll", onScroll, true);
+    return () => window.removeEventListener("scroll", onScroll, true);
+  }, [Boolean(search)]);
+
+  // open the list upwards (downwards only when there is almost no room above)
+  const openUp = search && search.rect.top > 130;
+
   return (
     <div className="sr-table-wrap sr-items-wrap">
       <table className="sr-table sr-items-table">
@@ -776,15 +929,26 @@ function ItemsTable({
               <tr key={item.id}>
                 <td>{index + 1}</td>
 
-                <td>
+                <td
+                  onMouseEnter={(e) =>
+                    !search && item.itemName.trim() && showHistory(e, item.itemName)
+                  }
+                  onMouseLeave={() => setHover(null)}
+                >
                   <input
                     className="sr-cell-input sr-item-name"
-                    list={datalistId}
+                    autoComplete="off"
                     value={item.itemName}
                     disabled={readOnly}
-                    onChange={(e) =>
-                      onNameChange(index, e.target.value)
-                    }
+                    style={readOnly ? { pointerEvents: "none" } : undefined}
+                    onFocus={(e) => !item.itemName.trim() && openSearch(e, index)}
+                    onClick={(e) => openSearch(e, index)}
+                    onBlur={closeSearch}
+                    onKeyDown={onSearchKey}
+                    onChange={(e) => {
+                      openSearch(e, index);
+                      onNameChange(index, e.target.value);
+                    }}
                     placeholder="Search Item..."
                   />
                 </td>
@@ -886,6 +1050,69 @@ function ItemsTable({
           })}
         </tbody>
       </table>
+
+      {search && matches.length > 0 && (
+        <ul
+          id="sr-item-list"
+          onMouseDown={(e) => e.preventDefault()}
+          style={{
+            position: "fixed",
+            left: search.rect.left,
+            ...(openUp
+              ? { bottom: window.innerHeight - search.rect.top + 4 }
+              : { top: search.rect.bottom + 4 }),
+            width: Math.max(search.rect.width, 280),
+            maxHeight: openUp ? Math.min(260, search.rect.top - 12) : 260,
+            overflowY: "auto",
+            zIndex: 1500,
+            margin: 0,
+            padding: 4,
+            listStyle: "none",
+            background: "#fff",
+            color: "#1f1f1f",
+            border: "1px solid #e5e5e5",
+            borderRadius: 8,
+            boxShadow: "0 8px 24px rgba(0,0,0,.14)",
+            textAlign: "left",
+          }}
+        >
+          {matches.map((option, i) => (
+            <li
+              key={option.id}
+              id={`sr-option-${i}`}
+              onMouseEnter={(e) => {
+                setSearch({ ...search, active: i });
+                showHistory(e, option.name);
+              }}
+              onMouseLeave={() => setHover(null)}
+              onClick={() => pickItem(option.name)}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 12,
+                padding: "8px 10px",
+                borderRadius: 6,
+                cursor: "pointer",
+                background: search.active === i ? "#f0f0f0" : "transparent",
+              }}
+            >
+              <span>{option.name}</span>
+              <small style={{ color: "#666", whiteSpace: "nowrap" }}>
+                ₹{money(option.price)} / {option.unit}
+              </small>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {hover && (
+        <SaleHistory
+          hover={hover}
+          sales={sales}
+          customer={customer}
+          invoiceNo={invoiceNo}
+        />
+      )}
     </div>
   );
 }
@@ -1541,6 +1768,46 @@ export default function SaleMaster() {
       window.removeEventListener("keydown", onKeyDown);
   });
 
+  /* ---------- ENTER = NEXT FIELD ---------- */
+
+  function handleEnterKey(e) {
+    const current = e.target;
+
+    // buttons keep their normal Enter, Shift+Enter makes a new line
+    if (e.key !== "Enter" || e.shiftKey) return;
+    if (!current.matches("input, select, textarea")) return;
+
+    e.preventDefault();
+
+    const fields = Array.from(
+      e.currentTarget.querySelectorAll("input, select, textarea")
+    ).filter(
+      (field) =>
+        !field.matches(":disabled") &&
+        !field.readOnly &&
+        field.type !== "checkbox" &&
+        field.tabIndex !== -1
+    );
+
+    let next = fields[fields.indexOf(current) + 1];
+
+    // Enter on an empty item box = items are finished, go to Credit Days
+    if (
+      current.matches(".sr-item-name") &&
+      !current.value &&
+      !e.nativeEvent.itemPicked
+    ) {
+      next = fields.find((field) => field.closest(".sr-left-bottom"));
+    }
+
+    if (next) {
+      next.focus();
+      next.select?.();
+    } else {
+      e.currentTarget.querySelector(".sr-save")?.focus();
+    }
+  }
+
   /* =====================================================
      SALE ENTRY / VIEW
   ===================================================== */
@@ -1549,7 +1816,7 @@ export default function SaleMaster() {
     const readOnly = page === "saleView";
 
     return (
-      <div className="sr-app">
+      <div className="sr-app" onKeyDown={handleEnterKey}>
 
         <div className="sr-entry-heading">
           <button
@@ -1718,17 +1985,6 @@ export default function SaleMaster() {
 
         </div>
 
-        {/* ITEM DATALIST */}
-
-        <datalist id="sr-sale-items">
-          {lookupItems.map((item) => (
-            <option
-              key={item.id}
-              value={item.name}
-            />
-          ))}
-        </datalist>
-
         {/* ITEMS TABLE */}
 
         <ItemsTable
@@ -1737,9 +1993,12 @@ export default function SaleMaster() {
           onChange={updateItem}
           onNameChange={changeItemName}
           onRemove={removeItem}
-          datalistId="sr-sale-items"
+          itemOptions={lookupItems}
           taxType={taxType}
           gstRateOptions={gstRateOptions}
+          sales={sales}
+          customer={form.customer}
+          invoiceNo={form.invoiceNo}
         />
 
         {!readOnly && (
