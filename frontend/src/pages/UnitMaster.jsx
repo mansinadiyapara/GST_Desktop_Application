@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { toast } from "react-toastify";
 import { Plus, Search, Pencil, Trash2, RotateCcw, ArrowLeft, Eye, X } from "lucide-react";
 import { authFetch } from "../api/auth";
 import "../css/UnitMaster.css";
@@ -20,6 +21,10 @@ const fromApi = (u) => ({
 // shows how a quantity looks with this unit, e.g. 12.500 KGS
 const sample = (unit) => `${(12.5).toFixed(unit.decimal)} ${unit.code || "UQC"}`;
 
+// Error toast (the same message is not shown twice)
+const toastError = (message) =>
+    toast.error(message, { toastId: message });
+
 function UnitMaster() {
     const [units, setUnits] = useState([]);
     const [search, setSearch] = useState("");
@@ -32,6 +37,12 @@ function UnitMaster() {
     const [pageError, setPageError] = useState("");
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+
+    // show the error in the drawer and as a toast
+    const showError = (message) => {
+        setError(message);
+        toastError(message);
+    };
 
     // send a request and return the data, or throw a readable error
     const request = async (path, options) => {
@@ -51,6 +62,7 @@ function UnitMaster() {
             setPageError("");
         } catch (err) {
             setPageError(err.message);
+            toastError(err.message);
         } finally {
             setLoading(false);
         }
@@ -84,7 +96,7 @@ function UnitMaster() {
         e.preventDefault();
 
         if (!form.code.trim() || !form.name.trim()) {
-            setError("Please enter UQC code and unit name.");
+            showError("Please enter UQC code and unit name.");
             return;
         }
 
@@ -96,24 +108,28 @@ function UnitMaster() {
                 decimal_places: form.decimal,
                 status: form.status
             });
+            toast.success(
+                editingId ? "Unit updated successfully!" : "Unit added successfully!"
+            );
             await loadUnits();
             setPanel(null);
         } catch (err) {
-            setError(err.message);
+            showError(err.message);
         } finally {
             setSaving(false);
         }
     };
 
     // DELETE / RESTORE / PERMANENT DELETE
-    const runAction = async (path, question) => {
+    const runAction = async (path, success, question) => {
         if (question && !window.confirm(question)) return;
         try {
             await post(path);
+            toast.success(success);
             setPanel(null);
             await loadUnits();
         } catch (err) {
-            alert(err.message);
+            toastError(err.message);
         }
     };
 
@@ -202,14 +218,22 @@ function UnitMaster() {
 
                                 {showDeleted ? (
                                     <>
-                                        <button title="Restore" aria-label="Restore" onClick={() => runAction(`restore/${unit.id}/`)}>
+                                        <button
+                                            title="Restore"
+                                            aria-label="Restore"
+                                            onClick={() => runAction(`restore/${unit.id}/`, "Unit restored successfully!")}
+                                        >
                                             <RotateCcw size={17} />
                                         </button>
                                         <button
                                             className="danger"
                                             title="Delete forever"
                                             aria-label="Delete forever"
-                                            onClick={() => runAction(`delete/${unit.id}/`, `Permanently delete ${unit.code}?`)}
+                                            onClick={() => runAction(
+                                                `delete/${unit.id}/`,
+                                                "Unit permanently deleted.",
+                                                `Permanently delete ${unit.code}?`
+                                            )}
                                         >
                                             <X size={17} />
                                         </button>
@@ -223,7 +247,11 @@ function UnitMaster() {
                                             className="danger"
                                             title="Delete"
                                             aria-label="Delete"
-                                            onClick={() => runAction(`trash/${unit.id}/`, `Move ${unit.code} to Deleted Units?`)}
+                                            onClick={() => runAction(
+                                                `trash/${unit.id}/`,
+                                                "Unit moved to Deleted Units.",
+                                                `Move ${unit.code} to Deleted Units?`
+                                            )}
                                         >
                                             <Trash2 size={17} />
                                         </button>

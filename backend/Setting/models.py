@@ -85,3 +85,17 @@ class PaymentVoucherSettings(CompanyModel):
 
     def __str__(self):
         return "Payment Voucher Settings"
+
+
+class KeyboardShortcut(models.Model):
+    code = models.CharField(max_length=30)
+    shift = models.BooleanField(default=False)
+    ctrl = models.BooleanField(default=False)
+    alt = models.BooleanField(default=True)
+    label = models.CharField(max_length=60)
+    page = models.CharField(max_length=60, blank=True, default="")
+    action = models.CharField(max_length=20, blank=True, default="")
+
+    class Meta:
+        ordering = ["id"]
+        unique_together = ("code", "shift", "ctrl", "alt")

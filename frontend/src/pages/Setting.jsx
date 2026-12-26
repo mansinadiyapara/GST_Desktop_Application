@@ -1,6 +1,22 @@
+
 import { useEffect, useState } from "react";
+import { toast } from "react-toastify";
 import api from "../api/axios";
 import "../css/Setting.css";
+import { GlobalShortcuts, ShortcutSection } from "./Shortcuts";
+
+// App.jsx can keep importing GlobalShortcuts from this file
+export { GlobalShortcuts };
+
+// =====================================================
+// TOAST HELPERS
+// =====================================================
+
+const toastError = (message) =>
+    toast.error(message, { toastId: message });
+
+const toastSuccess = (message) =>
+    toast.success(message);
 
 // =====================================================
 // COMPANY NAME
@@ -32,10 +48,6 @@ const getCompanyName = () => {
 // =====================================================
 
 const SECTIONS = [
-    // -------------------------------------------------
-    // PURCHASE ENTRY
-    // -------------------------------------------------
-
     {
         id: "purchaseEntry",
         title: "Purchase Entry",
@@ -90,10 +102,6 @@ const SECTIONS = [
         ]
     },
 
-    // -------------------------------------------------
-    // PURCHASE RETURN
-    // -------------------------------------------------
-
     {
         id: "purchaseReturn",
         title: "Purchase Return",
@@ -139,11 +147,6 @@ const SECTIONS = [
             }
         ]
     },
-
-    // -------------------------------------------------
-    // SALES ENTRY
-    // Same structure as Purchase Entry
-    // -------------------------------------------------
 
     {
         id: "salesEntry",
@@ -199,10 +202,6 @@ const SECTIONS = [
         ]
     },
 
-    // -------------------------------------------------
-    // SALES RETURN
-    // -------------------------------------------------
-
     {
         id: "salesReturn",
         title: "Sales Return / Credit Note",
@@ -250,10 +249,6 @@ const SECTIONS = [
         ]
     },
 
-    // -------------------------------------------------
-    // RECEIPT VOUCHER
-    // -------------------------------------------------
-
     {
         id: "receipt",
         title: "Receipt Voucher",
@@ -272,10 +267,6 @@ const SECTIONS = [
             }
         ]
     },
-
-    // -------------------------------------------------
-    // PAYMENT VOUCHER
-    // -------------------------------------------------
 
     {
         id: "payment",
@@ -358,14 +349,32 @@ const getSeriesItem = (sectionId) =>
     SECTIONS.find((section) => section.id === sectionId)
         ?.items.find((item) => item.type === "series");
 
-// Selected series ne juni prefix / start fields sathe sync rakhe
-const withSeries = (item, sectionValues, series, activeSeries) => ({
-    ...sectionValues,
-    series,
-    activeSeries,
-    [item.prefixKey]: series[activeSeries].prefix,
-    ...(item.startKey && { [item.startKey]: series[activeSeries].start })
-});
+const withSeries = (item, sectionValues, series, activeSeries) => {
+    const safeIndex = Math.max(
+        0,
+        Math.min(activeSeries, series.length - 1)
+    );
+
+    const selected = series[safeIndex];
+
+    if (!selected) {
+        return {
+            ...sectionValues,
+            series: [],
+            activeSeries: 0
+        };
+    }
+
+    return {
+        ...sectionValues,
+        series,
+        activeSeries: safeIndex,
+        [item.prefixKey]: selected.prefix,
+        ...(item.startKey && {
+            [item.startKey]: selected.start
+        })
+    };
+};
 
 // =====================================================
 // DEFAULT VALUES
@@ -390,8 +399,12 @@ const buildDefaults = () => {
             }
 
             result[section.id].series = [
-                { prefix: item.prefixDef, start: item.startDef }
+                {
+                    prefix: item.prefixDef,
+                    start: item.startDef
+                }
             ];
+
             result[section.id].activeSeries = 0;
         });
     });
@@ -403,9 +416,7 @@ const buildDefaults = () => {
 // LOAD DEFAULT SETTINGS
 // =====================================================
 
-export const loadSettings = () => {
-    return buildDefaults();
-};
+export const loadSettings = () => buildDefaults();
 
 // =====================================================
 // API TO REACT CONVERSION
@@ -434,14 +445,15 @@ const convertFromAPI = (sectionId, apiData, previousValues) => {
     const prefix = updatedSection[item.prefixKey];
     let series = apiData.number_series;
 
-    // Juno data: ek j prefix hoy to tene pehli series banavo
     if (!Array.isArray(series) || series.length === 0) {
-        series = [{
-            prefix,
-            start: item.startKey
-                ? updatedSection[item.startKey]
-                : item.startDef
-        }];
+        series = [
+            {
+                prefix,
+                start: item.startKey
+                    ? updatedSection[item.startKey]
+                    : item.startDef
+            }
+        ];
     }
 
     const active = Math.max(
@@ -513,6 +525,8 @@ export default function Setting({ companyName }) {
     // =================================================
 
     useEffect(() => {
+        let mounted = true;
+
         const fetchSettings = async () => {
             setLoading(true);
             setError("");
@@ -520,9 +534,7 @@ export default function Setting({ companyName }) {
             try {
                 const responses = await Promise.all(
                     SECTIONS.map(async (section) => {
-                        const response = await api.get(
-                            section.endpoint
-                        );
+                        const response = await api.get(section.endpoint);
 
                         const data = response.data || {};
 
@@ -532,6 +544,8 @@ export default function Setting({ companyName }) {
                         };
                     })
                 );
+
+                if (!mounted) return;
 
                 setValues((previousValues) => {
                     const updatedValues = {
@@ -555,17 +569,27 @@ export default function Setting({ companyName }) {
                     err.response?.data || err
                 );
 
-                setError(
+                const message =
                     err.response?.data?.detail ||
                     err.response?.data?.message ||
-                    "Unable to load settings. Please check your backend server."
-                );
+                    "Unable to load settings. Please check your backend server.";
+
+                if (mounted) {
+                    setError(message);
+                    toastError(message);
+                }
             } finally {
-                setLoading(false);
+                if (mounted) {
+                    setLoading(false);
+                }
             }
         };
 
         fetchSettings();
+
+        return () => {
+            mounted = false;
+        };
     }, []);
 
     // =================================================
@@ -586,10 +610,16 @@ export default function Setting({ companyName }) {
     };
 
     // =================================================
-    // NUMBER SERIES : SELECT / EDIT / ADD / REMOVE
+    // NUMBER SERIES
+    // SELECT / EDIT / ADD / REMOVE
     // =================================================
 
-    const changeSeries = (sectionId, item, series, activeSeries) => {
+    const changeSeries = (
+        sectionId,
+        item,
+        series,
+        activeSeries
+    ) => {
         setValues((current) => ({
             ...current,
             [sectionId]: withSeries(
@@ -605,18 +635,30 @@ export default function Setting({ companyName }) {
     };
 
     const renderSeries = (section, item) => {
-        const { series, activeSeries } = values[section.id];
+        const sectionValues = values[section.id];
+
+        const series = sectionValues.series || [];
+        const activeSeries = Math.min(
+            sectionValues.activeSeries || 0,
+            Math.max(series.length - 1, 0)
+        );
+
         const current = series[activeSeries];
 
-        const update = (field, value) =>
+        if (!current) return null;
+
+        const update = (field, value) => {
             changeSeries(
                 section.id,
                 item,
                 series.map((row, i) =>
-                    i === activeSeries ? { ...row, [field]: value } : row
+                    i === activeSeries
+                        ? { ...row, [field]: value }
+                        : row
                 ),
                 activeSeries
             );
+        };
 
         return (
             <div key={item.key} className="st-row st-series">
@@ -654,7 +696,9 @@ export default function Setting({ companyName }) {
                         aria-label="Prefix"
                         placeholder="Prefix"
                         value={current.prefix}
-                        onChange={(e) => update("prefix", e.target.value)}
+                        onChange={(e) =>
+                            update("prefix", e.target.value)
+                        }
                     />
 
                     <input
@@ -676,7 +720,13 @@ export default function Setting({ companyName }) {
                             changeSeries(
                                 section.id,
                                 item,
-                                [...series, { prefix: "", start: 1 }],
+                                [
+                                    ...series,
+                                    {
+                                        prefix: "",
+                                        start: 1
+                                    }
+                                ],
                                 series.length
                             )
                         }
@@ -692,7 +742,9 @@ export default function Setting({ companyName }) {
                             changeSeries(
                                 section.id,
                                 item,
-                                series.filter((_, i) => i !== activeSeries),
+                                series.filter(
+                                    (_, i) => i !== activeSeries
+                                ),
                                 0
                             )
                         }
@@ -709,28 +761,33 @@ export default function Setting({ companyName }) {
     // =================================================
 
     const handleSave = async () => {
-        if (saving) return;
+        if (saving || loading) return;
 
         // Number series validation
         for (const section of SECTIONS) {
             const rows = values[section.id].series;
+
             if (!rows) continue;
 
             const prefixes = rows.map((row) =>
-                row.prefix.trim().toUpperCase()
+                String(row.prefix || "").trim().toUpperCase()
             );
 
             const invalid =
                 prefixes.some((prefix) => !prefix) ||
                 new Set(prefixes).size !== prefixes.length ||
                 rows.some(
-                    (row) => !Number.isInteger(row.start) || row.start < 1
+                    (row) =>
+                        !Number.isInteger(Number(row.start)) ||
+                        Number(row.start) < 1
                 );
 
             if (invalid) {
-                const message = `${section.title}: each series needs a unique prefix and a start number of 1 or more.`;
+                const message =
+                    `${section.title}: each series needs a unique prefix and a start number of 1 or more.`;
+
                 setError(message);
-                alert(message);
+                toastError(message);
                 return;
             }
         }
@@ -757,7 +814,7 @@ export default function Setting({ companyName }) {
             );
 
             setSaved(true);
-            alert("All settings saved successfully!");
+            toastSuccess("All settings saved successfully!");
         } catch (err) {
             console.error(
                 "Settings saving error:",
@@ -771,7 +828,7 @@ export default function Setting({ companyName }) {
                 "Settings save failed!";
 
             setError(message);
-            alert(message);
+            toastError(message);
         } finally {
             setSaving(false);
         }
@@ -809,6 +866,7 @@ export default function Setting({ companyName }) {
                             disabled={saving || loading}
                         >
                             <IconCheck />
+
                             {saving
                                 ? "Saving..."
                                 : "Save Settings"}
@@ -917,6 +975,12 @@ export default function Setting({ companyName }) {
                     </section>
                 ))}
 
+<<<<<<< Updated upstream
+=======
+                {/* KEYBOARD SHORTCUTS */}
+                <ShortcutSection />
+
+>>>>>>> Stashed changes
             </div>
         </main>
     );

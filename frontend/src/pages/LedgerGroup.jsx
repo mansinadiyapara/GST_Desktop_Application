@@ -1,8 +1,21 @@
 
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "react-toastify";
 import "../css/LedgerGroup.css";
 
 const API = "http://127.0.0.1:8000/api/ledger-groups/";
+
+// =====================================================
+// TOAST HELPERS
+// =====================================================
+
+const toastError = (message) => {
+    toast.error(message, { toastId: message });
+};
+
+const toastSuccess = (message) => {
+    toast.success(message);
+};
 
 // =====================================================
 // STATIC DEFAULT LEDGER GROUPS
@@ -150,6 +163,7 @@ export default function LedgerGroups() {
     });
 
     const [error, setError] = useState("");
+
     const [sort, setSort] = useState({
         key: null,
         dir: "asc",
@@ -178,9 +192,18 @@ export default function LedgerGroups() {
 
             const formatted = data.map(fromApi);
 
+<<<<<<< Updated upstream
             // Keep static groups and backend groups together.
             // If a backend group has the same name as a static
             // group, don't display it twice.
+=======
+            const staticGroups = DEFAULT_GROUPS.map((s) => ({
+                ...s,
+                apiId: formatted.find(
+                    (g) => g.name.toLowerCase() === s.name.toLowerCase()
+                )?.id ?? null,
+            }));
+>>>>>>> Stashed changes
 
             const dynamicGroups = formatted.filter(
                 (g) =>
@@ -189,18 +212,26 @@ export default function LedgerGroups() {
                     )
             );
 
+<<<<<<< Updated upstream
             setGroups([...DEFAULT_GROUPS, ...dynamicGroups.filter(g => !g.deleted)]);
+=======
+            setGroups([
+                ...staticGroups,
+                ...dynamicGroups.filter((g) => !g.deleted),
+            ]);
+>>>>>>> Stashed changes
 
             setDeletedGroups(
                 dynamicGroups.filter((g) => g.deleted)
             );
 
             setError("");
+            return true;
 
         } catch (err) {
-            // Static groups will still remain visible.
             setGroups(DEFAULT_GROUPS);
             setError(err.message || "Cannot connect to server.");
+            return false;
         }
     };
 
@@ -342,6 +373,68 @@ export default function LedgerGroups() {
     };
 
     // =================================================
+<<<<<<< Updated upstream
+=======
+    // PARENT ID
+    // =================================================
+
+    const getParentId = async (parentName) => {
+
+        if (!parentName) return null;
+
+        const parent = groups.find((g) => g.name === parentName);
+
+        if (!parent) {
+            throw new Error("Selected parent group was not found.");
+        }
+
+        if (!parent.isStatic) return parent.id;
+        if (parent.apiId) return parent.apiId;
+
+        const addRes = await sendJson(`${API}add/`, {
+            name: parent.name,
+            parent: null,
+            status: "Active",
+        });
+
+        const addData = await addRes.json().catch(() => ({}));
+
+        if (!addRes.ok) {
+            throw new Error(
+                addData.error ||
+                addData.message ||
+                `Could not save parent group "${parent.name}".`
+            );
+        }
+
+        const listRes = await fetch(API);
+
+        if (!listRes.ok) {
+            throw new Error("Unable to reload parent groups.");
+        }
+
+        const listData = await listRes.json().catch(() => []);
+
+        const list = Array.isArray(listData)
+            ? listData
+            : listData.results || listData.data || [];
+
+        const saved = list.find(
+            (g) => g.name.toLowerCase() === parent.name.toLowerCase()
+        );
+
+        if (!saved) {
+            throw new Error(
+                `Could not find saved parent group "${parent.name}".`
+            );
+        }
+
+        return saved.id;
+
+    };
+
+    // =================================================
+>>>>>>> Stashed changes
     // SAVE GROUP
     // =================================================
 
@@ -353,6 +446,7 @@ export default function LedgerGroups() {
 
         if (!name) {
             setError("Please enter a group name.");
+            toastError("Please enter a group name.");
             return;
         }
 
@@ -364,6 +458,7 @@ export default function LedgerGroups() {
 
         if (exists) {
             setError("This Ledger Group already exists.");
+            toastError("This Ledger Group already exists.");
             return;
         }
 
@@ -389,23 +484,45 @@ export default function LedgerGroups() {
 
             if (!res.ok) {
 
-                setError(
+                const message =
                     data.error ||
                     data.message ||
-                    "Something went wrong."
-                );
+                    "Something went wrong.";
 
+                setError(message);
+                toastError(message);
                 return;
             }
 
-            await loadGroups();
+            const loaded = await loadGroups();
+
+            if (!loaded) {
+                toastError("Group saved, but the group list could not be refreshed.");
+                return;
+            }
+
+            toastSuccess(
+                editingId
+                    ? "Ledger Group updated successfully!"
+                    : "Ledger Group added successfully!"
+            );
 
             setPanelOpen(false);
             resetForm();
 
         } catch (err) {
 
+<<<<<<< Updated upstream
             setError("Cannot connect to server.");
+=======
+            const message =
+                err instanceof TypeError
+                    ? "Cannot connect to server."
+                    : err.message || "Something went wrong.";
+
+            setError(message);
+            toastError(message);
+>>>>>>> Stashed changes
 
         }
 
@@ -432,14 +549,27 @@ export default function LedgerGroups() {
             const data = await res.json().catch(() => ({}));
 
             if (!res.ok) {
-                alert(data.error || data.message || "Cannot delete this group.");
+                toastError(
+                    data.error ||
+                    data.message ||
+                    "Cannot delete this group."
+                );
                 return;
             }
 
-            await loadGroups();
+            const loaded = await loadGroups();
+
+            if (!loaded) {
+                toastError("Group deleted, but the list could not be refreshed.");
+                return;
+            }
+
+            toastSuccess("Ledger Group moved to Deleted Groups!");
 
         } catch {
-            alert("Cannot connect to server.");
+
+            toastError("Cannot connect to server.");
+
         }
 
     };
@@ -459,14 +589,27 @@ export default function LedgerGroups() {
             const data = await res.json().catch(() => ({}));
 
             if (!res.ok) {
-                alert(data.error || data.message || "Cannot restore this group.");
+                toastError(
+                    data.error ||
+                    data.message ||
+                    "Cannot restore this group."
+                );
                 return;
             }
 
-            await loadGroups();
+            const loaded = await loadGroups();
+
+            if (!loaded) {
+                toastError("Group restored, but the list could not be refreshed.");
+                return;
+            }
+
+            toastSuccess("Ledger Group restored successfully!");
 
         } catch {
-            alert("Cannot connect to server.");
+
+            toastError("Cannot connect to server.");
+
         }
 
     };
@@ -490,14 +633,27 @@ export default function LedgerGroups() {
             const data = await res.json().catch(() => ({}));
 
             if (!res.ok) {
-                alert(data.error || data.message || "Cannot delete this group.");
+                toastError(
+                    data.error ||
+                    data.message ||
+                    "Cannot delete this group."
+                );
                 return;
             }
 
-            await loadGroups();
+            const loaded = await loadGroups();
+
+            if (!loaded) {
+                toastError("Group permanently deleted, but the list could not be refreshed.");
+                return;
+            }
+
+            toastSuccess("Ledger Group permanently deleted!");
 
         } catch {
-            alert("Cannot connect to server.");
+
+            toastError("Cannot connect to server.");
+
         }
 
     };
@@ -973,12 +1129,7 @@ export default function LedgerGroups() {
                             </option>
 
                             {groups
-                                .filter(
-                                    (group) =>
-                                        group.id !== editingId &&
-                                        !group.isStatic ||
-                                        (group.isStatic && group.id !== editingId)
-                                )
+                                .filter((group) => group.id !== editingId)
                                 .map((group) => (
 
                                     <option

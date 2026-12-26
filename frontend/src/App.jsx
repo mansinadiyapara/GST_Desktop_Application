@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 import api from "./api/axios";
 import SubAdmins from "./pages/SubAdmins";
 import TitleBar from "./components/TitleBar";
@@ -147,6 +149,15 @@ function App() {
 
         <div className="app-container">
 
+<<<<<<< Updated upstream
+=======
+            {/* Toast popup messages for the whole app */}
+            <ToastContainer position="top-right" autoClose={3000} />
+
+            {/* Keyboard shortcuts for the whole app */}
+            <GlobalShortcuts onOpenPage={openPage} />
+
+>>>>>>> Stashed changes
             {/* Application Title Bar */}
             <TitleBar />
 
@@ -189,7 +200,7 @@ function App() {
                             <ItemMaster />
                         ) : activeTab === "Unit Master" ? (
                             <UnitMaster />
-                         ) : activeTab === "Stock Summary" ? (
+                        ) : activeTab === "Stock Summary" ? (
                             <StockSummary />
                         ) : activeTab === "Ledger Groups" ? (
                             <LedgerGroups />
