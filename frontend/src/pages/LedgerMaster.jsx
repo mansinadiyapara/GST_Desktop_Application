@@ -319,6 +319,29 @@ const sortableColumns = {
 };
 
 export default function LedgerMaster() {
+
+    const handleEnterKey = (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+
+            const formElement = e.currentTarget.form;
+
+            const fields = Array.from(
+                formElement.querySelectorAll(
+                    'input:not([type="checkbox"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+                )
+            );
+
+            const currentIndex = fields.indexOf(e.currentTarget);
+
+            if (currentIndex >= 0 && currentIndex < fields.length - 1) {
+                fields[currentIndex + 1].focus();
+            } else {
+                formElement.querySelector('button[type="submit"]')?.focus();
+            }
+        }
+    };
+
     const [ledgers, setLedgers] = useState([]);
     const [deletedLedgers, setDeletedLedgers] = useState([]);
     const [ledgerGroups, setLedgerGroups] = useState([]);
@@ -1244,6 +1267,7 @@ export default function LedgerMaster() {
                                                 e.target.value
                                             )
                                         }
+                                        onKeyDown={handleEnterKey}
                                     >
                                         <option value="">
                                             {groupsLoading ? "Loading groups..." : "Select Group..."}
@@ -1273,6 +1297,7 @@ export default function LedgerMaster() {
                                                 e.target.value
                                             )
                                         }
+                                        onKeyDown={handleEnterKey}
                                     />
                                 </div>
                             </div>
@@ -1301,6 +1326,7 @@ export default function LedgerMaster() {
                                             e.target.value
                                         )
                                     }
+                                    onKeyDown={handleEnterKey}
                                 />
                             </div>
                         </div>
@@ -1327,6 +1353,7 @@ export default function LedgerMaster() {
                                                         e.target.value
                                                     )
                                                 }
+                                                onKeyDown={handleEnterKey}
                                             >
                                                 {regTypes.map((type) => (
                                                     <option key={type} value={type}>
@@ -1355,6 +1382,7 @@ export default function LedgerMaster() {
                                                         e.target.value.toUpperCase()
                                                     )
                                                 }
+                                                onKeyDown={handleEnterKey}
                                             />
                                         </div>
 
@@ -1372,6 +1400,7 @@ export default function LedgerMaster() {
                                                         e.target.value.toUpperCase()
                                                     )
                                                 }
+                                                onKeyDown={handleEnterKey}
                                             />
                                         </div>
                                     </div>
@@ -1394,6 +1423,7 @@ export default function LedgerMaster() {
                                                         e.target.value
                                                     )
                                                 }
+                                                onKeyDown={handleEnterKey}
                                             >
                                                 <option value="">-- Select --</option>
 
@@ -1419,6 +1449,7 @@ export default function LedgerMaster() {
                                                         e.target.value.toUpperCase()
                                                     )
                                                 }
+                                                onKeyDown={handleEnterKey}
                                             />
                                         </div>
 
@@ -1435,6 +1466,7 @@ export default function LedgerMaster() {
                                                         e.target.value
                                                     )
                                                 }
+                                                onKeyDown={handleEnterKey}
                                             />
                                         </div>
                                     </div>
@@ -1455,6 +1487,7 @@ export default function LedgerMaster() {
                                                     e.target.value
                                                 )
                                             }
+                                            onKeyDown={handleEnterKey}
                                         />
                                     </div>
 
@@ -1471,6 +1504,7 @@ export default function LedgerMaster() {
                                                         e.target.value
                                                     )
                                                 }
+                                                onKeyDown={handleEnterKey}
                                             />
                                         </div>
 
@@ -1483,6 +1517,7 @@ export default function LedgerMaster() {
                                                         e.target.value
                                                     )
                                                 }
+                                                onKeyDown={handleEnterKey}
                                             >
                                                 <option value="">
                                                     -- Select State --
@@ -1508,6 +1543,7 @@ export default function LedgerMaster() {
                                                         e.target.value.replace(/\D/g, "")
                                                     )
                                                 }
+                                                onKeyDown={handleEnterKey}
                                             />
                                         </div>
                                     </div>
@@ -1525,6 +1561,7 @@ export default function LedgerMaster() {
                                                         e.target.value
                                                     )
                                                 }
+                                                onKeyDown={handleEnterKey}
                                             />
                                         </div>
 
@@ -1539,6 +1576,7 @@ export default function LedgerMaster() {
                                                         e.target.value
                                                     )
                                                 }
+                                                onKeyDown={handleEnterKey}
                                             />
                                         </div>
                                     </div>
@@ -1568,6 +1606,7 @@ export default function LedgerMaster() {
                                                     e.target.value.replace(/\D/g, "")
                                                 )
                                             }
+                                            onKeyDown={handleEnterKey}
                                         />
                                     </div>
 
@@ -1587,6 +1626,7 @@ export default function LedgerMaster() {
                                                     e.target.value.toUpperCase()
                                                 )
                                             }
+                                            onKeyDown={handleEnterKey}
                                         />
                                     </div>
 
@@ -1603,6 +1643,7 @@ export default function LedgerMaster() {
                                                     e.target.value
                                                 )
                                             }
+                                            onKeyDown={handleEnterKey}
                                         />
                                     </div>
                                 </div>
@@ -1620,6 +1661,7 @@ export default function LedgerMaster() {
                                                 e.target.value
                                             )
                                         }
+                                        onKeyDown={handleEnterKey}
                                     />
                                 </div>
 
@@ -1638,6 +1680,7 @@ export default function LedgerMaster() {
                                                     e.target.value
                                                 )
                                             }
+                                            onKeyDown={handleEnterKey}
                                         />
                                     </div>
 
@@ -1655,6 +1698,7 @@ export default function LedgerMaster() {
                                                     e.target.value.replace(/\D/g, "")
                                                 )
                                             }
+                                            onKeyDown={handleEnterKey}
                                         />
                                     </div>
                                 </div>
@@ -1683,6 +1727,7 @@ export default function LedgerMaster() {
                                                     e.target.value
                                                 )
                                             }
+                                            onKeyDown={handleEnterKey}
                                         />
                                     </div>
 
@@ -1698,6 +1743,7 @@ export default function LedgerMaster() {
                                                         onChange={() =>
                                                             updateField("balanceType", "Dr")
                                                         }
+                                                        onKeyDown={handleEnterKey}
                                                     />
                                                     Dr
                                                 </label>
@@ -1711,6 +1757,7 @@ export default function LedgerMaster() {
                                                         onChange={() =>
                                                             updateField("balanceType", "Cr")
                                                         }
+                                                        onKeyDown={handleEnterKey}
                                                     />
                                                     Cr
                                                 </label>
@@ -1731,6 +1778,7 @@ export default function LedgerMaster() {
                                                             e.target.value
                                                         )
                                                     }
+                                                    onKeyDown={handleEnterKey}
                                                 />
                                             </div>
 
@@ -1749,6 +1797,7 @@ export default function LedgerMaster() {
                                                             e.target.value
                                                         )
                                                     }
+                                                    onKeyDown={handleEnterKey}
                                                 />
                                             </div>
                                         </>
@@ -1778,6 +1827,7 @@ export default function LedgerMaster() {
                                                     e.target.value
                                                 )
                                             }
+                                            onKeyDown={handleEnterKey}
                                         />
                                     </div>
                                 </div>
@@ -1805,6 +1855,7 @@ export default function LedgerMaster() {
                                                     e.target.value
                                                 )
                                             }
+                                            onKeyDown={handleEnterKey}
                                         />
                                     </div>
                                 </div>

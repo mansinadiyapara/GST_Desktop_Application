@@ -458,9 +458,39 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
     });
 
 
+    // Enter = go to the next field
+    const handleEnterKey = (e) => {
+        const current = e.target;
+
+        // buttons keep their normal Enter, Shift+Enter makes a new line
+        if (e.key !== "Enter" || e.shiftKey) return;
+        if (!current.matches("input, select, textarea")) return;
+
+        e.preventDefault();
+
+        const fields = Array.from(
+            e.currentTarget.querySelectorAll("input, select, textarea")
+        ).filter(
+            (field) =>
+                !field.matches(":disabled") &&
+                !field.readOnly &&
+                field.type !== "checkbox" &&
+                field.tabIndex !== -1
+        );
+
+        const next = fields[fields.indexOf(current) + 1];
+
+        if (next) {
+            next.focus();
+            next.select?.();
+        } else {
+            e.currentTarget.querySelector(".ex-footer .ex-btn-primary")?.focus();
+        }
+    };
+
     return (
 
-        <main className="ex-page">
+        <main className="ex-page" onKeyDown={handleEnterKey}>
 
             {/* HEADER (outside fieldset so Back also works in View) */}
 

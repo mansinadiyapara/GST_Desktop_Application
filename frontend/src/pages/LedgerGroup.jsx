@@ -131,6 +131,28 @@ const sortableColumns = {
 
 export default function LedgerGroups() {
 
+    const handleEnterKey = (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+
+            const formElement = e.currentTarget.form;
+
+            const fields = Array.from(
+                formElement.querySelectorAll(
+                    'input:not([type="checkbox"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+                )
+            );
+
+            const currentIndex = fields.indexOf(e.currentTarget);
+
+            if (currentIndex >= 0 && currentIndex < fields.length - 1) {
+                fields[currentIndex + 1].focus();
+            } else {
+                formElement.querySelector('button[type="submit"]')?.focus();
+            }
+        }
+    };
+
     const [groups, setGroups] = useState(DEFAULT_GROUPS);
     const [deletedGroups, setDeletedGroups] = useState([]);
 
@@ -1006,6 +1028,7 @@ export default function LedgerGroups() {
                                     name: e.target.value,
                                 })
                             }
+                            onKeyDown={handleEnterKey}
                             placeholder="e.g., Sundry Debtors"
                         />
 
@@ -1022,6 +1045,7 @@ export default function LedgerGroups() {
                                     parent: e.target.value,
                                 })
                             }
+                            onKeyDown={handleEnterKey}
                         >
 
                             <option value="">
@@ -1061,6 +1085,7 @@ export default function LedgerGroups() {
                                     status: e.target.value,
                                 })
                             }
+                            onKeyDown={handleEnterKey}
                         >
 
                             <option value="Active">Active</option>
