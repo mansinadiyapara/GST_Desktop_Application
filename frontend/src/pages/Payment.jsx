@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import "../css/Payment.css";
@@ -684,8 +683,6 @@ function PaymentEntry({
 
     return (
         <main className="pay-page" onKeyDown={handleEnterKey}>
-            {/* HEADER */}
-
             <header className="pay-header">
                 <div className="pay-header-left">
                     <button

@@ -225,7 +225,6 @@ export default function LedgerGroups() {
             // Keep static groups and backend groups together.
             // If a backend group has the same name as a static
             // group, don't display it twice.
-
             const dynamicGroups = formatted.filter(
                 (g) =>
                     !DEFAULT_GROUPS.some(
@@ -233,7 +232,10 @@ export default function LedgerGroups() {
                     )
             );
 
-            setGroups([...staticGroups, ...dynamicGroups.filter(g => !g.deleted)]);
+            setGroups([
+                ...staticGroups,
+                ...dynamicGroups.filter((g) => !g.deleted),
+            ]);
 
             setDeletedGroups(
                 dynamicGroups.filter((g) => g.deleted)

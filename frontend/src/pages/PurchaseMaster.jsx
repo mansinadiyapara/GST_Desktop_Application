@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import api from "../api/axios";
@@ -248,20 +247,7 @@ const IconPencil = () => (
     </svg>
 );
 
-/*
-  Props
-  -----
-  mode          : "add" | "edit" | "view"
-  data          : saved purchase (for edit / view)
-  nextInwardNo  : auto inward number for a new purchase
-  ledgers       : [{ id, name, address }]            from Django
-  itemMaster    : [{ id, name, unit, price, tax }]   from Django
-  onSave(payload) : return an error string to show it, or nothing when saved
-  onCancel()    : go back to the list
-*/
-
 function ItemHistory({ item, rect, history, currentId }) {
-
     const entries = history
         .filter((p) => p.id !== currentId)
         .map((p) => ({
@@ -281,12 +267,10 @@ function ItemHistory({ item, rect, history, currentId }) {
 
     const width = 320;
 
-    // show on the right; flip to the left when there is no room
     const left = rect.right + width + 8 > window.innerWidth
         ? Math.max(8, rect.left - width - 4)
         : rect.right + 4;
 
-    // grow upwards from the hovered line; go down only when there is no room above
     const position = rect.bottom > 250
         ? { bottom: Math.max(8, window.innerHeight - rect.bottom) }
         : { top: Math.max(8, rect.top) };
@@ -349,21 +333,16 @@ function PurchaseEntry({
                 : "Purchase Entry";
 
     const [isCash, setIsCash] = useState(data?.cash ?? false);
-
     const [inwardNo, setInwardNo] = useState(data?.inwardNo ?? nextInwardNo);
     const [editingInward, setEditingInward] = useState(false);
-
     const [partyId, setPartyId] = useState(
         data?.partyLedgerId ? String(data.partyLedgerId) : ""
     );
-
     const [address, setAddress] = useState(data?.address ?? "");
     const [stateOfSupply, setStateOfSupply] = useState(data?.stateOfSupply ?? "");
-
     const [purchaseLedger, setPurchaseLedger] = useState(
         data?.purchaseLedger ?? "Local Purchase"
     );
-
     const [date, setDate] = useState(data?.date ?? todayISO());
     const [invoiceNo, setInvoiceNo] = useState(data?.invoiceNo ?? "");
 
@@ -373,16 +352,14 @@ function PurchaseEntry({
                 ...item,
                 hsn: item.hsn || data.hsn || ""
             }));
-
             return readOnly ? items : [...items, newRow()];
         }
-
         return [newRow()];
     });
-    const [activeSearch, setActiveSearch] = useState(null); // row key with open dropdown
-    const [hover, setHover] = useState(null); // { item, rect }
-    const [searchRect, setSearchRect] = useState(null); // position of the open item box
 
+    const [activeSearch, setActiveSearch] = useState(null);
+    const [hover, setHover] = useState(null);
+    const [searchRect, setSearchRect] = useState(null);
     const searchInput = useRef(null);
 
     const openSearch = (event, key) => {
@@ -391,21 +368,17 @@ function PurchaseEntry({
         setActiveSearch(key);
     };
 
-    // the item list is position: fixed, so move it along when the page scrolls
     useEffect(() => {
         if (activeSearch === null) return;
-
         const onScroll = (event) => {
             if (event.target.classList?.contains("pe-dropdown")) return;
             setSearchRect(searchInput.current.getBoundingClientRect());
             setHover(null);
         };
-
         window.addEventListener("scroll", onScroll, true);
         return () => window.removeEventListener("scroll", onScroll, true);
     }, [activeSearch]);
 
-    // open the list upwards (downwards only when there is almost no room above)
     const openUp = searchRect && searchRect.top > 130;
 
     const dropdownStyle = searchRect && {
@@ -424,25 +397,18 @@ function PurchaseEntry({
     const showHistory = (event, item) =>
         setHover({ item, rect: event.currentTarget.getBoundingClientRect() });
 
-    const [creditDays, setCreditDays] = useState(
-        String(data?.creditDays ?? "0")
-    );
-
+    const [creditDays, setCreditDays] = useState(String(data?.creditDays ?? "0"));
     const [dueDate, setDueDate] = useState(data?.dueDate ?? "");
     const [remark, setRemark] = useState(data?.remark ?? "");
-
     const [physicalTotal, setPhysicalTotal] = useState(
         data?.physicalTotal !== undefined && data?.physicalTotal !== null
             ? String(data.physicalTotal)
             : ""
     );
-
     const [autoRound, setAutoRound] = useState(data?.autoRound ?? true);
-
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
 
-    // Toast + inline validation message
     const showError = (message) => {
         setError(message);
         toast.error(message);
@@ -455,9 +421,7 @@ function PurchaseEntry({
         setAddressDraft(address);
         setShowAddressModal(true);
     };
-
     const closeAddressModal = () => setShowAddressModal(false);
-
     const saveAddressModal = () => {
         setAddress(addressDraft.trim());
         setShowAddressModal(false);
@@ -489,14 +453,9 @@ function PurchaseEntry({
     }, []);
 
     const selectedParty = ledgers.find((l) => String(l.id) === partyId);
-    const partyRegType =
-        selectedParty?.reg_type ?? selectedParty?.regType ?? "";
-
+    const partyRegType = selectedParty?.reg_type ?? selectedParty?.regType ?? "";
     const isComposition = partyRegType === "Composition";
-
-    const partyOptions = ledgers.filter((l) =>
-        groupName(l).includes("purchase")
-    );
+    const partyOptions = ledgers.filter((l) => groupName(l).includes("purchase"));
 
     const handlePartyChange = (value) => {
         setPartyId(value);
@@ -507,12 +466,10 @@ function PurchaseEntry({
     const handleCashToggle = () => {
         setIsCash((current) => {
             const next = !current;
-
             if (next) {
                 setPartyId("");
                 setAddress("");
             }
-
             return next;
         });
     };
@@ -524,7 +481,6 @@ function PurchaseEntry({
 
     const handleDateChange = (value) => {
         setDate(value);
-
         if (Number(creditDays) > 0 && value) {
             setDueDate(addDays(value, creditDays));
         }
@@ -562,13 +518,9 @@ function PurchaseEntry({
 
             if (entrySettings.merge_similar) {
                 const selected = updated.find((row) => row.key === rowKey);
-
                 const duplicate = updated.find(
-                    (row) =>
-                        row.key !== rowKey &&
-                        row.itemId === item.id
+                    (row) => row.key !== rowKey && row.itemId === item.id
                 );
-
                 if (duplicate && selected) {
                     return updated
                         .filter((row) => row.key !== rowKey)
@@ -576,9 +528,7 @@ function PurchaseEntry({
                             row.key === duplicate.key
                                 ? {
                                     ...row,
-                                    qty:
-                                        Number(row.qty || 0) +
-                                        Number(selected.qty || 0)
+                                    qty: Number(row.qty || 0) + Number(selected.qty || 0)
                                 }
                                 : row
                         );
@@ -588,7 +538,6 @@ function PurchaseEntry({
             const last = updated[updated.length - 1];
             return last.itemId ? [...updated, newRow()] : updated;
         });
-
         setActiveSearch(null);
     };
 
@@ -601,36 +550,20 @@ function PurchaseEntry({
 
     const totals = useMemo(() => {
         const filled = rows.filter((row) => row.itemId);
-
         const taxable = filled.reduce(
-            (sum, row) =>
-                sum +
-                Number(row.qty || 0) * Number(row.price || 0),
+            (sum, row) => sum + Number(row.qty || 0) * Number(row.price || 0),
             0
         );
-
         const tax = filled.reduce(
             (sum, row) =>
                 sum +
-                (
-                    Number(row.qty || 0) *
-                    Number(row.price || 0) *
-                    Number(row.tax || 0)
-                ) / 100,
+                (Number(row.qty || 0) * Number(row.price || 0) * Number(row.tax || 0)) / 100,
             0
         );
-
         const gross = taxable + tax;
         const net = autoRound ? Math.round(gross) : gross;
         const roundOff = net - gross;
-
-        return {
-            items: filled.length,
-            taxable,
-            tax,
-            roundOff,
-            net
-        };
+        return { items: filled.length, taxable, tax, roundOff, net };
     }, [rows, autoRound]);
 
     const resetForm = () => {
@@ -651,81 +584,56 @@ function PurchaseEntry({
     };
 
     const handleCancel = () => {
-        if (onCancel) {
-            onCancel();
-        } else {
-            resetForm();
-        }
+        if (onCancel) onCancel();
+        else resetForm();
     };
 
-    // Save / Update
     const handleSave = async () => {
         if (readOnly || saving) return;
-
         setError("");
 
         if (!isCash && !partyId) {
             showError("Please select Party Ledger.");
             return;
         }
-
         if (!stateOfSupply) {
             showError("Please select State of Supply.");
             return;
         }
-
         if (!date) {
             showError("Please enter Date as dd/mm/yy.");
             return;
         }
-
         if (!invoiceNo.trim()) {
             showError("Please enter Invoice No.");
             return;
         }
-
         if (!inwardNo.trim()) {
             showError("Please enter Inward No.");
             return;
         }
 
         const badHsn = rows.find(
-            (row) =>
-                row.itemId &&
-                row.hsn &&
-                !/^(\d{4}|\d{6}|\d{8})$/.test(row.hsn)
+            (row) => row.itemId && row.hsn && !/^(\d{4}|\d{6}|\d{8})$/.test(row.hsn)
         );
-
         if (badHsn) {
-            showError(
-                `HSN Code of ${badHsn.name} must be 4, 6 or 8 digits.`
-            );
+            showError(`HSN Code of ${badHsn.name} must be 4, 6 or 8 digits.`);
             return;
         }
-
         if (totals.items === 0) {
             showError("Please add at least one item.");
             return;
         }
-
-        if (
-            physicalTotal !== "" &&
-            Math.abs(Number(physicalTotal) - totals.net) > 0.5
-        ) {
+        if (physicalTotal !== "" && Math.abs(Number(physicalTotal) - totals.net) > 0.5) {
             showError("Physical Bill Total does not match Net Amount.");
             return;
         }
 
         const party = ledgers.find((l) => String(l.id) === partyId);
-
-        const partyName = isCash
-            ? "Cash Purchase"
-            : party?.name ?? data?.partyName ?? "";
+        const partyName = isCash ? "Cash Purchase" : party?.name ?? data?.partyName ?? "";
 
         if (!isCash && !partyName) {
-            showError(
-                "Ledger list is not loaded. Close this form and open it again."
-            );
+            showError("Ledger list is not loaded. Close this form and open it again.");
             return;
         }
 
@@ -745,18 +653,15 @@ function PurchaseEntry({
             creditDays: Number(creditDays || 0),
             dueDate,
             remark,
-            physicalTotal:
-                physicalTotal === "" ? null : Number(physicalTotal),
+            physicalTotal: physicalTotal === "" ? null : Number(physicalTotal),
             autoRound,
             totals
         };
 
         if (onSave) {
             setSaving(true);
-
             try {
                 const message = await onSave(payload);
-
                 if (message) {
                     showError(message);
                 } else {
@@ -779,12 +684,8 @@ function PurchaseEntry({
         }
     };
 
-
-    // Enter = go to the next field
     const handleEnterKey = (e) => {
         const current = e.target;
-
-        // buttons keep their normal Enter, Shift+Enter makes a new line
         if (e.key !== "Enter" || e.shiftKey) return;
         if (!current.matches("input, select, textarea")) return;
         if (current.closest(".pe-modal")) return;
@@ -803,19 +704,14 @@ function PurchaseEntry({
 
         let next = fields[fields.indexOf(current) + 1];
 
-        // Enter on an empty item box = items are finished, go to Credit Days
         if (current.matches(".pe-item-input") && !current.value) {
             next = fields.find((field) => field.closest(".pe-footer"));
         }
 
-        if (next) {
-            next.focus();
-        } else {
-            e.currentTarget.querySelector(".pe-actions .pe-btn-primary")?.focus();
-        }
+        if (next) next.focus();
+        else e.currentTarget.querySelector(".pe-actions .pe-btn-primary")?.focus();
     };
 
-    // F2 = Save
     useEffect(() => {
         const onKeyDown = (event) => {
             if (event.key === "F2" && !readOnly) {
@@ -823,18 +719,12 @@ function PurchaseEntry({
                 handleSave();
             }
         };
-
         window.addEventListener("keydown", onKeyDown);
-
         return () => window.removeEventListener("keydown", onKeyDown);
     });
 
     return (
-
         <main className="pe-page" onKeyDown={handleEnterKey}>
-
-            {/* HEADER */}
-
             <header className="pe-header">
                 <div className="pe-header-left">
                     <button
@@ -845,10 +735,8 @@ function PurchaseEntry({
                     >
                         <IconBack />
                     </button>
-
                     <h1>{title}</h1>
                     <span className="pe-divider" />
-
                     <label className="pe-switch">
                         <input
                             type="checkbox"
@@ -860,10 +748,8 @@ function PurchaseEntry({
                         <span className="pe-switch-label">Cash</span>
                     </label>
                 </div>
-
                 <div className="pe-inward">
                     <span>INWARD NO</span>
-
                     <div className="pe-inward-box">
                         {editingInward ? (
                             <input
@@ -872,14 +758,12 @@ function PurchaseEntry({
                                 onChange={(e) => setInwardNo(e.target.value)}
                                 onBlur={() => setEditingInward(false)}
                                 onKeyDown={(e) =>
-                                    e.key === "Enter" &&
-                                    setEditingInward(false)
+                                    e.key === "Enter" && setEditingInward(false)
                                 }
                             />
                         ) : (
                             <strong>{inwardNo}</strong>
                         )}
-
                         {!readOnly && (
                             <button
                                 type="button"
@@ -898,30 +782,21 @@ function PurchaseEntry({
                     <div className="pe-row">
                         <div className="pe-field pe-grow-3">
                             <label>Party Ledger {!isCash && "*"}</label>
-
                             <select
                                 value={partyId}
                                 disabled={isCash}
-                                onChange={(e) =>
-                                    handlePartyChange(e.target.value)
-                                }
+                                onChange={(e) => handlePartyChange(e.target.value)}
                             >
                                 <option value="">
-                                    {isCash
-                                        ? "Cash Purchase"
-                                        : "Select Ledger..."}
+                                    {isCash ? "Cash Purchase" : "Select Ledger..."}
                                 </option>
-
                                 {partyOptions.map((ledger) => (
                                     <option key={ledger.id} value={ledger.id}>
                                         {ledger.name}
                                     </option>
                                 ))}
-
                                 {partyId &&
-                                    !partyOptions.some(
-                                        (l) => String(l.id) === partyId
-                                    ) && (
+                                    !partyOptions.some((l) => String(l.id) === partyId) && (
                                         <option value={partyId}>
                                             {selectedParty?.name ||
                                                 data?.partyName ||
@@ -929,48 +804,34 @@ function PurchaseEntry({
                                         </option>
                                     )}
                             </select>
-
                             {!isCash && partyOptions.length === 0 && (
                                 <small className="pe-error">
                                     No ledger found under Purchase group.
                                 </small>
                             )}
-
-                            {partyRegType && (
-                                <small>GST Type: {partyRegType}</small>
-                            )}
-
+                            {partyRegType && <small>GST Type: {partyRegType}</small>}
                             {isComposition && totals.tax > 0 && (
                                 <small className="pe-error">
-                                    Composition dealer bill ma GST charge na
-                                    kari shake. Bill check karo.
+                                    Composition dealer bill ma GST charge na kari shake. Bill check karo.
                                 </small>
                             )}
                         </div>
-
                         <div className="pe-field pe-grow-2">
                             <label>Purchase Ledger *</label>
-
                             <select
                                 value={purchaseLedger}
-                                onChange={(e) =>
-                                    setPurchaseLedger(e.target.value)
-                                }
+                                onChange={(e) => setPurchaseLedger(e.target.value)}
                             >
                                 {purchaseLedgers.map((name) => (
-                                    <option key={name} value={name}>
-                                        {name}
-                                    </option>
+                                    <option key={name} value={name}>{name}</option>
                                 ))}
                             </select>
                         </div>
                     </div>
-
                     <div className="pe-row">
                         <div className="pe-field pe-grow-3 pe-address-field">
                             <div className="pe-label-row">
                                 <label>Address / Contact Info</label>
-
                                 {!readOnly && (
                                     <button
                                         type="button"
@@ -982,7 +843,6 @@ function PurchaseEntry({
                                     </button>
                                 )}
                             </div>
-
                             <textarea
                                 readOnly
                                 rows="2"
@@ -990,45 +850,32 @@ function PurchaseEntry({
                                 value={address}
                             />
                         </div>
-
                         <div className="pe-field pe-state-field">
                             <label>State of Supply *</label>
-
                             <select
                                 value={stateOfSupply}
-                                onChange={(e) =>
-                                    setStateOfSupply(e.target.value)
-                                }
+                                onChange={(e) => setStateOfSupply(e.target.value)}
                             >
                                 <option value="">Select State...</option>
-
                                 {states.map((name) => (
-                                    <option key={name} value={name}>
-                                        {name}
-                                    </option>
+                                    <option key={name} value={name}>{name}</option>
                                 ))}
                             </select>
                         </div>
-
                         <div className="pe-field pe-grow-2">
                             <label>Date *</label>
-
                             <DateInput
                                 value={date}
                                 readOnly={readOnly}
                                 onChange={handleDateChange}
                             />
                         </div>
-
                         <div className="pe-field pe-grow-1">
                             <label>Invoice No. *</label>
-
                             <input
                                 type="text"
                                 value={invoiceNo}
-                                onChange={(e) =>
-                                    setInvoiceNo(e.target.value)
-                                }
+                                onChange={(e) => setInvoiceNo(e.target.value)}
                             />
                         </div>
                     </div>
@@ -1053,54 +900,40 @@ function PurchaseEntry({
                                 <th className="pe-col-amount">Amount</th>
                             </tr>
                         </thead>
-
                         <tbody>
                             {rows.map((row, index) => {
-                                const base =
-                                    Number(row.qty || 0) *
-                                    Number(row.price || 0);
-
-                                const taxAmt =
-                                    (base * Number(row.tax || 0)) / 100;
-
+                                const base = Number(row.qty || 0) * Number(row.price || 0);
+                                const taxAmt = (base * Number(row.tax || 0)) / 100;
                                 const amount = base + taxAmt;
-
                                 const matches = itemMaster.filter((item) =>
                                     (item.name || "")
                                         .toLowerCase()
-                                        .includes(
-                                            (row.name || "").toLowerCase()
-                                        )
+                                        .includes((row.name || "").toLowerCase())
                                 );
 
                                 return (
                                     <tr key={row.key}>
                                         <td className="pe-col-no">
-                                            <span className="pe-index">
-                                                {index + 1}
-                                            </span>
-
+                                            <span className="pe-index">{index + 1}</span>
                                             {!readOnly && (
                                                 <button
                                                     type="button"
                                                     className="pe-row-delete"
                                                     title="Remove row"
-                                                    onClick={() =>
-                                                        removeRow(row.key)
-                                                    }
+                                                    onClick={() => removeRow(row.key)}
                                                 >
                                                     <IconTrash />
                                                 </button>
                                             )}
                                         </td>
-
-
                                         <td
                                             className="pe-item-cell"
-                                            onMouseEnter={(e) => row.itemId && showHistory(e, { id: row.itemId, name: row.name })}
+                                            onMouseEnter={(e) =>
+                                                row.itemId &&
+                                                showHistory(e, { id: row.itemId, name: row.name })
+                                            }
                                             onMouseLeave={() => setHover(null)}
                                         >
-
                                             <input
                                                 type="text"
                                                 className="pe-item-input"
@@ -1116,8 +949,12 @@ function PurchaseEntry({
                                                     openSearch(e, row.key);
                                                 }}
                                                 onKeyDown={(e) => {
-                                                    // Enter picks the first matching item
-                                                    if (e.key === "Enter" && !row.itemId && row.name && matches.length) {
+                                                    if (
+                                                        e.key === "Enter" &&
+                                                        !row.itemId &&
+                                                        row.name &&
+                                                        matches.length
+                                                    ) {
                                                         setHover(null);
                                                         pickItem(row.key, matches[0]);
                                                     }
@@ -1125,76 +962,64 @@ function PurchaseEntry({
                                                 onBlur={() =>
                                                     setTimeout(
                                                         () =>
-                                                            setActiveSearch(
-                                                                (c) =>
-                                                                    c === row.key
-                                                                        ? null
-                                                                        : c
+                                                            setActiveSearch((c) =>
+                                                                c === row.key ? null : c
                                                             ),
                                                         150
                                                     )
                                                 }
                                             />
-
-                                            {activeSearch === row.key && matches.length > 0 && !row.itemId && (
-
-                                                <ul
-                                                    className="pe-dropdown"
-                                                    style={dropdownStyle}
-                                                    onMouseDown={(e) => e.preventDefault()}
-                                                >
-
-                                                    {matches.map((item) => (
-
-                                                        <li
-                                                            key={item.id}
-                                                            onMouseEnter={(e) => showHistory(e, item)}
-                                                            onMouseLeave={() => setHover(null)}
-                                                            onMouseDown={() => {
-                                                                setHover(null);
-                                                                pickItem(row.key, item);
-                                                            }}
-                                                        >
-                                                            <span>{item.name}</span>
-                                                            <small>₹{money(item.price)} / {item.unit}</small>
-                                                        </li>
-
-                                                    ))}
-
-                                                </ul>
-
-                                            )}
-
+                                            {activeSearch === row.key &&
+                                                matches.length > 0 &&
+                                                !row.itemId && (
+                                                    <ul
+                                                        className="pe-dropdown"
+                                                        style={dropdownStyle}
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                    >
+                                                        {matches.map((item) => (
+                                                            <li
+                                                                key={item.id}
+                                                                onMouseEnter={(e) =>
+                                                                    showHistory(e, item)
+                                                                }
+                                                                onMouseLeave={() => setHover(null)}
+                                                                onMouseDown={() => {
+                                                                    setHover(null);
+                                                                    pickItem(row.key, item);
+                                                                }}
+                                                            >
+                                                                <span>{item.name}</span>
+                                                                <small>
+                                                                    ₹{money(item.price)} / {item.unit}
+                                                                </small>
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                )}
                                         </td>
-
                                         {entrySettings.show_sku && (
                                             <td>
                                                 <input
                                                     className="pe-num"
                                                     value={row.sku || ""}
                                                     onChange={(e) =>
-                                                        updateRow(row.key, {
-                                                            sku: e.target.value
-                                                        })
+                                                        updateRow(row.key, { sku: e.target.value })
                                                     }
                                                 />
                                             </td>
                                         )}
-
                                         {entrySettings.show_batch && (
                                             <td>
                                                 <input
                                                     className="pe-num"
                                                     value={row.batch || ""}
                                                     onChange={(e) =>
-                                                        updateRow(row.key, {
-                                                            batch: e.target.value
-                                                        })
+                                                        updateRow(row.key, { batch: e.target.value })
                                                     }
                                                 />
                                             </td>
                                         )}
-
                                         {entrySettings.show_expiry && (
                                             <td>
                                                 <DateInput
@@ -1202,14 +1027,11 @@ function PurchaseEntry({
                                                     value={row.expiry || ""}
                                                     readOnly={readOnly}
                                                     onChange={(value) =>
-                                                        updateRow(row.key, {
-                                                            expiry: value
-                                                        })
+                                                        updateRow(row.key, { expiry: value })
                                                     }
                                                 />
                                             </td>
                                         )}
-
                                         {entrySettings.show_remark && (
                                             <td>
                                                 <input
@@ -1223,7 +1045,6 @@ function PurchaseEntry({
                                                 />
                                             </td>
                                         )}
-
                                         <td className="pe-col-hsn">
                                             <input
                                                 type="text"
@@ -1235,15 +1056,11 @@ function PurchaseEntry({
                                                 value={row.hsn || ""}
                                                 onChange={(e) =>
                                                     updateRow(row.key, {
-                                                        hsn: e.target.value.replace(
-                                                            /\D/g,
-                                                            ""
-                                                        )
+                                                        hsn: e.target.value.replace(/\D/g, "")
                                                     })
                                                 }
                                             />
                                         </td>
-
                                         <td className="pe-col-qty">
                                             <input
                                                 type="number"
@@ -1252,19 +1069,13 @@ function PurchaseEntry({
                                                 className="pe-num pe-blue"
                                                 value={row.qty}
                                                 onChange={(e) =>
-                                                    updateRow(row.key, {
-                                                        qty: e.target.value
-                                                    })
+                                                    updateRow(row.key, { qty: e.target.value })
                                                 }
                                             />
                                         </td>
-
                                         <td className="pe-col-unit">
-                                            <span className="pe-center">
-                                                {row.unit}
-                                            </span>
+                                            <span className="pe-center">{row.unit}</span>
                                         </td>
-
                                         <td className="pe-col-price">
                                             <input
                                                 type="number"
@@ -1273,13 +1084,10 @@ function PurchaseEntry({
                                                 className="pe-num"
                                                 value={row.price}
                                                 onChange={(e) =>
-                                                    updateRow(row.key, {
-                                                        price: e.target.value
-                                                    })
+                                                    updateRow(row.key, { price: e.target.value })
                                                 }
                                             />
                                         </td>
-
                                         <td className="pe-col-tax">
                                             <select
                                                 className="pe-tax-select"
@@ -1290,32 +1098,25 @@ function PurchaseEntry({
                                                     })
                                                 }
                                             >
-                                                {taxGroups(
-                                                    date,
-                                                    row.tax,
-                                                    isComposition
-                                                ).map((group) => (
-                                                    <optgroup
-                                                        key={group.label}
-                                                        label={group.label}
-                                                    >
-                                                        {group.rates.map((rate) => (
-                                                            <option
-                                                                key={rate}
-                                                                value={rate}
-                                                            >
-                                                                {rate}%
-                                                            </option>
-                                                        ))}
-                                                    </optgroup>
-                                                ))}
+                                                {taxGroups(date, row.tax, isComposition).map(
+                                                    (group) => (
+                                                        <optgroup
+                                                            key={group.label}
+                                                            label={group.label}
+                                                        >
+                                                            {group.rates.map((rate) => (
+                                                                <option key={rate} value={rate}>
+                                                                    {rate}%
+                                                                </option>
+                                                            ))}
+                                                        </optgroup>
+                                                    )
+                                                )}
                                             </select>
                                         </td>
-
                                         <td className="pe-col-taxamt pe-muted">
                                             {money(taxAmt)}
                                         </td>
-
                                         <td className="pe-col-amount pe-amount">
                                             {money(amount)}
                                         </td>
@@ -1331,20 +1132,15 @@ function PurchaseEntry({
                         <div className="pe-row">
                             <div className="pe-field pe-grow-1">
                                 <label>Credit Days</label>
-
                                 <input
                                     type="number"
                                     min="0"
                                     value={creditDays}
-                                    onChange={(e) =>
-                                        handleCreditDays(e.target.value)
-                                    }
+                                    onChange={(e) => handleCreditDays(e.target.value)}
                                 />
                             </div>
-
                             <div className="pe-field pe-grow-1">
                                 <label>Due Date</label>
-
                                 <DateInput
                                     value={dueDate}
                                     readOnly={readOnly}
@@ -1352,10 +1148,8 @@ function PurchaseEntry({
                                 />
                             </div>
                         </div>
-
                         <div className="pe-field">
                             <label>Overall Purchase Remark</label>
-
                             <textarea
                                 rows="2"
                                 placeholder="Add notes here..."
@@ -1364,63 +1158,48 @@ function PurchaseEntry({
                             />
                         </div>
                     </div>
-
                     <div className="pe-footer-right">
                         <div className="pe-total-line">
                             <div>
                                 Total Items: <strong>{totals.items}</strong>
                             </div>
-
                             <div className="pe-total-right">
                                 <span>Total Taxable:</span>
                                 <strong>{money(totals.taxable)}</strong>
                             </div>
                         </div>
-
                         <div className="pe-total-line pe-end">
                             <div className="pe-total-right">
                                 <span>Total Tax:</span>
                                 <strong>{money(totals.tax)}</strong>
                             </div>
                         </div>
-
                         <div className="pe-physical">
                             <label>Physical Bill Total:</label>
-
                             <input
                                 type="number"
                                 min="0"
                                 step="0.01"
                                 placeholder="0.00"
                                 value={physicalTotal}
-                                onChange={(e) =>
-                                    setPhysicalTotal(e.target.value)
-                                }
+                                onChange={(e) => setPhysicalTotal(e.target.value)}
                             />
-
                             <span className="pe-spacer" />
-
                             <label className="pe-check">
                                 <input
                                     type="checkbox"
                                     checked={autoRound}
-                                    onChange={(e) =>
-                                        setAutoRound(e.target.checked)
-                                    }
+                                    onChange={(e) => setAutoRound(e.target.checked)}
                                 />
                                 Auto Round-Off:
                             </label>
-
                             <input
                                 type="text"
                                 readOnly
                                 className="pe-roundoff"
-                                value={money(
-                                    autoRound ? totals.roundOff : 0
-                                )}
+                                value={money(autoRound ? totals.roundOff : 0)}
                             />
                         </div>
-
                         <div className="pe-net">
                             <span>Net Amount:</span>
                             <strong>₹ {money(totals.net)}</strong>
@@ -1431,7 +1210,6 @@ function PurchaseEntry({
 
             <footer className="pe-actions">
                 {error && <p className="pe-error">{error}</p>}
-
                 {readOnly ? (
                     <button
                         type="button"
@@ -1449,7 +1227,6 @@ function PurchaseEntry({
                         >
                             Cancel
                         </button>
-
                         <button
                             type="button"
                             className="pe-btn pe-btn-primary"
@@ -1465,6 +1242,7 @@ function PurchaseEntry({
                     </>
                 )}
             </footer>
+
             {hover && (
                 <ItemHistory
                     item={hover.item}
@@ -1474,13 +1252,8 @@ function PurchaseEntry({
                 />
             )}
 
-            {/* ADDRESS DIALOG */}
-
             {showAddressModal && (
-                <div
-                    className="pe-modal-overlay"
-                    onMouseDown={closeAddressModal}
-                >
+                <div className="pe-modal-overlay" onMouseDown={closeAddressModal}>
                     <div
                         className="pe-modal"
                         role="dialog"
@@ -1489,7 +1262,6 @@ function PurchaseEntry({
                     >
                         <div className="pe-modal-header">
                             <h2>Edit Contact Info</h2>
-
                             <button
                                 type="button"
                                 className="pe-modal-close"
@@ -1499,23 +1271,18 @@ function PurchaseEntry({
                                 ×
                             </button>
                         </div>
-
                         <div className="pe-modal-body">
                             <label>Full Address & Contact Info</label>
-
                             <textarea
                                 autoFocus
                                 rows="6"
                                 value={addressDraft}
-                                onChange={(e) =>
-                                    setAddressDraft(e.target.value)
-                                }
+                                onChange={(e) => setAddressDraft(e.target.value)}
                                 onKeyDown={(e) =>
                                     e.key === "Escape" && closeAddressModal()
                                 }
                             />
                         </div>
-
                         <div className="pe-modal-footer">
                             <button
                                 type="button"
@@ -1524,7 +1291,6 @@ function PurchaseEntry({
                             >
                                 Cancel
                             </button>
-
                             <button
                                 type="button"
                                 className="pe-btn pe-btn-primary"
@@ -1602,7 +1368,6 @@ export default function PurchaseMaster() {
     const [deletedPurchases, setDeletedPurchases] = useState([]);
     const [loading, setLoading] = useState(true);
     const [listError, setListError] = useState("");
-
     const [ledgers, setLedgers] = useState([]);
     const [itemMaster, setItemMaster] = useState([]);
 
@@ -1622,28 +1387,20 @@ export default function PurchaseMaster() {
     const fetchPurchases = async () => {
         setLoading(true);
         setListError("");
-
         try {
             const response = await api.get("purchases/?deleted=all");
-
             const records = (
                 Array.isArray(response.data)
                     ? response.data
                     : response.data.results || []
             ).map(normalizePurchase);
-
             setPurchases(records.filter((item) => !item.deleted));
             setDeletedPurchases(records.filter((item) => item.deleted));
         } catch (error) {
-            console.error(
-                "Fetch purchases error:",
-                error.response?.data || error
-            );
-
+            console.error("Fetch purchases error:", error.response?.data || error);
             setListError(
                 "Unable to load purchases. Check that the Django API is running."
             );
-
             toast.error("Unable to load purchases.");
         } finally {
             setLoading(false);
@@ -1667,22 +1424,12 @@ export default function PurchaseMaster() {
         loadLookups();
     }, []);
 
-    const [screen, setScreen] = useState({
-        mode: "list",
-        record: null
-    });
-
+    const [screen, setScreen] = useState({ mode: "list", record: null });
     const [showDeleted, setShowDeleted] = useState(false);
     const [search, setSearch] = useState("");
-
-    const [sort, setSort] = useState({
-        key: null,
-        dir: "asc"
-    });
-
+    const [sort, setSort] = useState({ key: null, dir: "asc" });
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
-
     const [purchaseEntryConfig, setPurchaseEntryConfig] = useState({
         inward_prefix: "P-",
         inward_start_sequence: 1001
@@ -1699,7 +1446,6 @@ export default function PurchaseMaster() {
 
     const visiblePurchases = useMemo(() => {
         const source = showDeleted ? deletedPurchases : purchases;
-
         let rows = source.filter((purchase) =>
             `${purchase.invoiceNo} ${purchase.partyName} ${purchase.inwardNo}`
                 .toLowerCase()
@@ -1708,7 +1454,6 @@ export default function PurchaseMaster() {
 
         Object.entries(columnFilters).forEach(([key, text]) => {
             if (!text) return;
-
             rows = rows.filter((purchase) =>
                 String(
                     key === "date"
@@ -1722,60 +1467,39 @@ export default function PurchaseMaster() {
 
         if (sort.key) {
             const getValue = sortableColumns[sort.key];
-
             rows = [...rows].sort((a, b) => {
                 const result = String(getValue(a)).localeCompare(
                     String(getValue(b)),
                     undefined,
                     { numeric: true }
                 );
-
                 return sort.dir === "asc" ? result : -result;
             });
         }
-
         return rows;
-    }, [
-        purchases,
-        deletedPurchases,
-        search,
-        showDeleted,
-        columnFilters,
-        sort
-    ]);
+    }, [purchases, deletedPurchases, search, showDeleted, columnFilters, sort]);
 
     const toggleSort = (key) => {
         setSort((current) =>
             current.key === key
-                ? {
-                    key,
-                    dir: current.dir === "asc" ? "desc" : "asc"
-                }
+                ? { key, dir: current.dir === "asc" ? "desc" : "asc" }
                 : { key, dir: "asc" }
         );
     };
 
     const updateColumnFilter = (key, value) => {
-        setColumnFilters((current) => ({
-            ...current,
-            [key]: value
-        }));
+        setColumnFilters((current) => ({ ...current, [key]: value }));
     };
 
     const getNextInwardNo = () => {
         const highest = [...purchases, ...deletedPurchases].reduce(
             (max, purchase) => {
                 const number =
-                    parseInt(
-                        String(purchase.inwardNo).replace(/\D/g, ""),
-                        10
-                    ) || 0;
-
+                    parseInt(String(purchase.inwardNo).replace(/\D/g, ""), 10) || 0;
                 return Math.max(max, number);
             },
             Number(purchaseEntryConfig.inward_start_sequence || 1001) - 1
         );
-
         return `${purchaseEntryConfig.inward_prefix || "P-"}${highest + 1}`;
     };
 
@@ -1783,21 +1507,13 @@ export default function PurchaseMaster() {
         loadLookups();
         setScreen({ mode: "add", record: null });
     };
-
     const openEdit = (purchase) => {
         loadLookups();
         setScreen({ mode: "edit", record: purchase });
     };
+    const openView = (purchase) => setScreen({ mode: "view", record: purchase });
+    const backToList = () => setScreen({ mode: "list", record: null });
 
-    const openView = (purchase) => {
-        setScreen({ mode: "view", record: purchase });
-    };
-
-    const backToList = () => {
-        setScreen({ mode: "list", record: null });
-    };
-
-    // INSERT / UPDATE
     const handleSave = async (payload) => {
         const editingId = screen.record?.id ?? null;
 
@@ -1818,7 +1534,6 @@ export default function PurchaseMaster() {
                 String(purchase.inwardNo).toLowerCase() ===
                     payload.inwardNo.toLowerCase()
         );
-
         if (duplicateInward) {
             return "This Inward No. already exists.";
         }
@@ -1838,44 +1553,30 @@ export default function PurchaseMaster() {
 
         try {
             if (screen.mode === "edit") {
-                await api.put(
-                    `purchases/${editingId}/`,
-                    apiPayload
-                );
+                await api.put(`purchases/${editingId}/`, apiPayload);
             } else {
                 await api.post("purchases/", apiPayload);
             }
-
             await fetchPurchases();
             backToList();
-
             return undefined;
         } catch (error) {
-            console.error(
-                "Save purchase error:",
-                error.response?.data || error
-            );
-
+            console.error("Save purchase error:", error.response?.data || error);
             const data = error.response?.data;
-
             if (data && typeof data === "object") {
                 return Object.entries(data)
                     .map(
                         ([field, messages]) =>
                             `${field}: ${
-                                Array.isArray(messages)
-                                    ? messages.join(", ")
-                                    : messages
+                                Array.isArray(messages) ? messages.join(", ") : messages
                             }`
                     )
                     .join(" | ");
             }
-
             return "Unable to save purchase. Please check the server and try again.";
         }
     };
 
-    // Soft delete
     const deletePurchase = async (purchase) => {
         if (
             !window.confirm(
@@ -1884,38 +1585,27 @@ export default function PurchaseMaster() {
         ) {
             return;
         }
-
         try {
             await api.delete(`purchases/${purchase.id}/`);
             await fetchPurchases();
             toast.success("Purchase deleted successfully.");
         } catch (error) {
-            console.error(
-                "Delete purchase error:",
-                error.response?.data || error
-            );
-
+            console.error("Delete purchase error:", error.response?.data || error);
             toast.error("Unable to delete this purchase.");
         }
     };
 
-    // Restore
     const restorePurchase = async (purchase) => {
         try {
             await api.post(`purchases/${purchase.id}/restore/`);
             await fetchPurchases();
             toast.success("Purchase restored successfully.");
         } catch (error) {
-            console.error(
-                "Restore purchase error:",
-                error.response?.data || error
-            );
-
+            console.error("Restore purchase error:", error.response?.data || error);
             toast.error("Unable to restore this purchase.");
         }
     };
 
-    // Permanent delete
     const permanentlyDelete = async (purchase) => {
         if (
             !window.confirm(
@@ -1924,24 +1614,15 @@ export default function PurchaseMaster() {
         ) {
             return;
         }
-
         try {
-            await api.delete(
-                `purchases/${purchase.id}/permanent-delete/`
-            );
-
+            await api.delete(`purchases/${purchase.id}/permanent-delete/`);
             await fetchPurchases();
             toast.success("Purchase permanently deleted.");
         } catch (error) {
-            console.error(
-                "Permanent delete error:",
-                error.response?.data || error
-            );
-
+            console.error("Permanent delete error:", error.response?.data || error);
             toast.error("Unable to permanently delete this purchase.");
         }
     };
-
 
     const toggleDeleted = () => {
         setShowDeleted((current) => !current);
@@ -1949,18 +1630,11 @@ export default function PurchaseMaster() {
         setOpenFilter(null);
     };
 
-
-    // Header cell with filter + sort icons
     const renderSortableTh = (label, key) => (
-
         <th>
-
             <div className="pm-th-inner">
-
                 <span>{label}</span>
-
                 <div className="pm-th-tools">
-
                     <button
                         type="button"
                         className={`pm-th-btn ${columnFilters[key] ? "active" : ""}`}
@@ -1971,24 +1645,20 @@ export default function PurchaseMaster() {
                     >
                         <IconFilter />
                     </button>
-
                     <button
                         type="button"
-                        className={`pm-th-btn ${sort.key === key ? "active" : ""} ${sort.key === key && sort.dir === "desc" ? "desc" : ""}`}
+                        className={`pm-th-btn ${sort.key === key ? "active" : ""} ${
+                            sort.key === key && sort.dir === "desc" ? "desc" : ""
+                        }`}
                         title="Sort"
                         onClick={() => toggleSort(key)}
                     >
                         <IconChevronUp />
                     </button>
-
                 </div>
-
             </div>
-
             {openFilter === key && (
-
                 <div className="pm-filter-pop">
-
                     <input
                         type="text"
                         autoFocus
@@ -1997,21 +1667,13 @@ export default function PurchaseMaster() {
                         onChange={(e) => updateColumnFilter(key, e.target.value)}
                         onKeyDown={(e) => e.key === "Enter" && setOpenFilter(null)}
                     />
-
                 </div>
-
             )}
-
         </th>
-
     );
 
-
-    // ADD / EDIT / VIEW  ->  show the purchase form
     if (screen.mode !== "list") {
-
         return (
-
             <PurchaseEntry
                 key={`${screen.mode}-${screen.record?.id ?? "new"}`}
                 mode={screen.mode}
@@ -2023,39 +1685,22 @@ export default function PurchaseMaster() {
                 onSave={handleSave}
                 onCancel={backToList}
             />
-
         );
-
     }
 
-
-    // LIST
     return (
-
         <main className="pm-page">
-
-            {/* TOOLBAR */}
-
             <header className="pm-toolbar">
-
                 <div className="pm-toolbar-left">
-
                     <h1>
                         {showDeleted ? "Deleted Purchases" : "Purchase Master"}
                     </h1>
-
                     {!showDeleted && (
-
-                        <button
-                            className="pm-btn pm-btn-primary"
-                            onClick={openAdd}
-                        >
+                        <button className="pm-btn pm-btn-primary" onClick={openAdd}>
                             <IconPlus />
                             Add Purchase
                         </button>
-
                     )}
-
                     <button
                         className="pm-btn pm-btn-outline-danger"
                         onClick={toggleDeleted}
@@ -2063,191 +1708,133 @@ export default function PurchaseMaster() {
                         {showDeleted ? <IconRestore /> : <IconTrash />}
                         {showDeleted ? "Active Purchases" : "Deleted Purchases"}
                     </button>
-
                 </div>
-
-
                 <div className="pm-search">
-
                     <IconSearch />
-
                     <input
                         type="text"
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="Search Invoice No, Ledger..."
                     />
-
                 </div>
-
             </header>
 
-
-            {/* TABLE */}
-
             <div className="pm-table-wrap">
-
                 {listError && <p className="pe-error">{listError}</p>}
                 {loading ? (
                     <p className="pm-empty">Loading purchases...</p>
                 ) : (
-
-                <table className="pm-table">
-
-                    <thead>
-
-                        <tr>
-                            {renderSortableTh("Date", "date")}
-                            {renderSortableTh("Invoice No.", "invoiceNo")}
-                            {renderSortableTh("Ledger", "partyName")}
-                            <th className="pm-amount-col">Amount</th>
-                            {renderSortableTh("Inward No.", "inwardNo")}
-                            <th>Status</th>
-                            <th className="pm-action-col">View</th>
-
-                            {!showDeleted && (
-                                <th className="pm-action-col">Edit</th>
-                            )}
-
-                            <th className="pm-action-col">
-                                {showDeleted ? "Restore" : "Delete"}
-                            </th>
-                        </tr>
-
-                    </thead>
-
-
-                    <tbody>
-
-                        {visiblePurchases.map((purchase) => (
-
-                            <tr key={purchase.id}>
-
-                                <td className="pm-muted">{showDate(purchase.date)}</td>
-
-                                <td className="pm-bold">{purchase.invoiceNo}</td>
-
-                                <td>
-
-                                    <button
-                                        className="pm-link"
-                                        onClick={() => openView(purchase)}
-                                    >
-                                        {purchase.partyName}
-                                    </button>
-
-                                </td>
-
-                                <td className="pm-amount-col pm-bold">
-                                    {formatCurrency(purchase.totals.net)}
-                                </td>
-
-                                <td className="pm-muted">{purchase.inwardNo}</td>
-
-                                <td>
-
-                                    <span className={`pm-status ${purchase.status.toLowerCase()}`}>
-                                        {purchase.status}
-                                    </span>
-
-                                </td>
-
-
-                                <td className="pm-action-col">
-
-                                    <button
-                                        className="pm-icon-btn"
-                                        title="View"
-                                        onClick={() => openView(purchase)}
-                                    >
-                                        <IconEye />
-                                    </button>
-
-                                </td>
-
-
+                    <table className="pm-table">
+                        <thead>
+                            <tr>
+                                {renderSortableTh("Date", "date")}
+                                {renderSortableTh("Invoice No.", "invoiceNo")}
+                                {renderSortableTh("Ledger", "partyName")}
+                                <th className="pm-amount-col">Amount</th>
+                                {renderSortableTh("Inward No.", "inwardNo")}
+                                <th>Status</th>
+                                <th className="pm-action-col">View</th>
                                 {!showDeleted && (
-
+                                    <th className="pm-action-col">Edit</th>
+                                )}
+                                <th className="pm-action-col">
+                                    {showDeleted ? "Restore" : "Delete"}
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {visiblePurchases.map((purchase) => (
+                                <tr key={purchase.id}>
+                                    <td className="pm-muted">
+                                        {showDate(purchase.date)}
+                                    </td>
+                                    <td className="pm-bold">{purchase.invoiceNo}</td>
+                                    <td>
+                                        <button
+                                            className="pm-link"
+                                            onClick={() => openView(purchase)}
+                                        >
+                                            {purchase.partyName}
+                                        </button>
+                                    </td>
+                                    <td className="pm-amount-col pm-bold">
+                                        {formatCurrency(purchase.totals.net)}
+                                    </td>
+                                    <td className="pm-muted">{purchase.inwardNo}</td>
+                                    <td>
+                                        <span
+                                            className={`pm-status ${purchase.status.toLowerCase()}`}
+                                        >
+                                            {purchase.status}
+                                        </span>
+                                    </td>
                                     <td className="pm-action-col">
-
                                         <button
                                             className="pm-icon-btn"
-                                            title="Edit"
-                                            onClick={() => openEdit(purchase)}
+                                            title="View"
+                                            onClick={() => openView(purchase)}
                                         >
-                                            <IconPencil />
+                                            <IconEye />
                                         </button>
-
                                     </td>
-
-                                )}
-
-
-                                <td className="pm-action-col">
-
-                                    {showDeleted ? (
-
-                                        <>
+                                    {!showDeleted && (
+                                        <td className="pm-action-col">
                                             <button
-                                                className="pm-icon-btn restore"
-                                                title="Restore"
-                                                onClick={() => restorePurchase(purchase)}
+                                                className="pm-icon-btn"
+                                                title="Edit"
+                                                onClick={() => openEdit(purchase)}
                                             >
-                                                <IconRestore />
+                                                <IconPencil />
                                             </button>
-
+                                        </td>
+                                    )}
+                                    <td className="pm-action-col">
+                                        {showDeleted ? (
+                                            <>
+                                                <button
+                                                    className="pm-icon-btn restore"
+                                                    title="Restore"
+                                                    onClick={() => restorePurchase(purchase)}
+                                                >
+                                                    <IconRestore />
+                                                </button>
+                                                <button
+                                                    className="pm-icon-btn danger"
+                                                    title="Permanently Delete"
+                                                    onClick={() =>
+                                                        permanentlyDelete(purchase)
+                                                    }
+                                                >
+                                                    <IconTrash />
+                                                </button>
+                                            </>
+                                        ) : (
                                             <button
                                                 className="pm-icon-btn danger"
-                                                title="Permanently Delete"
-                                                onClick={() => permanentlyDelete(purchase)}
+                                                title="Delete"
+                                                onClick={() => deletePurchase(purchase)}
                                             >
                                                 <IconTrash />
                                             </button>
-                                        </>
-
-                                    ) : (
-
-                                        <button
-                                            className="pm-icon-btn danger"
-                                            title="Delete"
-                                            onClick={() => deletePurchase(purchase)}
-                                        >
-                                            <IconTrash />
-                                        </button>
-
-                                    )}
-
-                                </td>
-
-                            </tr>
-
-                        ))}
-
-
-                        {visiblePurchases.length === 0 && (
-
-                            <tr>
-
-                                <td
-                                    colSpan={showDeleted ? 8 : 9}
-                                    className="pm-empty"
-                                >
-                                    No purchases found.
-                                </td>
-
-                            </tr>
-
-                        )}
-
-                    </tbody>
-
-                </table>
+                                        )}
+                                    </td>
+                                </tr>
+                            ))}
+                            {visiblePurchases.length === 0 && (
+                                <tr>
+                                    <td
+                                        colSpan={showDeleted ? 8 : 9}
+                                        className="pm-empty"
+                                    >
+                                        No purchases found.
+                                    </td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
                 )}
-
             </div>
-
         </main>
-
     );
-
 }

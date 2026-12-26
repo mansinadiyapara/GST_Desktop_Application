@@ -1,9 +1,11 @@
-
 import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import api from "../api/axios";
 import "../css/Setting.css";
+import { GlobalShortcuts, ShortcutSection } from "./Shortcuts";
 
+// App.jsx can keep importing GlobalShortcuts from this file
+export { GlobalShortcuts };
 
 // =====================================================
 // TOAST HELPERS
@@ -39,111 +41,6 @@ const getCompanyName = () => {
         return "";
     }
 };
-
-// =====================================================
-// KEYBOARD SHORTCUTS (works on every screen)
-// "page" must match the tab name in App.jsx
-// =====================================================
-
-const PAGE_SHORTCUTS = [
-    { code: "KeyH", keys: "Alt + H", label: "Dashboard", page: "Dashboard" },
-    { code: "KeyC", keys: "Alt + C", label: "Company Master", page: "Company Master" },
-    { code: "KeyG", keys: "Alt + G", label: "Ledger Groups", page: "Ledger Groups" },
-    { code: "KeyL", keys: "Alt + L", label: "Ledger Master", page: "Ledger Master" },
-    { code: "KeyI", keys: "Alt + I", label: "Item Master", page: "Item Master" },
-    { code: "KeyI", shift: true, keys: "Alt + Shift + I", label: "Item Groups", page: "Item Groups" },
-    { code: "KeyU", keys: "Alt + U", label: "Unit Master", page: "Unit Master" },
-    { code: "KeyP", keys: "Alt + P", label: "Purchase", page: "Purchase Master" },
-    { code: "KeyP", shift: true, keys: "Alt + Shift + P", label: "Purchase Return", page: "Purchase Return" },
-    { code: "KeyS", keys: "Alt + S", label: "Sales", page: "Sales Master" },
-    { code: "KeyS", shift: true, keys: "Alt + Shift + S", label: "Sales Return", page: "Sales Return" },
-    { code: "KeyR", keys: "Alt + R", label: "Receipt", page: "Receipt" },
-    { code: "KeyY", keys: "Alt + Y", label: "Payment", page: "Payment" },
-    { code: "KeyY", shift: true, keys: "Alt + Shift + Y", label: "Payment Ledger", page: "Payment Ledger" },
-    { code: "KeyX", keys: "Alt + X", label: "Expense", page: "Expense Master" },
-    { code: "KeyK", keys: "Alt + K", label: "Stock Summary", page: "Stock Summary" },
-    { code: "Comma", keys: "Alt + ,", label: "Settings", page: "Settings" }
-];
-
-const ACTION_SHORTCUTS = [
-    { keys: "Alt + N", label: "New / Add on the current screen" },
-    { keys: "Ctrl + S", label: "Save or Update the open form" },
-    { keys: "/", label: "Go to the search box" },
-    { keys: "Esc", label: "Back to the list" }
-];
-
-// first enabled button on the open screen whose text matches
-const findButton = (pattern) =>
-    [...document.querySelectorAll(".workspace button")].find(
-        (button) =>
-            !button.disabled &&
-            button.offsetParent !== null &&
-            pattern.test(button.textContent.trim())
-    );
-
-// Mount once in App.jsx:  <GlobalShortcuts onOpenPage={openPage} />
-export function GlobalShortcuts({ onOpenPage }) {
-
-    useEffect(() => {
-        const onKeyDown = (event) => {
-            if (event.repeat) return;
-
-            // Ctrl + S : save
-            if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyS") {
-                event.preventDefault();
-                findButton(/^\W*(save|update)\b/i)?.click();
-                return;
-            }
-
-            if (event.ctrlKey || event.metaKey) return;
-
-            // Alt + key : open a page or add new
-            if (event.altKey) {
-                if (event.code === "KeyN") {
-                    event.preventDefault();
-                    findButton(/^\W*(add|new)\b/i)?.click();
-                    return;
-                }
-
-                const page = PAGE_SHORTCUTS.find(
-                    (p) => p.code === event.code && !!p.shift === event.shiftKey
-                );
-
-                if (page) {
-                    event.preventDefault();
-                    onOpenPage(page.page);
-                }
-                return;
-            }
-
-            // "/" : search (not while typing)
-            if (event.key === "/" && !event.target.closest("input, textarea, select")) {
-                const box = document.querySelector('.workspace input[placeholder*="Search" i]');
-                if (box) {
-                    event.preventDefault();
-                    box.focus();
-                }
-                return;
-            }
-
-            // Esc : back to list (an open dialog is left alone)
-            if (event.key === "Escape" && !document.querySelector('[role="dialog"]')) {
-                const back = document.querySelector('button[title="Back to List"]');
-                if (!back) return;
-
-                const editing = findButton(/^\W*(save|update)\b/i);
-                if (!editing || window.confirm("Leave this form? Unsaved changes will be lost.")) {
-                    back.click();
-                }
-            }
-        };
-
-        window.addEventListener("keydown", onKeyDown);
-        return () => window.removeEventListener("keydown", onKeyDown);
-    }, [onOpenPage]);
-
-    return null;
-}
 
 // =====================================================
 // SETTINGS SECTIONS
@@ -1086,35 +983,7 @@ export default function Setting({ companyName }) {
                 ))}
 
                 {/* KEYBOARD SHORTCUTS */}
-                <section
-                    className="st-section"
-                    style={{ "--st-color": "#7c3aed" }}
-                >
-                    <h2>Keyboard Shortcuts</h2>
-
-                    <div className="st-list">
-                        {[...PAGE_SHORTCUTS, ...ACTION_SHORTCUTS].map((shortcut) => (
-                            <div key={shortcut.keys} className="st-row">
-                                <div className="st-text">
-                                    <strong>{shortcut.label}</strong>
-                                </div>
-
-                                <kbd
-                                    style={{
-                                        border: "1px solid #cbd5e1",
-                                        borderBottomWidth: 3,
-                                        borderRadius: 6,
-                                        padding: "3px 10px",
-                                        background: "#f8fafc",
-                                        whiteSpace: "nowrap"
-                                    }}
-                                >
-                                    {shortcut.keys}
-                                </kbd>
-                            </div>
-                        ))}
-                    </div>
-                </section>
+                <ShortcutSection />
 
             </div>
         </main>
