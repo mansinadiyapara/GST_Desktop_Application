@@ -896,7 +896,6 @@ function ReceiptEntry({
 
     return (
         <main className="rc-page" onKeyDown={handleEnterKey}>
-
             <header className="rc-header">
                 <div className="rc-header-left">
                     <button

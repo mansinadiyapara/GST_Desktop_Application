@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import "../css/ExpenseMaster.css";
@@ -580,9 +581,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
     };
 
     return (
-
         <main className="ex-page" onKeyDown={handleEnterKey}>
-
             {/* HEADER (outside fieldset so Back also works in View) */}
 
             <header className="ex-header">

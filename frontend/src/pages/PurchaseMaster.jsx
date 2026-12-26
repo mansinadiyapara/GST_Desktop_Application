@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import api from "../api/axios";
@@ -1941,4 +1940,312 @@ export default function PurchaseMaster() {
             toast.error("Unable to permanently delete this purchase.");
         }
     };
+
+    const toggleDeleted = () => {
+        setShowDeleted((current) => !current);
+        setSearch("");
+        setOpenFilter(null);
+    };
+
+
+    // Header cell with filter + sort icons
+    const renderSortableTh = (label, key) => (
+
+        <th>
+
+            <div className="pm-th-inner">
+
+                <span>{label}</span>
+
+                <div className="pm-th-tools">
+
+                    <button
+                        type="button"
+                        className={`pm-th-btn ${columnFilters[key] ? "active" : ""}`}
+                        title="Filter"
+                        onClick={() =>
+                            setOpenFilter((current) => (current === key ? null : key))
+                        }
+                    >
+                        <IconFilter />
+                    </button>
+
+                    <button
+                        type="button"
+                        className={`pm-th-btn ${sort.key === key ? "active" : ""} ${sort.key === key && sort.dir === "desc" ? "desc" : ""}`}
+                        title="Sort"
+                        onClick={() => toggleSort(key)}
+                    >
+                        <IconChevronUp />
+                    </button>
+
+                </div>
+
+            </div>
+
+            {openFilter === key && (
+
+                <div className="pm-filter-pop">
+
+                    <input
+                        type="text"
+                        autoFocus
+                        placeholder={`Filter ${label}...`}
+                        value={columnFilters[key] || ""}
+                        onChange={(e) => updateColumnFilter(key, e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && setOpenFilter(null)}
+                    />
+
+                </div>
+
+            )}
+
+        </th>
+
+    );
+
+
+    // ADD / EDIT / VIEW  ->  show the purchase form
+    if (screen.mode !== "list") {
+
+        return (
+
+            <PurchaseEntry
+                key={`${screen.mode}-${screen.record?.id ?? "new"}`}
+                mode={screen.mode}
+                data={screen.record}
+                nextInwardNo={getNextInwardNo()}
+                ledgers={ledgers}
+                itemMaster={itemMaster}
+                history={purchases}
+                onSave={handleSave}
+                onCancel={backToList}
+            />
+
+        );
+
+    }
+
+
+    // LIST
+    return (
+
+        <main className="pm-page">
+
+            {/* TOOLBAR */}
+
+            <header className="pm-toolbar">
+
+                <div className="pm-toolbar-left">
+
+                    <h1>
+                        {showDeleted ? "Deleted Purchases" : "Purchase Master"}
+                    </h1>
+
+                    {!showDeleted && (
+
+                        <button
+                            className="pm-btn pm-btn-primary"
+                            onClick={openAdd}
+                        >
+                            <IconPlus />
+                            Add Purchase
+                        </button>
+
+                    )}
+
+                    <button
+                        className="pm-btn pm-btn-outline-danger"
+                        onClick={toggleDeleted}
+                    >
+                        {showDeleted ? <IconRestore /> : <IconTrash />}
+                        {showDeleted ? "Active Purchases" : "Deleted Purchases"}
+                    </button>
+
+                </div>
+
+
+                <div className="pm-search">
+
+                    <IconSearch />
+
+                    <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Search Invoice No, Ledger..."
+                    />
+
+                </div>
+
+            </header>
+
+
+            {/* TABLE */}
+
+            <div className="pm-table-wrap">
+
+                {listError && <p className="pe-error">{listError}</p>}
+                {loading ? (
+                    <p className="pm-empty">Loading purchases...</p>
+                ) : (
+
+                <table className="pm-table">
+
+                    <thead>
+
+                        <tr>
+                            {renderSortableTh("Date", "date")}
+                            {renderSortableTh("Invoice No.", "invoiceNo")}
+                            {renderSortableTh("Ledger", "partyName")}
+                            <th className="pm-amount-col">Amount</th>
+                            {renderSortableTh("Inward No.", "inwardNo")}
+                            <th>Status</th>
+                            <th className="pm-action-col">View</th>
+
+                            {!showDeleted && (
+                                <th className="pm-action-col">Edit</th>
+                            )}
+
+                            <th className="pm-action-col">
+                                {showDeleted ? "Restore" : "Delete"}
+                            </th>
+                        </tr>
+
+                    </thead>
+
+
+                    <tbody>
+
+                        {visiblePurchases.map((purchase) => (
+
+                            <tr key={purchase.id}>
+
+                                <td className="pm-muted">{showDate(purchase.date)}</td>
+
+                                <td className="pm-bold">{purchase.invoiceNo}</td>
+
+                                <td>
+
+                                    <button
+                                        className="pm-link"
+                                        onClick={() => openView(purchase)}
+                                    >
+                                        {purchase.partyName}
+                                    </button>
+
+                                </td>
+
+                                <td className="pm-amount-col pm-bold">
+                                    {formatCurrency(purchase.totals.net)}
+                                </td>
+
+                                <td className="pm-muted">{purchase.inwardNo}</td>
+
+                                <td>
+
+                                    <span className={`pm-status ${purchase.status.toLowerCase()}`}>
+                                        {purchase.status}
+                                    </span>
+
+                                </td>
+
+
+                                <td className="pm-action-col">
+
+                                    <button
+                                        className="pm-icon-btn"
+                                        title="View"
+                                        onClick={() => openView(purchase)}
+                                    >
+                                        <IconEye />
+                                    </button>
+
+                                </td>
+
+
+                                {!showDeleted && (
+
+                                    <td className="pm-action-col">
+
+                                        <button
+                                            className="pm-icon-btn"
+                                            title="Edit"
+                                            onClick={() => openEdit(purchase)}
+                                        >
+                                            <IconPencil />
+                                        </button>
+
+                                    </td>
+
+                                )}
+
+
+                                <td className="pm-action-col">
+
+                                    {showDeleted ? (
+
+                                        <>
+                                            <button
+                                                className="pm-icon-btn restore"
+                                                title="Restore"
+                                                onClick={() => restorePurchase(purchase)}
+                                            >
+                                                <IconRestore />
+                                            </button>
+
+                                            <button
+                                                className="pm-icon-btn danger"
+                                                title="Permanently Delete"
+                                                onClick={() => permanentlyDelete(purchase)}
+                                            >
+                                                <IconTrash />
+                                            </button>
+                                        </>
+
+                                    ) : (
+
+                                        <button
+                                            className="pm-icon-btn danger"
+                                            title="Delete"
+                                            onClick={() => deletePurchase(purchase)}
+                                        >
+                                            <IconTrash />
+                                        </button>
+
+                                    )}
+
+                                </td>
+
+                            </tr>
+
+                        ))}
+
+
+                        {visiblePurchases.length === 0 && (
+
+                            <tr>
+
+                                <td
+                                    colSpan={showDeleted ? 8 : 9}
+                                    className="pm-empty"
+                                >
+                                    No purchases found.
+                                </td>
+
+                            </tr>
+
+                        )}
+
+                    </tbody>
+
+                </table>
+                )}
+
+            </div>
+
+        </main>
+
+    );
+
 }
