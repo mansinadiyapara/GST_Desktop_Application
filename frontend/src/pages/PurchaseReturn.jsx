@@ -1,4 +1,6 @@
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "react-toastify";
 import api from "../api/axios";
 import "../css/PurchaseReturn.css";
 
@@ -14,7 +16,7 @@ const STATES = [
   "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
 ];
 
-// GST rates and composition rates together, for every company type
+// GST rates and composition rates together
 const TAX_RATES = [0, 1, 2, 3, 4, 5, 12, 18, 28];
 
 const money = (value) =>
@@ -32,7 +34,7 @@ const today = () => {
   return d.toISOString().slice(0, 10);
 };
 
-// ---------- DATE HELPERS (screen: dd/mm/yy, server: yyyy-mm-dd) ----------
+// ---------- DATE HELPERS ----------
 
 const showDate = (iso) => {
   if (!iso) return "";
@@ -43,16 +45,19 @@ const showDate = (iso) => {
 const toISODate = (text) => {
   const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
   if (!match) return "";
+
   const [, d, m, y] = match;
   const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
-  return date.getUTCDate() === Number(d) && date.getUTCMonth() === m - 1
+
+  return date.getUTCDate() === Number(d) &&
+    date.getUTCMonth() === m - 1
     ? `20${y}-${m}-${d}`
     : "";
 };
 
-// adds the slashes while the user types
 const maskDate = (value) => {
   const digits = value.replace(/\D/g, "").slice(0, 6);
+
   return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)]
     .filter(Boolean)
     .join("/");
@@ -121,7 +126,7 @@ const IconCalendar = () => (
   </Icon>
 );
 
-// ---------- DATE INPUT (type dd/mm/yy or pick from calendar) ----------
+// ---------- DATE INPUT ----------
 
 function DateInput({ value, onChange, className, disabled }) {
   const [text, setText] = useState(showDate(value));
@@ -134,7 +139,14 @@ function DateInput({ value, onChange, className, disabled }) {
   }, [value]);
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 4, position: "relative" }}>
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 4,
+        position: "relative",
+      }}
+    >
       <input
         type="text"
         inputMode="numeric"
@@ -145,7 +157,8 @@ function DateInput({ value, onChange, className, disabled }) {
         style={{
           flex: 1,
           minWidth: 0,
-          ...(text.length === 8 && !toISODate(text) && { borderColor: "#dc2626" }),
+          ...(text.length === 8 &&
+            !toISODate(text) && { borderColor: "#dc2626" }),
         }}
         onChange={(e) => {
           const next = maskDate(e.target.value);
@@ -158,7 +171,12 @@ function DateInput({ value, onChange, className, disabled }) {
         <button
           type="button"
           title="Open calendar"
-          style={{ background: "none", border: 0, padding: 2, cursor: "pointer" }}
+          style={{
+            background: "none",
+            border: 0,
+            padding: 2,
+            cursor: "pointer",
+          }}
           onClick={() => picker.current?.showPicker()}
         >
           <IconCalendar />
@@ -172,7 +190,18 @@ function DateInput({ value, onChange, className, disabled }) {
         aria-hidden="true"
         value={value || ""}
         onChange={(e) => onChange(e.target.value)}
-        style={{ position: "absolute", right: 0, bottom: 0, width: 1, minWidth: 0, height: 1, padding: 0, border: 0, opacity: 0, pointerEvents: "none" }}
+        style={{
+          position: "absolute",
+          right: 0,
+          bottom: 0,
+          width: 1,
+          minWidth: 0,
+          height: 1,
+          padding: 0,
+          border: 0,
+          opacity: 0,
+          pointerEvents: "none",
+        }}
       />
     </div>
   );
@@ -180,7 +209,6 @@ function DateInput({ value, onChange, className, disabled }) {
 
 const asList = (data) => (Array.isArray(data) ? data : data?.results || []);
 
-// "Under Group" name of a ledger, as sent by the API
 const groupName = (ledger) => {
   const group =
     ledger.group_name ??
@@ -196,8 +224,6 @@ const groupName = (ledger) => {
   ).trim().toLowerCase();
 };
 
-// Generate next Debit Note Number using the settings prefix.
-// Purchase Return settings model does not contain a start sequence field.
 function nextDebitNoteNumber(settings, rows) {
   const prefix = settings?.debit_note_prefix || "DN-";
   const start = 1001;
@@ -217,6 +243,7 @@ function nextDebitNoteNumber(settings, rows) {
 function calculateLine(item) {
   const taxable = Number(item.qty || 0) * Number(item.price || 0);
   const tax = taxable * (Number(item.taxRate || 0) / 100);
+
   return { taxable, tax, total: taxable + tax };
 }
 
@@ -224,8 +251,6 @@ function calculateLine(item) {
 
 const itemKey = (name) => String(name || "").trim().toLowerCase();
 
-// For one purchase invoice: how much of each item was bought,
-// and how much can still be returned
 function quantityLimits(purchase, returns, excludeReturnId) {
   const limits = new Map();
 
@@ -238,7 +263,6 @@ function quantityLimits(purchase, returns, excludeReturnId) {
     limits.set(key, entry);
   });
 
-  // subtract what other (not deleted) returns already took
   returns
     .filter(
       (r) =>
@@ -248,16 +272,19 @@ function quantityLimits(purchase, returns, excludeReturnId) {
     .forEach((r) =>
       r.form.items.forEach((item) => {
         const entry = limits.get(itemKey(item.itemName));
-        if (entry) entry.left = Math.max(0, round3(entry.left - item.qty));
+
+        if (entry) {
+          entry.left = Math.max(0, round3(entry.left - item.qty));
+        }
       })
     );
 
   return limits;
 }
 
-// Form fields filled from a purchase invoice
 function fromInvoice(purchase, returns) {
   const limits = quantityLimits(purchase, returns, null);
+
   const pool = new Map(
     [...limits].map(([key, entry]) => [key, entry.left])
   );
@@ -265,6 +292,7 @@ function fromInvoice(purchase, returns) {
   const items = purchase.items.map((item) => {
     const key = itemKey(item.itemName);
     const qty = Math.min(item.qty, pool.get(key));
+
     pool.set(key, round3(pool.get(key) - qty));
 
     return {
@@ -302,7 +330,8 @@ const blankItem = () => ({
   itemRemark: "",
 });
 
-// Purchase API data -> frontend format
+// ---------- API MAPPING ----------
+
 const purchaseFromApi = (purchase) => ({
   id: purchase.id,
   inwardNo: purchase.inwardNo,
@@ -328,7 +357,6 @@ const purchaseFromApi = (purchase) => ({
   })),
 });
 
-// Purchase Return API data -> frontend format
 const returnFromApi = (r) => ({
   id: r.id,
   date: r.return_date,
@@ -369,7 +397,6 @@ const returnFromApi = (r) => ({
   },
 });
 
-// Frontend form -> Django payload
 const returnToApi = (form, totals, roundOffValue, returnAmount) => ({
   debit_note_no: form.debitNoteNo.trim(),
   return_date: form.returnDate,
@@ -406,14 +433,15 @@ const returnToApi = (form, totals, roundOffValue, returnAmount) => ({
     })),
 });
 
-// Django error response -> readable text
+// ---------- DJANGO ERROR RESPONSE ----------
+
 const errorText = (error, fallback) => {
   const data = error.response?.data;
 
   if (data && typeof data === "object") {
     return Object.entries(data)
       .map(([field, messages]) => {
-        const text = Array.isArray(messages)
+        const message = Array.isArray(messages)
           ? messages
               .map((m) =>
                 typeof m === "object" ? JSON.stringify(m) : m
@@ -424,14 +452,18 @@ const errorText = (error, fallback) => {
             : messages;
 
         return field === "message" || field === "detail"
-          ? text
-          : `${field}: ${text}`;
+          ? message
+          : `${field}: ${message}`;
       })
       .join(" | ");
   }
 
   return fallback;
 };
+
+// =====================================================
+// PURCHASE RETURN COMPONENT
+// =====================================================
 
 export default function PurchaseReturn() {
   const [page, setPage] = useState("list");
@@ -456,7 +488,6 @@ export default function PurchaseReturn() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(null);
 
-  // Purchase Return Settings
   const [returnSettings, setReturnSettings] = useState({
     show_sku: false,
     show_batch: false,
@@ -464,6 +495,13 @@ export default function PurchaseReturn() {
     show_remark: false,
     debit_note_prefix: "DN-",
   });
+
+  // ---------- COMMON FORM ERROR ----------
+
+  const showFormError = (message) => {
+    setFormError(message);
+    toast.error(message);
+  };
 
   // ---------- LOAD PURCHASE RETURN LIST ----------
 
@@ -483,9 +521,11 @@ export default function PurchaseReturn() {
         error.response?.data || error
       );
 
-      setListError(
-        "Unable to load purchase returns. Check that the Django API is running."
-      );
+      const message =
+        "Unable to load purchase returns. Check that the Django API is running.";
+
+      setListError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -504,6 +544,7 @@ export default function PurchaseReturn() {
       );
 
       setListError("Unable to load purchase invoices.");
+      toast.error("Unable to load purchase invoices.");
     }
   };
 
@@ -515,7 +556,9 @@ export default function PurchaseReturn() {
       setLedgers(response.data?.ledgers || []);
     } catch (error) {
       console.error("Ledgers error:", error.response?.data || error);
+
       setListError("Unable to load ledgers.");
+      toast.error("Unable to load ledgers.");
     }
   };
 
@@ -525,11 +568,7 @@ export default function PurchaseReturn() {
     try {
       const response = await api.get("settings/purchase-return/");
 
-      // Supports both direct serializer response and wrapped response.
-      const data =
-        response.data?.settings ||
-        response.data ||
-        {};
+      const data = response.data?.settings || response.data || {};
 
       setReturnSettings({
         show_sku: data.show_sku ?? false,
@@ -543,6 +582,8 @@ export default function PurchaseReturn() {
         "Purchase Return settings error:",
         error.response?.data || error
       );
+
+      toast.error("Unable to load Purchase Return settings.");
     }
   };
 
@@ -555,7 +596,6 @@ export default function PurchaseReturn() {
 
   // ---------- DERIVED DATA ----------
 
-  // Party Ledger list: only ledgers under the Purchase group
   const partyOptions = ledgers.filter((l) =>
     groupName(l).includes("purchase")
   );
@@ -611,7 +651,9 @@ export default function PurchaseReturn() {
         acc.tax += line.tax;
         acc.total += line.total;
 
-        if (item.itemName.trim() && Number(item.qty) > 0) acc.items += 1;
+        if (item.itemName.trim() && Number(item.qty) > 0) {
+          acc.items += 1;
+        }
 
         return acc;
       },
@@ -619,7 +661,6 @@ export default function PurchaseReturn() {
     );
   }, [form]);
 
-  // Round off calculation
   const roundOffValue = form
     ? form.autoRoundOff
       ? Math.round(totals.total) - totals.total
@@ -628,7 +669,6 @@ export default function PurchaseReturn() {
 
   const returnAmount = totals.total + roundOffValue;
 
-  // Purchase invoice linked to the open form (not checked in View)
   const sourcePurchase =
     page === "entry" && form
       ? purchases.find((p) => p.inwardNo === form.originalInvoiceNo)
@@ -638,7 +678,6 @@ export default function PurchaseReturn() {
     ? quantityLimits(sourcePurchase, purchaseReturns, editingId)
     : null;
 
-  // one error text (or "") for every item row
   const usedQty = new Map();
 
   const qtyErrors = (form?.items || []).map((item) => {
@@ -715,9 +754,9 @@ export default function PurchaseReturn() {
 
   function chooseInvoice(inwardNo) {
     const purchase = purchases.find((p) => p.inwardNo === inwardNo);
+
     setFormError("");
 
-    // new return: load the items and quantities of that invoice
     if (purchase && !editingId) {
       setForm((current) => ({
         ...current,
@@ -731,6 +770,8 @@ export default function PurchaseReturn() {
   // ---------- UPDATE FORM ----------
 
   function updateForm(field, value) {
+    setFormError("");
+
     setForm((current) => ({
       ...current,
       [field]: value,
@@ -739,17 +780,18 @@ export default function PurchaseReturn() {
 
   function updateItem(index, field, value) {
     setFormError("");
+
     setForm((current) => ({
       ...current,
       items: current.items.map((item, i) =>
-        i === index
-          ? { ...item, [field]: value }
-          : item
+        i === index ? { ...item, [field]: value } : item
       ),
     }));
   }
 
   function addItemRow() {
+    setFormError("");
+
     setForm((current) => ({
       ...current,
       items: [...current.items, blankItem()],
@@ -757,6 +799,8 @@ export default function PurchaseReturn() {
   }
 
   function removeItemRow(index) {
+    setFormError("");
+
     setForm((current) => ({
       ...current,
       items: current.items.filter((_, i) => i !== index),
@@ -769,12 +813,14 @@ export default function PurchaseReturn() {
     if (saving) return;
 
     if (!form.partyLedger.trim()) {
-      setFormError("Please select or enter Party Ledger.");
+      showFormError("Please select or enter Party Ledger.");
       return;
     }
 
     if (!form.returnDate || !form.debitNoteNo.trim()) {
-      setFormError("Please enter Return Date (dd/mm/yy) and Debit Note Number.");
+      showFormError(
+        "Please enter Return Date (dd/mm/yy) and Debit Note Number."
+      );
       return;
     }
 
@@ -783,7 +829,7 @@ export default function PurchaseReturn() {
         (item) => item.itemName.trim() && Number(item.qty) > 0
       )
     ) {
-      setFormError(
+      showFormError(
         "Add at least one item with return quantity greater than zero."
       );
       return;
@@ -797,14 +843,16 @@ export default function PurchaseReturn() {
     );
 
     if (badHsn) {
-      setFormError(`HSN Code of ${badHsn.itemName} must be 4, 6 or 8 digits.`);
+      showFormError(
+        `HSN Code of ${badHsn.itemName} must be 4, 6 or 8 digits.`
+      );
       return;
     }
 
     const badRow = qtyErrors.findIndex(Boolean);
 
     if (badRow !== -1) {
-      setFormError(
+      showFormError(
         `Row ${badRow + 1} (${form.items[badRow].itemName}): ${qtyErrors[badRow]}.`
       );
       return;
@@ -831,6 +879,13 @@ export default function PurchaseReturn() {
       }
 
       await fetchReturns();
+
+      toast.success(
+        editingId
+          ? "Purchase return updated successfully."
+          : "Purchase return saved successfully."
+      );
+
       backToList();
     } catch (error) {
       console.error(
@@ -838,12 +893,13 @@ export default function PurchaseReturn() {
         error.response?.data || error
       );
 
-      setFormError(
-        errorText(
-          error,
-          "Unable to save purchase return. Please check the server and try again."
-        )
+      const message = errorText(
+        error,
+        "Unable to save purchase return. Please check the server and try again."
       );
+
+      setFormError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -891,13 +947,21 @@ export default function PurchaseReturn() {
     try {
       await api.delete(`purchase-returns/${row.id}/`);
       await fetchReturns();
+
+      toast.success("Purchase return moved to Deleted Returns.");
     } catch (error) {
       console.error(
         "Delete purchase return error:",
         error.response?.data || error
       );
 
-      alert("Unable to delete this purchase return.");
+      const message = errorText(
+        error,
+        "Unable to delete this purchase return."
+      );
+
+      setListError(message);
+      toast.error(message);
     }
   }
 
@@ -905,18 +969,24 @@ export default function PurchaseReturn() {
 
   async function restoreReturn(row) {
     try {
-      await api.post(
-        `purchase-returns/${row.id}/restore/`
-      );
+      await api.post(`purchase-returns/${row.id}/restore/`);
 
       await fetchReturns();
+
+      toast.success("Purchase return restored successfully.");
     } catch (error) {
       console.error(
         "Restore purchase return error:",
         error.response?.data || error
       );
 
-      alert("Unable to restore this purchase return.");
+      const message = errorText(
+        error,
+        "Unable to restore this purchase return."
+      );
+
+      setListError(message);
+      toast.error(message);
     }
   }
 
@@ -937,13 +1007,21 @@ export default function PurchaseReturn() {
       );
 
       await fetchReturns();
+
+      toast.success("Purchase return permanently deleted.");
     } catch (error) {
       console.error(
         "Permanent delete error:",
         error.response?.data || error
       );
 
-      alert("Unable to permanently delete this purchase return.");
+      const message = errorText(
+        error,
+        "Unable to permanently delete this purchase return."
+      );
+
+      setListError(message);
+      toast.error(message);
     }
   }
 
@@ -956,8 +1034,6 @@ export default function PurchaseReturn() {
     setFormError("");
   }
 
-  // Back from the entry screen:
-  // new return -> invoice selection, edit / view -> list
   function goBack() {
     if (page === "entry" && !editingId) {
       setForm(null);
@@ -968,7 +1044,8 @@ export default function PurchaseReturn() {
     }
   }
 
-  // F2 = Save
+  // ---------- F2 = SAVE ----------
+
   useEffect(() => {
     const onKeyDown = (event) => {
       if (event.key === "F2" && page === "entry") {
@@ -1080,14 +1157,12 @@ export default function PurchaseReturn() {
             <tbody>
               {filteredPurchases.map((purchase) => {
                 const subtotal = purchase.items.reduce(
-                  (sum, item) =>
-                    sum + calculateLine(item).taxable,
+                  (sum, item) => sum + calculateLine(item).taxable,
                   0
                 );
 
                 const tax = purchase.items.reduce(
-                  (sum, item) =>
-                    sum + calculateLine(item).tax,
+                  (sum, item) => sum + calculateLine(item).tax,
                   0
                 );
 
@@ -1098,15 +1173,11 @@ export default function PurchaseReturn() {
                     <td>
                       <strong>{purchase.invoiceNo}</strong>
                     </td>
-                    <td className="pr-link">
-                      {purchase.ledger}
-                    </td>
+                    <td className="pr-link">{purchase.ledger}</td>
                     <td>₹ {money(subtotal)}</td>
                     <td>₹ {money(tax)}</td>
                     <td>
-                      <strong>
-                        ₹ {money(subtotal + tax)}
-                      </strong>
+                      <strong>₹ {money(subtotal + tax)}</strong>
                     </td>
                     <td>
                       <button
@@ -1182,7 +1253,9 @@ export default function PurchaseReturn() {
             <select
               value={form.partyLedger}
               disabled={readOnly}
-              onChange={(e) => updateForm("partyLedger", e.target.value)}
+              onChange={(e) =>
+                updateForm("partyLedger", e.target.value)
+              }
             >
               <option value="">Select party ledger</option>
 
@@ -1192,10 +1265,11 @@ export default function PurchaseReturn() {
                 </option>
               ))}
 
-              {/* keep the name already saved on the invoice / return visible */}
               {form.partyLedger &&
                 !partyOptions.some((l) => l.name === form.partyLedger) && (
-                  <option value={form.partyLedger}>{form.partyLedger}</option>
+                  <option value={form.partyLedger}>
+                    {form.partyLedger}
+                  </option>
                 )}
             </select>
 
@@ -1243,6 +1317,7 @@ export default function PurchaseReturn() {
               }
             >
               <option value="">Select State...</option>
+
               {STATES.map((state) => (
                 <option key={state} value={state}>
                   {state}
@@ -1287,7 +1362,7 @@ export default function PurchaseReturn() {
           </label>
         </div>
 
-        {/* ITEM GRID - COLUMNS CONTROLLED BY PURCHASE RETURN SETTINGS */}
+        {/* ITEM GRID */}
 
         <div className="pr-table-wrap pr-items-wrap">
           <table className="pr-table pr-items-table">
@@ -1320,7 +1395,6 @@ export default function PurchaseReturn() {
                 const line = calculateLine(item);
                 const limit = limits?.get(itemKey(item.itemName));
 
-                // keep a saved rate visible even if it is not in today's list
                 const rowRates = TAX_RATES.includes(Number(item.taxRate))
                   ? TAX_RATES
                   : [...TAX_RATES, Number(item.taxRate)];
@@ -1335,11 +1409,7 @@ export default function PurchaseReturn() {
                         value={item.itemName}
                         disabled={readOnly}
                         onChange={(e) =>
-                          updateItem(
-                            index,
-                            "itemName",
-                            e.target.value
-                          )
+                          updateItem(index, "itemName", e.target.value)
                         }
                         placeholder="Search Item..."
                       />
@@ -1352,11 +1422,7 @@ export default function PurchaseReturn() {
                           value={item.sku || ""}
                           disabled={readOnly}
                           onChange={(e) =>
-                            updateItem(
-                              index,
-                              "sku",
-                              e.target.value
-                            )
+                            updateItem(index, "sku", e.target.value)
                           }
                         />
                       </td>
@@ -1369,11 +1435,7 @@ export default function PurchaseReturn() {
                           value={item.batch || ""}
                           disabled={readOnly}
                           onChange={(e) =>
-                            updateItem(
-                              index,
-                              "batch",
-                              e.target.value
-                            )
+                            updateItem(index, "batch", e.target.value)
                           }
                         />
                       </td>
@@ -1399,11 +1461,7 @@ export default function PurchaseReturn() {
                           value={item.itemRemark || ""}
                           disabled={readOnly}
                           onChange={(e) =>
-                            updateItem(
-                              index,
-                              "itemRemark",
-                              e.target.value
-                            )
+                            updateItem(index, "itemRemark", e.target.value)
                           }
                         />
                       </td>
@@ -1440,14 +1498,23 @@ export default function PurchaseReturn() {
                         max={limit?.left}
                         value={item.qty}
                         disabled={readOnly}
-                        style={qtyErrors[index] ? { borderColor: "#dc2626" } : undefined}
+                        style={
+                          qtyErrors[index]
+                            ? { borderColor: "#dc2626" }
+                            : undefined
+                        }
                         onChange={(e) =>
                           updateItem(index, "qty", e.target.value)
                         }
                       />
 
                       {qtyErrors[index] && (
-                        <small style={{ display: "block", color: "#dc2626" }}>
+                        <small
+                          style={{
+                            display: "block",
+                            color: "#dc2626",
+                          }}
+                        >
                           {qtyErrors[index]}
                         </small>
                       )}
@@ -1537,9 +1604,7 @@ export default function PurchaseReturn() {
             <textarea
               value={form.remark}
               disabled={readOnly}
-              onChange={(e) =>
-                updateForm("remark", e.target.value)
-              }
+              onChange={(e) => updateForm("remark", e.target.value)}
               placeholder="Add generic transaction details..."
             />
           </label>

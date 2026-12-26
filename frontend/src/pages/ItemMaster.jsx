@@ -1,5 +1,5 @@
-
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "react-toastify";
 import "../css/ItemMaster.css";
 import { authFetch } from "../api/auth";
 import { canSeeField } from "../api/permissions";
@@ -35,6 +35,10 @@ const sendJson = (url, body = {}) =>
         method: "POST",
         body: JSON.stringify(body)
     });
+
+// Error toast (the same message is not shown twice)
+const toastError = (message) =>
+    toast.error(message, { toastId: message });
 
 const emptyForm = {
     name: "",
@@ -211,6 +215,12 @@ export default function ItemMaster() {
     const [columnFilters, setColumnFilters] = useState({});
     const [openFilter, setOpenFilter] = useState(null);
 
+    // show the error in the form and as a toast
+    const showError = (message) => {
+        setError(message);
+        toastError(message);
+    };
+
     const itemGroups = groupList.map((g) => g.groupName);
 
     const uomOptions =
@@ -254,7 +264,7 @@ export default function ItemMaster() {
             setDeletedItems(data.filter((i) => i.deleted));
         } catch (err) {
             console.error("Load Items Error:", err);
-            setError("Cannot load items from server.");
+            showError("Cannot load items from server.");
         }
     };
 
@@ -271,7 +281,7 @@ export default function ItemMaster() {
             );
         } catch (err) {
             console.error("Load Groups Error:", err);
-            setError("Cannot load item groups.");
+            showError("Cannot load item groups.");
         }
     };
 
@@ -286,6 +296,7 @@ export default function ItemMaster() {
         } catch (err) {
             console.error("Load Units Error:", err);
             setUnitError("Cannot load units from server.");
+            toastError("Cannot load units from server.");
         }
     };
 
@@ -396,24 +407,24 @@ export default function ItemMaster() {
         const name = form.name.trim();
         const sku = (form.sku || "").trim();
 
-        if (!name) return setError("Please enter Item Name.");
-        if (show("group") && !form.group) return setError("Please select Item Group.");
-        if (show("uom") && !form.uom) return setError("Please select UOM.");
+        if (!name) return showError("Please enter Item Name.");
+        if (show("group") && !form.group) return showError("Please select Item Group.");
+        if (show("uom") && !form.uom) return showError("Please select UOM.");
 
         if (show("sales_price") && (form.salesPrice === "" || Number(form.salesPrice) < 0)) {
-            return setError("Please enter a valid sales price.");
+            return showError("Please enter a valid sales price.");
         }
 
         if (show("purchase_price") && (form.purchasePrice === "" || Number(form.purchasePrice) < 0)) {
-            return setError("Please enter a valid purchase price.");
+            return showError("Please enter a valid purchase price.");
         }
 
         if (!isUnregistered && show("hsn") && !/^\d{4,8}$/.test((form.hsn || "").trim())) {
-            return setError("Enter a valid HSN code (4 to 8 digits).");
+            return showError("Enter a valid HSN code (4 to 8 digits).");
         }
 
         if (!isUnregistered && show("gst_rate") && !gstRateOptions.includes(String(form.gstRate))) {
-            return setError(`Invalid GST Rate for ${registrationType} Registration Type.`);
+            return showError(`Invalid GST Rate for ${registrationType} Registration Type.`);
         }
 
         if (
@@ -421,7 +432,7 @@ export default function ItemMaster() {
             (show("valuation_rate") && Number(form.valuationRate || 0) < 0) ||
             (show("reorder_level") && Number(form.reorderLevel || 0) < 0)
         ) {
-            return setError("Stock and rate values cannot be negative.");
+            return showError("Stock and rate values cannot be negative.");
         }
 
         const duplicateSKU =
@@ -431,18 +442,18 @@ export default function ItemMaster() {
                 item.id !== editingId
             );
 
-        if (duplicateSKU) return setError("This SKU already exists.");
+        if (duplicateSKU) return showError("This SKU already exists.");
 
         const duplicateName = items.some((item) =>
             item.name.toLowerCase() === name.toLowerCase() &&
             item.id !== editingId
         );
 
-        if (duplicateName) return setError("This Item Name already exists.");
+        if (duplicateName) return showError("This Item Name already exists.");
 
         const selectedGroup = groupList.find((g) => g.groupName === form.group);
         if (show("group") && !selectedGroup) {
-            return setError("Please select a valid Item Group.");
+            return showError("Please select a valid Item Group.");
         }
 
         const payload = {
@@ -488,16 +499,22 @@ export default function ItemMaster() {
 
             if (!res.ok) {
                 const data = await res.json();
-                setError(data.error || data.message || "Something went wrong.");
+                showError(data.error || data.message || "Something went wrong.");
                 return;
             }
+
+            toast.success(
+                editingId
+                    ? "Item updated successfully!"
+                    : "Item added successfully!"
+            );
 
             await loadItems();
             closePanel();
             setForm({ ...emptyForm });
         } catch (err) {
             console.error("Save Item Error:", err);
-            setError("Cannot connect to server.");
+            showError("Cannot connect to server.");
         }
     };
 
@@ -508,14 +525,15 @@ export default function ItemMaster() {
             const res = await sendJson(`${API}items/trash/${item.id}/`);
             if (!res.ok) {
                 const data = await res.json();
-                alert(data.error || "Unable to delete item.");
+                toastError(data.error || "Unable to delete item.");
                 return;
             }
+            toast.success("Item moved to Deleted Items.");
             if (viewingItem?.id === item.id) closePanel();
             await loadItems();
         } catch (err) {
             console.error(err);
-            alert("Cannot connect to server.");
+            toastError("Cannot connect to server.");
         }
     };
 
@@ -524,13 +542,14 @@ export default function ItemMaster() {
             const res = await sendJson(`${API}items/restore/${item.id}/`);
             if (!res.ok) {
                 const data = await res.json();
-                alert(data.error || "Cannot restore this item.");
+                toastError(data.error || "Cannot restore this item.");
                 return;
             }
+            toast.success("Item restored successfully!");
             await loadItems();
         } catch (err) {
             console.error(err);
-            alert("Cannot connect to server.");
+            toastError("Cannot connect to server.");
         }
     };
 
@@ -541,13 +560,14 @@ export default function ItemMaster() {
             const res = await sendJson(`${API}items/delete/${item.id}/`);
             if (!res.ok) {
                 const data = await res.json();
-                alert(data.error || "Cannot permanently delete item.");
+                toastError(data.error || "Cannot permanently delete item.");
                 return;
             }
+            toast.success("Item permanently deleted.");
             await loadItems();
         } catch (err) {
             console.error(err);
-            alert("Cannot connect to server.");
+            toastError("Cannot connect to server.");
         }
     };
 

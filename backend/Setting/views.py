@@ -1,8 +1,10 @@
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework import status
+from rest_framework import status, viewsets
 from rest_framework.exceptions import ValidationError
+from .models import KeyboardShortcut
+from .serializers import KeyboardShortcutSerializer
 
 from company.scoping import current_company
 
@@ -291,3 +293,65 @@ class PaymentVoucherSettingsAPI(APIView):
             },
             status=status.HTTP_400_BAD_REQUEST
         )
+
+DEFAULT_SHORTCUTS = [
+    ("KeyH", False, "Dashboard", "Dashboard"),
+    ("KeyC", False, "Company Master", "Company Master"),
+    ("KeyG", False, "Ledger Groups", "Ledger Groups"),
+    ("KeyL", False, "Ledger Master", "Ledger Master"),
+    ("KeyI", False, "Item Master", "Item Master"),
+    ("KeyI", True, "Item Groups", "Item Groups"),
+    ("KeyU", False, "Unit Master", "Unit Master"),
+    ("KeyP", False, "Purchase", "Purchase Master"),
+    ("KeyP", True, "Purchase Return", "Purchase Return"),
+    ("KeyS", False, "Sales", "Sales Master"),
+    ("KeyS", True, "Sales Return", "Sales Return"),
+    ("KeyR", False, "Receipt", "Receipt"),
+    ("KeyY", False, "Payment", "Payment"),
+    ("KeyY", True, "Payment Ledger", "Payment Ledger"),
+    ("KeyX", False, "Expense", "Expense Master"),
+    ("KeyK", False, "Stock Summary", "Stock Summary"),
+    ("Comma", False, "Settings", "Settings"),
+]
+
+# (action, code, ctrl, alt, label)
+DEFAULT_ACTIONS = [
+    ("new", "KeyN", False, True, "New / Add on the current screen"),
+    ("save", "KeyS", True, False, "Save or Update the open form"),
+    ("search", "Slash", False, False, "Go to the search box"),
+    ("back", "Escape", False, False, "Back to the list"),
+]
+
+
+class KeyboardShortcutViewSet(viewsets.ModelViewSet):
+    queryset = KeyboardShortcut.objects.all()
+    serializer_class = KeyboardShortcutSerializer
+    pagination_class = None
+
+    def list(self, request, *args, **kwargs):
+        # first run: add the screen shortcuts
+        if not KeyboardShortcut.objects.filter(action="").exists():
+            KeyboardShortcut.objects.bulk_create(
+                [
+                    KeyboardShortcut(code=c, shift=s, label=l, page=p)
+                    for c, s, l, p in DEFAULT_SHORTCUTS
+                ],
+                ignore_conflicts=True,
+            )
+
+        # add any built-in action that is missing
+        existing = set(KeyboardShortcut.objects.values_list("action", flat=True))
+        KeyboardShortcut.objects.bulk_create(
+            [
+                KeyboardShortcut(action=a, code=c, ctrl=ct, alt=al, label=l)
+                for a, c, ct, al, l in DEFAULT_ACTIONS
+                if a not in existing
+            ],
+            ignore_conflicts=True,
+        )
+        return super().list(request, *args, **kwargs)
+
+    def perform_destroy(self, instance):
+        if instance.action:
+            raise ValidationError({"detail": "This shortcut can be edited, not deleted."})
+        instance.delete()

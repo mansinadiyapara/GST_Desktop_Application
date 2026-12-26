@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from .models import KeyboardShortcut
 
 from .models import (
     PurchaseEntrySettings,
@@ -79,3 +80,19 @@ class PaymentVoucherSettingsSerializer(serializers.ModelSerializer):
         model = PaymentVoucherSettings
         fields = "__all__"
         read_only_fields = ("id", "updated_at")
+
+
+class KeyboardShortcutSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = KeyboardShortcut
+        fields = ["id", "code", "shift", "ctrl", "alt", "label", "page", "action"]
+        read_only_fields = ["action"]
+
+    def validate(self, data):
+        # screen shortcuts (not the built-in actions)
+        if not (self.instance and self.instance.action):
+            if not data.get("page"):
+                raise serializers.ValidationError("Choose a screen.")
+            if not (data.get("ctrl") or data.get("alt")):
+                raise serializers.ValidationError("Use Ctrl or Alt for a screen shortcut.")
+        return data
