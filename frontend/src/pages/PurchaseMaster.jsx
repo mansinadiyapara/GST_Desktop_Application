@@ -289,12 +289,83 @@ const IconPencil = () => (
   onSave(payload) : return an error string to show it, or nothing when saved
   onCancel()    : go back to the list
 */
+
+function ItemHistory({ item, rect, history, currentId }) {
+
+    const entries = history
+        .filter((p) => p.id !== currentId)
+        .map((p) => ({
+            purchase: p,
+            line: p.items.find((i) =>
+                i.itemId
+                    ? String(i.itemId) === String(item.id)
+                    : i.name === item.name
+            )
+        }))
+        .filter((e) => e.line)
+        .sort((a, b) =>
+            String(b.purchase.date).localeCompare(String(a.purchase.date)) ||
+            b.purchase.id - a.purchase.id
+        )
+        .slice(0, 3);
+
+    const width = 320;
+
+    // show on the right; flip to the left when there is no room
+    const left = rect.right + width + 8 > window.innerWidth
+        ? Math.max(8, rect.left - width - 4)
+        : rect.right + 4;
+
+    // grow upwards from the hovered line; go down only when there is no room above
+    const position = rect.bottom > 250
+        ? { bottom: Math.max(8, window.innerHeight - rect.bottom) }
+        : { top: Math.max(8, rect.top) };
+
+    return (
+        <div
+            style={{
+                position: "fixed", left, ...position, width, zIndex: 2000,
+                background: "#fcfcfc", color: "#1f1f1f", padding: 6,
+                border: "1px solid #e5e5e5", borderRadius: 8,
+                boxShadow: "0 8px 24px rgba(0,0,0,.14)",
+                pointerEvents: "none", textAlign: "left"
+            }}
+        >
+            <div style={{ padding: "6px 10px", fontSize: 12, color: "#666", borderBottom: "1px solid #eee" }}>
+                Last purchases: <strong>{item.name}</strong>
+            </div>
+
+            {entries.length === 0 && (
+                <div style={{ padding: 10, fontSize: 13 }}>No previous purchase.</div>
+            )}
+
+            {entries.map(({ purchase, line }) => (
+                <div key={purchase.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "8px 10px" }}>
+                    <div>
+                        <div style={{ fontSize: 14 }}>{purchase.partyName}</div>
+                        <div style={{ fontSize: 12, color: "#666" }}>
+                            {showDate(purchase.date)} · Inv {purchase.invoiceNo}
+                        </div>
+                    </div>
+                    <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        <div style={{ fontSize: 14 }}>₹{money(line.price)}</div>
+                        <div style={{ fontSize: 12, color: "#666" }}>
+                            Qty {Number(line.qty)} · {Number(line.tax || 0)}% tax
+                        </div>
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
+
 function PurchaseEntry({
     mode = "add",
     data = null,
     nextInwardNo = "P-1001",
     ledgers = [],
     itemMaster = [],
+    history = [],
     onSave,
     onCancel
 }) {
@@ -337,6 +408,49 @@ function PurchaseEntry({
         return [newRow()];
     });
     const [activeSearch, setActiveSearch] = useState(null); // row key with open dropdown
+    const [hover, setHover] = useState(null); // { item, rect }
+    const [searchRect, setSearchRect] = useState(null); // position of the open item box
+
+    const searchInput = useRef(null);
+
+    const openSearch = (event, key) => {
+        searchInput.current = event.target;
+        setSearchRect(event.target.getBoundingClientRect());
+        setActiveSearch(key);
+    };
+
+    // the item list is position: fixed, so move it along when the page scrolls
+    useEffect(() => {
+        if (activeSearch === null) return;
+
+        const onScroll = (event) => {
+            if (event.target.classList?.contains("pe-dropdown")) return;
+            setSearchRect(searchInput.current.getBoundingClientRect());
+            setHover(null);
+        };
+
+        window.addEventListener("scroll", onScroll, true);
+        return () => window.removeEventListener("scroll", onScroll, true);
+    }, [activeSearch]);
+
+    // open the list upwards (downwards only when there is almost no room above)
+    const openUp = searchRect && searchRect.top > 130;
+
+    const dropdownStyle = searchRect && {
+        position: "fixed",
+        left: searchRect.left,
+        right: "auto",
+        top: openUp ? "auto" : searchRect.bottom + 4,
+        bottom: openUp ? window.innerHeight - searchRect.top + 4 : "auto",
+        width: Math.max(searchRect.width, 280),
+        maxHeight: openUp ? Math.min(260, searchRect.top - 12) : 260,
+        overflowY: "auto",
+        margin: 0,
+        zIndex: 1500
+    };
+
+    const showHistory = (event, item) =>
+        setHover({ item, rect: event.currentTarget.getBoundingClientRect() });
 
     const [creditDays, setCreditDays] = useState(String(data?.creditDays ?? "0"));
     const [dueDate, setDueDate] = useState(data?.dueDate ?? "");
@@ -656,6 +770,41 @@ function PurchaseEntry({
     };
 
 
+    // Enter = go to the next field
+    const handleEnterKey = (e) => {
+        const current = e.target;
+
+        // buttons keep their normal Enter, Shift+Enter makes a new line
+        if (e.key !== "Enter" || e.shiftKey) return;
+        if (!current.matches("input, select, textarea")) return;
+        if (current.closest(".pe-modal")) return;
+
+        e.preventDefault();
+
+        const fields = Array.from(
+            e.currentTarget.querySelectorAll("input, select, textarea")
+        ).filter(
+            (field) =>
+                !field.matches(":disabled") &&
+                !field.readOnly &&
+                field.type !== "checkbox" &&
+                field.tabIndex !== -1
+        );
+
+        let next = fields[fields.indexOf(current) + 1];
+
+        // Enter on an empty item box = items are finished, go to Credit Days
+        if (current.matches(".pe-item-input") && !current.value) {
+            next = fields.find((field) => field.closest(".pe-footer"));
+        }
+
+        if (next) {
+            next.focus();
+        } else {
+            e.currentTarget.querySelector(".pe-actions .pe-btn-primary")?.focus();
+        }
+    };
+
     // F2 = Save
     useEffect(() => {
 
@@ -674,7 +823,7 @@ function PurchaseEntry({
 
     return (
 
-        <main className="pe-page">
+        <main className="pe-page" onKeyDown={handleEnterKey}>
 
             {/* HEADER */}
 
@@ -971,20 +1120,32 @@ function PurchaseEntry({
                                         </td>
 
 
-                                        <td className="pe-item-cell">
+                                        <td
+                                            className="pe-item-cell"
+                                            onMouseEnter={(e) => row.itemId && showHistory(e, { id: row.itemId, name: row.name })}
+                                            onMouseLeave={() => setHover(null)}
+                                        >
 
                                             <input
                                                 type="text"
                                                 className="pe-item-input"
                                                 placeholder="Search Item..."
                                                 value={row.name}
-                                                onFocus={() => setActiveSearch(row.key)}
+                                                onFocus={(e) => openSearch(e, row.key)}
+                                                onClick={(e) => openSearch(e, row.key)}
                                                 onChange={(e) => {
                                                     updateRow(row.key, {
                                                         name: e.target.value,
                                                         itemId: null
                                                     });
-                                                    setActiveSearch(row.key);
+                                                    openSearch(e, row.key);
+                                                }}
+                                                onKeyDown={(e) => {
+                                                    // Enter picks the first matching item
+                                                    if (e.key === "Enter" && !row.itemId && row.name && matches.length) {
+                                                        setHover(null);
+                                                        pickItem(row.key, matches[0]);
+                                                    }
                                                 }}
                                                 onBlur={() =>
                                                     setTimeout(
@@ -996,13 +1157,22 @@ function PurchaseEntry({
 
                                             {activeSearch === row.key && matches.length > 0 && !row.itemId && (
 
-                                                <ul className="pe-dropdown">
+                                                <ul
+                                                    className="pe-dropdown"
+                                                    style={dropdownStyle}
+                                                    onMouseDown={(e) => e.preventDefault()}
+                                                >
 
                                                     {matches.map((item) => (
 
                                                         <li
                                                             key={item.id}
-                                                            onMouseDown={() => pickItem(row.key, item)}
+                                                            onMouseEnter={(e) => showHistory(e, item)}
+                                                            onMouseLeave={() => setHover(null)}
+                                                            onMouseDown={() => {
+                                                                setHover(null);
+                                                                pickItem(row.key, item);
+                                                            }}
                                                         >
                                                             <span>{item.name}</span>
                                                             <small>₹{money(item.price)} / {item.unit}</small>
@@ -1284,7 +1454,14 @@ function PurchaseEntry({
                 )}
 
             </footer>
-
+            {hover && (
+                <ItemHistory
+                    item={hover.item}
+                    rect={hover.rect}
+                    history={history}
+                    currentId={data?.id}
+                />
+            )}
 
             {/* ADDRESS DIALOG */}
 
@@ -1746,6 +1923,7 @@ export default function PurchaseMaster() {
                 nextInwardNo={getNextInwardNo()}
                 ledgers={ledgers}
                 itemMaster={itemMaster}
+                history={purchases}
                 onSave={handleSave}
                 onCancel={backToList}
             />

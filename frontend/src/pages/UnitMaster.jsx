@@ -79,6 +79,28 @@ function UnitMaster() {
         setError("");
     };
 
+    const handleEnterKey = (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+
+            const formElement = e.currentTarget.form;
+
+            const fields = Array.from(
+                formElement.querySelectorAll(
+                    'input:not([type="checkbox"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+                )
+            );
+
+            const currentIndex = fields.indexOf(e.currentTarget);
+
+            if (currentIndex >= 0 && currentIndex < fields.length - 1) {
+                fields[currentIndex + 1].focus();
+            } else {
+                formElement.querySelector('button[type="submit"]')?.focus();
+            }
+        }
+    };
+
     // INSERT / UPDATE
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -264,6 +286,7 @@ function UnitMaster() {
                                     disabled={readOnly}
                                     autoFocus
                                     onChange={(e) => change("code", e.target.value.toUpperCase())}
+                                    onKeyDown={handleEnterKey}
                                 />
                             </label>
 
@@ -275,6 +298,7 @@ function UnitMaster() {
                                     placeholder="e.g. Kilograms"
                                     disabled={readOnly}
                                     onChange={(e) => change("name", e.target.value)}
+                                    onKeyDown={handleEnterKey}
                                 />
                             </label>
 
@@ -288,6 +312,7 @@ function UnitMaster() {
                                             className={form.decimal === n ? "on" : ""}
                                             disabled={readOnly}
                                             onClick={() => change("decimal", n)}
+                                            onKeyDown={handleEnterKey}
                                         >
                                             {n}
                                         </button>
@@ -301,6 +326,7 @@ function UnitMaster() {
                                     checked={form.status === "Active"}
                                     disabled={readOnly}
                                     onChange={(e) => change("status", e.target.checked ? "Active" : "Inactive")}
+                                    onKeyDown={handleEnterKey}
                                 />
                                 {form.status}
                             </label>

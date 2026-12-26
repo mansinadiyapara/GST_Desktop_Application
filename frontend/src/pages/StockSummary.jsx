@@ -59,6 +59,29 @@ const getJson = async (path) => {
 };
 
 function StockSummary() {
+
+    const handleEnterKey = (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+
+            const formElement = e.currentTarget.form;
+
+            const fields = Array.from(
+                formElement.querySelectorAll(
+                    'input:not([type="checkbox"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+                )
+            );
+
+            const currentIndex = fields.indexOf(e.currentTarget);
+
+            if (currentIndex >= 0 && currentIndex < fields.length - 1) {
+                fields[currentIndex + 1].focus();
+            } else {
+                formElement.querySelector('button[type="submit"]')?.focus();
+            }
+        }
+    };
+
     // same GST / HSN rules as Item Master
     const { openedCompany } = useCompany();
     const type = (openedCompany?.registrationType || "Regular").trim().toLowerCase();
@@ -564,6 +587,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("itemName", e.target.value)
                                         }
+                                        onKeyDown={handleEnterKey}
                                         placeholder="Enter item name"
                                         required
                                     />
@@ -576,6 +600,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("sku", e.target.value)
                                         }
+                                        onKeyDown={handleEnterKey}
                                         placeholder="Enter SKU"
                                     />
                                 </div>
@@ -587,6 +612,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("group", e.target.value)
                                         }
+                                        onKeyDown={handleEnterKey}
                                     >
                                         <option value="">-- Select Group --</option>
                                         {groupList.map((g) => (
@@ -606,6 +632,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("hsn", e.target.value.replace(/\D/g, ""))
                                         }
+                                        onKeyDown={handleEnterKey}
                                         placeholder={isUnregistered ? "Not applicable" : "Enter HSN"}
                                     />
                                 </div>
@@ -618,6 +645,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("gstRate", e.target.value)
                                         }
+                                        onKeyDown={handleEnterKey}
                                     >
                                         {isUnregistered && (
                                             <option value="">Not applicable</option>
@@ -640,6 +668,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("unit", e.target.value)
                                         }
+                                        onKeyDown={handleEnterKey}
                                     >
                                         <option value="">-- Select Unit --</option>
                                         {unitList.map((u) => (
@@ -663,6 +692,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("salesPrice", e.target.value)
                                         }
+                                        onKeyDown={handleEnterKey}
                                     />
                                 </div>
 
@@ -676,6 +706,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("purchasePrice", e.target.value)
                                         }
+                                        onKeyDown={handleEnterKey}
                                     />
                                 </div>
 
@@ -688,6 +719,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("opening", e.target.value)
                                         }
+                                        onKeyDown={handleEnterKey}
                                     />
                                 </div>
 
@@ -700,6 +732,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("valuationRate", e.target.value)
                                         }
+                                        onKeyDown={handleEnterKey}
                                     />
                                 </div>
 
@@ -712,6 +745,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("reorderLevel", e.target.value)
                                         }
+                                        onKeyDown={handleEnterKey}
                                     />
                                 </div>
 
@@ -722,6 +756,7 @@ function StockSummary() {
                                         onChange={(e) =>
                                             updateField("status", e.target.value)
                                         }
+                                        onKeyDown={handleEnterKey}
                                     >
                                         <option value="Active">Active</option>
                                         <option value="Inactive">Inactive</option>
