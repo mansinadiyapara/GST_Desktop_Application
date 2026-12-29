@@ -52,6 +52,21 @@ def json_id(value):
 
 
 # =====================================================
+# OBJECT ID CONVERSION
+# =====================================================
+
+def json_id(value):
+    """
+    Convert MongoDB ObjectId and other IDs to JSON-safe strings.
+    Preserve None values.
+    """
+    if value is None:
+        return None
+
+    return str(value)
+
+
+# =====================================================
 # READ JSON
 # =====================================================
 

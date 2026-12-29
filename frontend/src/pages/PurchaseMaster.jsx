@@ -180,6 +180,19 @@ const groupName = (ledger) => {
     ).trim().toLowerCase();
 };
 
+// HSN field name can differ in the item master API
+const hsnOf = (item) =>
+    String(
+        [
+            item?.hsn,
+            item?.hsn_code,
+            item?.hsnCode,
+            item?.hsn_sac,
+            item?.hsnSac,
+            item?.hsn_sac_code
+        ].find((value) => value !== undefined && value !== null && value !== "") ?? ""
+    );
+
 const newRow = () => ({
     key: Date.now() + Math.random(),
     itemId: null,
@@ -348,10 +361,16 @@ function PurchaseEntry({
 
     const [rows, setRows] = useState(() => {
         if (data?.items?.length) {
-            const items = data.items.map((item) => ({
-                ...item,
-                hsn: item.hsn || data.hsn || ""
-            }));
+            const items = data.items.map((item) => {
+                const master = itemMaster.find(
+                    (m) => String(m.id) === String(item.itemId)
+                );
+
+                return {
+                    ...item,
+                    hsn: item.hsn || hsnOf(master) || data.hsn || ""
+                };
+            });
             return readOnly ? items : [...items, newRow()];
         }
         return [newRow()];
@@ -502,9 +521,9 @@ function PurchaseEntry({
                 row.key === rowKey
                     ? {
                         ...row,
-                        itemId: item.id,
+                        itemId: String(item.id ?? item._id ?? ""),
                         name: item.name,
-                        hsn: String(item.hsn ?? item.hsn_code ?? ""),
+                        hsn: hsnOf(item),
                         unit: item.unit,
                         price: item.price,
                         tax: rateForItem(item),
@@ -640,7 +659,7 @@ function PurchaseEntry({
         const payload = {
             inwardNo: inwardNo.trim(),
             cash: isCash,
-            partyLedgerId: isCash ? null : Number(partyId),
+            partyLedgerId: isCash ? null : String(partyId),
             partyName,
             party_name: partyName,
             address,
@@ -1410,8 +1429,21 @@ export default function PurchaseMaster() {
     const loadLookups = async () => {
         try {
             const { data } = await api.get("purchase-lookups/");
-            setLedgers(data.ledgers || []);
-            setItemMaster(data.items || []);
+
+            const normalizedItems = (data.items || []).map((item) => ({
+                ...item,
+                id: String(item.id ?? item._id ?? ""),
+            }));
+
+            const normalizedLedgers = (data.ledgers || []).map((ledger) => ({
+                ...ledger,
+                id: String(ledger.id ?? ledger._id ?? ""),
+            }));
+
+            console.log("Purchase lookup items:", normalizedItems);
+
+            setLedgers(normalizedLedgers);
+            setItemMaster(normalizedItems);
         } catch (error) {
             console.error("Lookups error:", error.response?.data || error);
             setListError("Unable to load ledgers and items.");
