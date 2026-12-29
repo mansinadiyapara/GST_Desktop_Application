@@ -182,25 +182,53 @@ class PurchaseSerializer(serializers.ModelSerializer):
 
     def validate_items(self, items):
         if not items:
-            raise serializers.ValidationError("Please add at least one item.")
+            raise serializers.ValidationError(
+                "Please add at least one item."
+            )
 
         for row in items:
             if row["qty"] <= 0:
-                raise serializers.ValidationError("Quantity must be greater than zero.")
+                raise serializers.ValidationError(
+                    "Quantity must be greater than zero."
+                )
 
-        # every selected item must exist in Item Master
+        # Validate selected Item Master IDs.
         Item = _find_model("Item")
-        ids = [row["item_master_id"] for row in items if row.get("item_master_id")]
+
+        ids = [
+            str(row["item_master_id"]).strip()
+            for row in items
+            if row.get("item_master_id")
+        ]
+
         if Item is not None and ids:
-            found = set(
-                Item.objects.filter(pk__in=ids, is_deleted=False)
-                .values_list("pk", flat=True)
+            item_queryset = Item.objects.filter(
+                is_deleted=False
             )
-            if any(i not in found for i in ids):
-                raise serializers.ValidationError("A selected item was not found.")
+
+            # Compare IDs as strings because MongoDB uses ObjectId.
+            found_ids = {
+                str(item_id)
+                for item_id in item_queryset.filter(
+                    pk__in=ids
+                ).values_list("pk", flat=True)
+            }
+
+            missing_ids = [
+                item_id for item_id in ids
+                if item_id not in found_ids
+            ]
+
+            if missing_ids:
+                raise serializers.ValidationError({
+                    "items": [
+                        "Selected item was not found. Please refresh Item Master and select the item again."
+                    ],
+                    "missing_item_ids": missing_ids,
+                })
 
         return items
-
+    
     def validate(self, attrs):
         inst = self.instance
         cash = attrs.get("cash", inst.cash if inst else False)

@@ -11,10 +11,7 @@ class Purchase(CompanyModel):
 
     # Supplier details
     cash = models.BooleanField(default=False)
-    party_ledger_id = models.PositiveIntegerField(
-        null=True,
-        blank=True
-    )
+    party_ledger_id = models.CharField(max_length=100,null=True,blank=True,default=None)
     party_name = models.CharField(max_length=200)
     address = models.TextField(blank=True)
 
@@ -71,13 +68,11 @@ class PurchaseItem(models.Model):
     )
 
     # Item master reference
-    item_master_id = models.PositiveIntegerField(
-        null=True,
-        blank=True
-    )
+    item_master_id = models.CharField(max_length=100,null=True,blank=True,default=None)
 
     # Save item details as they were at purchase time
     name = models.CharField(max_length=200)
+    hsn = models.CharField(max_length=8, blank=True, default="")
     qty = models.DecimalField(
         max_digits=15,
         decimal_places=3,
