@@ -56,7 +56,8 @@ class PaymentMode(CompanyModel):
         ("Cash", "Cash"),
         ("Cheque", "Cheque"),
         ("UPI", "UPI"),
-        ("Card", "Card"),
+        ("Debit Card", "Debit Card"),
+        ("Credit Card", "Credit Card"),
     ]
 
     payment = models.ForeignKey(

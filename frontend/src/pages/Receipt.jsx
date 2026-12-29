@@ -13,7 +13,8 @@ const receiptModes = [
     "Cash",
     "Cheque",
     "UPI",
-    "Card",
+    "Debit Card",
+    "Credit Card",
 ];
 
 const againstOptions = [
@@ -159,6 +160,9 @@ const isPartyLedger = (ledger) =>
 const isBankGroupLedger = (ledger) =>
     /bank/.test(getGroupName(ledger));
 
+const isCardLedger = (ledger) =>
+    /credit\s*card/.test(getGroupName(ledger));
+
 const isCashLedger = (ledger) =>
     String(ledger.name || "").trim().toLowerCase() === "cash" ||
     (/cash/.test(getGroupName(ledger)) && !isBankGroupLedger(ledger));
@@ -270,18 +274,18 @@ const invoiceKey = (invoice) =>
     `${invoice.documentType || "SALE"}-${invoice.id}`;
 
 const allocationDocumentType = (allocation, receipt) => {
-    if (allocation.documentType) {
-        return String(allocation.documentType).toUpperCase();
-    }
+    const type = String(
+        allocation.documentType || allocation.document_type || ""
+    ).toUpperCase();
 
-    if (allocation.document_type) {
-        return String(allocation.document_type).toUpperCase();
-    }
-
+    // the server returns "Sales Invoices" / "Debit Notes"
     if (
-        receipt?.against === "Debit Notes" ||
-        allocation.purchaseReturnId ||
-        allocation.purchase_return_id
+        type === "DEBIT NOTES" ||
+        type === "PURCHASE_RETURN" ||
+        (!type &&
+            (receipt?.against === "Debit Notes" ||
+                allocation.purchaseReturnId ||
+                allocation.purchase_return_id))
     ) {
         return "PURCHASE_RETURN";
     }
@@ -540,6 +544,15 @@ function ReceiptEntry({
     const bankOptions = uniqueLedgers.filter(isBankGroupLedger);
     const cashLedger = uniqueLedgers.find(isCashLedger);
 
+    // Credit Card mode: bank (customer paid by card)
+    // or your own card (refund received on the card)
+    const ledgerChoices = (item) =>
+        item.mode === "Credit Card"
+            ? uniqueLedgers.filter(
+                (l) => isBankGroupLedger(l) || isCardLedger(l)
+            )
+            : bankOptions;
+
     const ledgerIdFor = (item) =>
         item.mode === "Cash"
             ? String(cashLedger?.id ?? "")
@@ -753,10 +766,10 @@ function ReceiptEntry({
             voucherNo: vNo.trim(),
             against,
 
-            partyId: Number(partyId),
+            partyId,
             partyName: party?.name ?? "",
 
-            bankLedgerId: Number(ledgerIdFor(paidModes[0])),
+            bankLedgerId: ledgerIdFor(paidModes[0]),
 
             date,
             remark,
@@ -772,7 +785,7 @@ function ReceiptEntry({
                         (l) => String(l.id) === String(ledgerIdFor(m))
                     )?.name ?? "",
 
-                ledgerId: Number(ledgerIdFor(m)),
+                ledgerId: ledgerIdFor(m),
             })),
 
             allocations,
@@ -1139,6 +1152,10 @@ function ReceiptEntry({
                                                     })
                                                 }
                                             >
+                                                {m.mode === "Card" && (
+                                                    <option value="Card">Card</option>
+                                                )}
+
                                                 {receiptModes.map((name) => (
                                                     <option key={name} value={name}>
                                                         {name}
@@ -1211,7 +1228,7 @@ function ReceiptEntry({
                                                     </option>
                                                 )}
 
-                                                {bankOptions.map((l) => (
+                                                {ledgerChoices(m).map((l) => (
                                                     <option
                                                         key={l.id}
                                                         value={l.id}
@@ -1390,6 +1407,11 @@ export default function Receipt() {
     });
 
     const loadData = async () => {
+        // adjust old advances against new sales invoices
+        await request("/apply-advances/", { method: "POST" }).catch((err) =>
+            toast.error(err.message)
+        );
+
         const [m, active, deleted] = await Promise.all([
             request("/masters/"),
             request("/"),

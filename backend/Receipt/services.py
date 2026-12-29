@@ -1,15 +1,15 @@
-
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
 from django.db.models import Sum
+# django.db.transaction does nothing on MongoDB
+from django_mongodb_backend import transaction
 
 from ledger.models import Ledger
 from purchase.models import PurchaseReturn
 
-from .ledger_types import active_ledgers, banks, customers
+from .ledger_types import active_ledgers
 from .models import (
     LedgerEntry,
     Receipt,
@@ -82,15 +82,30 @@ def convert_date(value):
 # BANK / CASH LEDGER
 # =====================================================
 
-def bank_ledger(ledger_id):
-
-    ledger = (
-        banks().filter(pk=ledger_id).first()
-        if str(ledger_id).isdigit()
-        else None
+def find_row(rows, ledger_id):
+    """Works whether rows is a list or a QuerySet."""
+    return next(
+        (row for row in rows if str(row.pk) == str(ledger_id)),
+        None,
     )
 
-    if not ledger:
+
+def is_money_ledger(ledger):
+    """Bank, cash and credit card groups can hold money."""
+    group = ledger.group.name if ledger.group else ""
+    group = group.strip().lower()
+
+    if "charge" in group:  # e.g. "Bank Charges" is an expense
+        return False
+
+    return any(word in group for word in ("credit card", "bank", "cash"))
+
+
+def bank_ledger(ledger_id):
+
+    ledger = find_row(active_ledgers(), ledger_id)
+
+    if not ledger or not is_money_ledger(ledger):
         raise ValidationError(
             "Select a valid Bank/Cash ledger."
         )
@@ -212,7 +227,7 @@ def check_allocations(receipt, rows):
 
         seen.add(key)
 
-        if not str(invoice_id).isdigit():
+        if not invoice_id:
             raise ValidationError(
                 "Invalid invoice ID."
             )
@@ -223,12 +238,8 @@ def check_allocations(receipt, rows):
 
         if document_type == "Sales Invoices":
 
-            invoice = (
-                valid_sales_invoices()
-                .select_for_update()
-                .filter(pk=invoice_id)
-                .first()
-            )
+            # MongoDB ignores select_for_update, so it isn't needed
+            invoice = find_row(valid_sales_invoices(), invoice_id)
 
             if not invoice:
                 raise ValidationError(
@@ -422,27 +433,31 @@ def save_receipt(data, receipt=None):
 
     party_id = data.get("partyId")
 
-    if against == "Debit Notes":
-
-        # Debit Notes can belong to Supplier ledgers.
-        party = (
-            active_ledgers()
-            .filter(pk=party_id)
-            .first()
-        )
-
-    else:
-
-        # Sales Invoices / Advance Receipt use Customer ledgers.
-        party = (
-            customers()
-            .filter(pk=party_id)
-            .first()
-        )
+    party = (
+        Ledger.objects
+        .select_related("group")
+        .filter(pk=party_id, is_deleted=False)
+        .first()
+        if party_id
+        else None
+    )
 
     if not party:
         raise ValidationError(
-            "Select a valid Party ledger."
+            "Party ledger was not found in this company."
+        )
+
+    if str(party.status).lower() != "active":
+        raise ValidationError(
+            f"{party.name} is Inactive. Enable it in Ledger Master."
+        )
+
+    # same groups the React dropdown shows
+    group = party.group.name.lower() if party.group else ""
+
+    if "debtor" not in group and "creditor" not in group:
+        raise ValidationError(
+            f"{party.name} must be under Sundry Debtors or Sundry Creditors."
         )
 
     # ---------------------------------------------
@@ -504,10 +519,17 @@ def save_receipt(data, receipt=None):
             or against
         )
 
+        # the React screen sends SALE / PURCHASE_RETURN
+        document_type = {
+            "SALE": "Sales Invoices",
+            "PURCHASE_RETURN": "Debit Notes",
+        }.get(document_type, document_type)
+
         rows.append((
             document_type,
 
-            allocation.get("invoiceId"),
+            allocation.get("invoiceId")
+            or allocation.get("purchaseReturnId"),
 
             money(
                 allocation.get("amount")

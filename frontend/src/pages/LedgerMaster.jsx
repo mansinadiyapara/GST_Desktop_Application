@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import "../css/LedgerMaster.css";
@@ -37,7 +36,8 @@ const DEFAULT_LEDGER_GROUP_NAMES = [
     "Purchase",
     "Expense",
     "Cash",
-    "Bank"
+    "Bank",
+    "Credit Card"
 ];
 
 const partyGroups = [
@@ -50,7 +50,15 @@ const partyGroups = [
     "Sundry Debtors(Current Assets)"
 ];
 
-const bankGroups = ["Bank", "Bank Accounts"];
+// group names are matched without caring about capital letters
+const sameGroup = (names, group) =>
+    names.includes(String(group || "").trim().toLowerCase());
+
+const isBankGroup = (group) =>
+    sameGroup(["bank", "banks", "bank accounts", "bank od a/c"], group);
+
+const isCardGroup = (group) =>
+    sameGroup(["credit card", "credit cards"], group);
 
 const openingOnlyGroups = {
     expense: "Dr",
@@ -368,13 +376,14 @@ export default function LedgerMaster() {
     };
 
     // Bank group select thay tyare bank design khule
-    const isBank = bankGroups.includes(form.group);
+    const isBank = isBankGroup(form.group);
+    const isCard = isCardGroup(form.group);
 
     // Current Assets select thay tyare Tax / MSME / Party design khule
     const isParty = partyGroups.includes(form.group);
 
     // Bank / Current Assets mate "FINANCIALS"
-    const hasFinancials = isBank || isParty;
+    const hasFinancials = isBank || isParty || isCard;
 
     // Purchase select thay tyare fakt "Opening Stock" vali simple design khule
     const isPurchase = form.group === "Purchase";
@@ -520,8 +529,13 @@ export default function LedgerMaster() {
         setForm((current) => ({
             ...current,
             [field]: value,
-            ...(field === "group" && groupBalanceType[value]
-                ? { balanceType: groupBalanceType[value] }
+            // suggested Dr / Cr when the group changes
+            ...(field === "group"
+                ? {
+                    balanceType: isCardGroup(value)
+                        ? "Cr"
+                        : groupBalanceType[value] || "Dr"
+                }
                 : {})
         }));
     };
@@ -626,6 +640,11 @@ export default function LedgerMaster() {
             }
         }
 
+        if (isCard && !(Number(form.creditLimit) > 0)) {
+            showError("Please enter the Credit Card limit.");
+            return;
+        }
+
         // Credit Limit / Credit Days validation
         if (isParty) {
             if (
@@ -720,7 +739,7 @@ export default function LedgerMaster() {
             opening_balance: Number(form.openingBalance),
             balance_type:
                 openingOnlyType ||
-                (isPurchase || isBank ? "Dr" : form.balanceType),
+                (isPurchase ? "Dr" : isCard ? "Cr" : form.balanceType),
             status: form.status,
 
             account_no: isBank ? form.accountNo.trim() : "",
@@ -744,7 +763,7 @@ export default function LedgerMaster() {
             email: isParty ? form.email.trim() : "",
 
             credit_limit:
-                isParty && form.creditLimit !== ""
+                (isParty || isCard) && form.creditLimit !== ""
                     ? Number(form.creditLimit)
                     : 0,
             credit_days:
@@ -1011,7 +1030,7 @@ export default function LedgerMaster() {
                             />
                         </label>
 
-                        {!bankGroups.includes(viewingLedger.group) && (
+                        {!isCardGroup(viewingLedger.group) && (
                             <div className="lm-view-balance-type" aria-label="Opening balance type">
                                 <label>
                                     <input type="radio" checked={viewingLedger.balanceType === "Dr"} readOnly />
@@ -1035,7 +1054,13 @@ export default function LedgerMaster() {
                         </div>
                     )}
 
-                    {bankGroups.includes(viewingLedger.group) && (
+                    {isCardGroup(viewingLedger.group) && (
+                        <div className="lm-view-extra-grid">
+                            <label className="lm-view-field"><span>Credit Limit</span><input value={formatCurrency(viewingLedger.creditLimit)} readOnly /></label>
+                        </div>
+                    )}
+
+                    {isBankGroup(viewingLedger.group) && (
                         <div className="lm-view-extra-grid">
                             <label className="lm-view-field"><span>Account No.</span><input value={viewingLedger.accountNo || "—"} readOnly /></label>
                             <label className="lm-view-field"><span>IFSC Code</span><input value={viewingLedger.ifscCode || "—"} readOnly /></label>
@@ -1751,7 +1776,7 @@ export default function LedgerMaster() {
                                 <div className="lm-form-grid fin-grid">
 
                                     <div className="lm-field">
-                                        <label>Opening Balance</label>
+                                        <label>{isCard ? "Amount Already Used" : "Opening Balance"}</label>
 
                                         <input
                                             type="number"
@@ -1769,8 +1794,7 @@ export default function LedgerMaster() {
                                         />
                                     </div>
 
-                                    {isParty && (
-                                        <>
+                                    {(isParty || isBank) && (
                                             <div className="lm-radio-group">
                                                 <label>
                                                     <input
@@ -1800,15 +1824,17 @@ export default function LedgerMaster() {
                                                     Cr
                                                 </label>
                                             </div>
+                                    )}
 
+                                    {(isParty || isCard) && (
                                             <div className="lm-field">
-                                                <label>Credit Limit</label>
+                                                <label>Credit Limit{isCard && <b> *</b>}</label>
 
                                                 <input
                                                     type="number"
                                                     min="0"
                                                     step="0.01"
-                                                    placeholder="0.00 (No Limit)"
+                                                    placeholder={isCard ? "Card limit" : "0.00 (No Limit)"}
                                                     value={form.creditLimit}
                                                     onChange={(e) =>
                                                         updateField(
@@ -1819,7 +1845,9 @@ export default function LedgerMaster() {
                                                     onKeyDown={handleEnterKey}
                                                 />
                                             </div>
+                                    )}
 
+                                    {isParty && (
                                             <div className="lm-field">
                                                 <label>Credit Days</label>
 
@@ -1838,7 +1866,6 @@ export default function LedgerMaster() {
                                                     onKeyDown={handleEnterKey}
                                                 />
                                             </div>
-                                        </>
                                     )}
                                 </div>
                             </div>

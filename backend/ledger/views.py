@@ -430,13 +430,6 @@ def ledger_statement(request, ledger_id):
         })
 
     # =====================================
-    # 5. SORT TRANSACTIONS BY DATE
-    # =====================================
-    transactions.sort(
-        key=lambda row: (row["date"], row["sortId"])
-    )
-
-    # =====================================
     # 5. EXPENSE LEDGER ENTRIES
     # =====================================
 
@@ -520,6 +513,14 @@ def ledger_statement(request, ledger_id):
         })
 
     # =====================================
+    # SORT ALL TRANSACTIONS BY DATE
+    # (after every type has been added)
+    # =====================================
+    transactions.sort(
+        key=lambda row: (row["date"], str(row["sortId"]))
+    )
+
+    # =====================================
     # 6. OPENING BALANCE
     # =====================================
     opening_balance = Decimal(str(ledger.opening_balance or 0))
@@ -592,4 +593,3 @@ def ledger_statement(request, ledger_id):
         "closingBalanceType": closing_type,
     }
 })
-    
