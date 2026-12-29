@@ -1,9 +1,9 @@
-
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, date
 
-from django.db import transaction
 from django.core.exceptions import ValidationError
+# django.db.transaction does nothing on MongoDB
+from django_mongodb_backend import transaction
 
 from ledger.models import Ledger
 from sale.models import SalesReturn
@@ -15,7 +15,7 @@ from .models import (
     LedgerEntry,
 )
 
-from .ledger_types import active_ledgers, banks, parties
+from .ledger_types import active_ledgers, parties
 from .purchases import (
     valid_purchase_invoices,
     invoice_outstanding,
@@ -24,6 +24,16 @@ from .purchases import (
 
 
 ZERO = Decimal("0.00")
+
+def is_money_ledger(ledger):
+    """Decided by the group, not by Dr/Cr."""
+    group = ledger.group.name if ledger.group else ""
+    group = group.strip().lower()
+
+    if "charge" in group:  # e.g. "Bank Charges" is an expense
+        return False
+
+    return any(word in group for word in ("credit card", "bank", "cash"))
 
 
 def money(value, label="amount"):
@@ -120,7 +130,7 @@ def _validate_and_make_modes(mode_rows):
 
         ledger = _get_ledger(ledger_id)
 
-        if not banks().filter(pk=ledger.pk).exists():
+        if not is_money_ledger(ledger):
             raise ValidationError(
                 f"{ledger} is not a Bank/Cash ledger."
             )
@@ -143,14 +153,15 @@ def _validate_and_make_modes(mode_rows):
 def _sales_return_party_id(sales_return):
     """
     customer_ref is used as the customer ledger reference in this project.
-    It may be stored as an integer or string.
+    It holds the ledger ID as text.
     """
     customer_ref = getattr(sales_return, "customer_ref", None)
 
     if customer_ref not in (None, ""):
         try:
-            return int(customer_ref)
-        except (ValueError, TypeError):
+            return active_ledgers().get(pk=customer_ref).pk
+        except Exception:
+            # old number or free text: match by name below
             pass
 
     # Fallback: match customer name with Ledger name.
@@ -404,7 +415,7 @@ def save_payment(data, payment=None):
     if bank_id:
         bank_obj = _get_ledger(bank_id)
 
-        if not banks().filter(pk=bank_obj.pk).exists():
+        if not is_money_ledger(bank_obj):
             raise ValidationError(
                 "Selected ledger is not a valid Bank/Cash ledger."
             )
@@ -436,7 +447,11 @@ def save_payment(data, payment=None):
     payment.modes.all().delete()
 
     PaymentMode.objects.bulk_create([
-        PaymentMode(payment=payment, **row)
+        PaymentMode(
+            payment=payment,
+            company_id=payment.company_id,  # bulk_create skips save()
+            **row,
+        )
         for row in mode_rows
     ])
 
@@ -448,6 +463,7 @@ def save_payment(data, payment=None):
         allocation_objects.append(
             PaymentAllocation(
                 payment=payment,
+                company_id=payment.company_id,
                 invoice=invoice,
                 sales_return=None,
                 amount=amount,
@@ -458,6 +474,7 @@ def save_payment(data, payment=None):
         allocation_objects.append(
             PaymentAllocation(
                 payment=payment,
+                company_id=payment.company_id,
                 invoice=None,
                 sales_return=sales_return,
                 amount=amount,
@@ -479,6 +496,7 @@ def post_ledger(payment):
     # Party / Supplier / Customer: Debit
     LedgerEntry.objects.create(
         payment=payment,
+        company_id=payment.company_id,
         ledger=payment.party,
         date=payment.date,
         debit=payment.total_paid,
@@ -490,6 +508,7 @@ def post_ledger(payment):
     for mode in payment.modes.select_related("ledger").all():
         LedgerEntry.objects.create(
             payment=payment,
+            company_id=payment.company_id,
             ledger=mode.ledger,
             date=payment.date,
             debit=ZERO,
@@ -530,7 +549,7 @@ def restore_payment(payment):
     mode_total = ZERO
 
     for mode in existing_modes:
-        if not banks().filter(pk=mode.ledger_id).exists():
+        if not is_money_ledger(mode.ledger):
             raise ValidationError(
                 f"Payment mode ledger '{mode.ledger}' is not an active Bank/Cash ledger."
             )
@@ -589,4 +608,3 @@ def restore_payment(payment):
     post_ledger(payment)
 
     return payment
-

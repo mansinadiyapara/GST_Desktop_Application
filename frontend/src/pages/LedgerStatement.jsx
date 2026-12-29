@@ -22,8 +22,19 @@ export default function LedgerStatement({ ledger, onBack }) {
                 setLoading(true);
                 setError("");
 
+                const token = localStorage.getItem("access");
+                const company = JSON.parse(
+                    localStorage.getItem("openedCompany") || "null"
+                );
+
                 const response = await fetch(
-                    `${API}ledger-statement/${ledger.id}/`
+                    `${API}ledger-statement/${ledger.id}/`,
+                    {
+                        headers: {
+                            ...(token && { Authorization: `Bearer ${token}` }),
+                            ...(company && { "X-Company-ID": String(company.id) }),
+                        },
+                    }
                 );
 
                 const result = await response.json();

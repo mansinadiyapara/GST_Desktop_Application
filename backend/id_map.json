@@ -1,0 +1,242 @@
+{
+ "Expense_expense": {
+  "1": "6b3357bc1cf77b492447ff8e"
+ },
+ "Expense_expenseline": {
+  "1": "6b3357bc1cf77b492447ff8f"
+ },
+ "Expense_expensepayment": {},
+ "Expense_ledgerentry": {
+  "1": "6b3357bc1cf77b492447ff90",
+  "2": "6b3357bc1cf77b492447ff91"
+ },
+ "Payment_ledgerentry": {
+  "3": "6b3357bc1cf77b492447ff92",
+  "4": "6b3357bc1cf77b492447ff93"
+ },
+ "Payment_payment": {
+  "1": "6b3357bc1cf77b492447ff94",
+  "2": "6b3357bc1cf77b492447ff95",
+  "3": "6b3357bc1cf77b492447ff96"
+ },
+ "Payment_paymentallocation": {
+  "1": "6b3357bc1cf77b492447ff97",
+  "2": "6b3357bc1cf77b492447ff98",
+  "3": "6b3357bc1cf77b492447ff99"
+ },
+ "Payment_paymentmode": {
+  "1": "6b3357bc1cf77b492447ff9a",
+  "2": "6b3357bc1cf77b492447ff9b",
+  "3": "6b3357bc1cf77b492447ff9c"
+ },
+ "Receipt_ledgerentry": {
+  "1": "6b3357bc1cf77b492447ff9d",
+  "2": "6b3357bc1cf77b492447ff9e"
+ },
+ "Receipt_receipt": {
+  "1": "6b3357bc1cf77b492447ff9f"
+ },
+ "Receipt_receiptallocation": {
+  "1": "6b3357bc1cf77b492447ffa0"
+ },
+ "Receipt_receiptmode": {
+  "1": "6b3357bc1cf77b492447ffa1"
+ },
+ "Setting_keyboardshortcut": {
+  "1": "6b3357bc1cf77b492447ffa2",
+  "2": "6b3357bc1cf77b492447ffa3",
+  "3": "6b3357bc1cf77b492447ffa4",
+  "4": "6b3357bc1cf77b492447ffa5",
+  "5": "6b3357bc1cf77b492447ffa6",
+  "6": "6b3357bc1cf77b492447ffa7",
+  "7": "6b3357bc1cf77b492447ffa8",
+  "8": "6b3357bc1cf77b492447ffa9",
+  "9": "6b3357bc1cf77b492447ffaa",
+  "10": "6b3357bc1cf77b492447ffab",
+  "11": "6b3357bc1cf77b492447ffac",
+  "12": "6b3357bc1cf77b492447ffad",
+  "13": "6b3357bc1cf77b492447ffae",
+  "14": "6b3357bc1cf77b492447ffaf",
+  "15": "6b3357bc1cf77b492447ffb0",
+  "16": "6b3357bc1cf77b492447ffb1",
+  "17": "6b3357bc1cf77b492447ffb2",
+  "18": "6b3357bc1cf77b492447ffb3",
+  "19": "6b3357bc1cf77b492447ffb4",
+  "20": "6b3357bc1cf77b492447ffb5",
+  "21": "6b3357bc1cf77b492447ffb6"
+ },
+ "Setting_paymentvouchersettings": {
+  "1": "6b3357bc1cf77b492447ffb7",
+  "2": "6b3357bc1cf77b492447ffb8",
+  "3": "6b3357bc1cf77b492447ffb9",
+  "4": "6b3357bc1cf77b492447ffba"
+ },
+ "Setting_purchaseentrysettings": {
+  "1": "6b3357bc1cf77b492447ffbb",
+  "2": "6b3357bc1cf77b492447ffbc",
+  "3": "6b3357bc1cf77b492447ffbd"
+ },
+ "Setting_purchasereturnsettings": {
+  "1": "6b3357bc1cf77b492447ffbe",
+  "2": "6b3357bc1cf77b492447ffbf",
+  "3": "6b3357bc1cf77b492447ffc0",
+  "4": "6b3357bc1cf77b492447ffc1"
+ },
+ "Setting_receiptvouchersettings": {
+  "1": "6b3357bc1cf77b492447ffc2",
+  "2": "6b3357bc1cf77b492447ffc3",
+  "3": "6b3357bc1cf77b492447ffc4"
+ },
+ "Setting_salesentrysettings": {
+  "1": "6b3357bc1cf77b492447ffc5",
+  "2": "6b3357bc1cf77b492447ffc6"
+ },
+ "Setting_salesreturnsettings": {
+  "1": "6b3357bc1cf77b492447ffc7",
+  "2": "6b3357bc1cf77b492447ffc8",
+  "3": "6b3357bc1cf77b492447ffc9",
+  "4": "6b3357bc1cf77b492447ffca"
+ },
+ "accounts_user": {
+  "3": "6b3357bc1cf77b492447ffcb",
+  "4": "6b3357bc1cf77b492447ffcc",
+  "5": "6b3357bc1cf77b492447ffcd",
+  "6": "6b3357bc1cf77b492447ffce",
+  "7": "6b3357bc1cf77b492447ffcf",
+  "8": "6b3357bc1cf77b492447ffd0",
+  "9": "6b3357bc1cf77b492447ffd1",
+  "10": "6b3357bc1cf77b492447ffd2",
+  "11": "6b3357bc1cf77b492447ffd3",
+  "12": "6b3357bc1cf77b492447ffd4",
+  "13": "6b3357bc1cf77b492447ffd5",
+  "14": "6b3357bc1cf77b492447ffd6",
+  "15": "6b3357bc1cf77b492447ffd7"
+ },
+ "accounts_user_companies": {
+  "1": "6b3357bc1cf77b492447ffd8",
+  "2": "6b3357bc1cf77b492447ffd9",
+  "3": "6b3357bc1cf77b492447ffda",
+  "4": "6b3357bc1cf77b492447ffdb"
+ },
+ "company_company": {
+  "1": "6b3357bc1cf77b492447ffdc",
+  "2": "6b3357bc1cf77b492447ffdd",
+  "3": "6b3357bc1cf77b492447ffde",
+  "4": "6b3357bc1cf77b492447ffdf",
+  "5": "6b3357bc1cf77b492447ffe0",
+  "6": "6b3357bc1cf77b492447ffe1",
+  "7": "6b3357bc1cf77b492447ffe2",
+  "8": "6b3357bc1cf77b492447ffe3"
+ },
+ "item_item": {
+  "1": "6b3357bc1cf77b492447ffe4",
+  "2": "6b3357bc1cf77b492447ffe5",
+  "3": "6b3357bc1cf77b492447ffe6",
+  "4": "6b3357bc1cf77b492447ffe7",
+  "5": "6b3357bc1cf77b492447ffe8"
+ },
+ "item_itemgroup": {
+  "1": "6b3357bc1cf77b492447ffe9",
+  "2": "6b3357bc1cf77b492447ffea",
+  "3": "6b3357bc1cf77b492447ffeb",
+  "4": "6b3357bc1cf77b492447ffec",
+  "5": "6b3357bc1cf77b492447ffed"
+ },
+ "ledger_ledger": {
+  "1": "6b3357bc1cf77b492447ffee",
+  "2": "6b3357bc1cf77b492447ffef",
+  "3": "6b3357bc1cf77b492447fff0",
+  "4": "6b3357bc1cf77b492447fff1",
+  "5": "6b3357bc1cf77b492447fff2",
+  "6": "6b3357bc1cf77b492447fff3",
+  "8": "6b3357bc1cf77b492447fff4",
+  "9": "6b3357bc1cf77b492447fff5",
+  "10": "6b3357bc1cf77b492447fff6",
+  "11": "6b3357bc1cf77b492447fff7",
+  "12": "6b3357bc1cf77b492447fff8",
+  "13": "6b3357bc1cf77b492447fff9"
+ },
+ "ledger_ledgergroup": {
+  "1": "6b3357bc1cf77b492447fffa",
+  "2": "6b3357bc1cf77b492447fffb",
+  "3": "6b3357bc1cf77b492447fffc",
+  "4": "6b3357bc1cf77b492447fffd",
+  "5": "6b3357bc1cf77b492447fffe",
+  "6": "6b3357bc1cf77b492447ffff",
+  "7": "6b3357bc1cf77b4924480000",
+  "8": "6b3357bc1cf77b4924480001",
+  "9": "6b3357bc1cf77b4924480002",
+  "10": "6b3357bc1cf77b4924480003",
+  "11": "6b3357bc1cf77b4924480004",
+  "12": "6b3357bc1cf77b4924480005",
+  "13": "6b3357bc1cf77b4924480006",
+  "14": "6b3357bc1cf77b4924480007",
+  "15": "6b3357bc1cf77b4924480008"
+ },
+ "purchase_purchase": {
+  "1": "6b3357bc1cf77b4924480009",
+  "2": "6b3357bc1cf77b492448000a",
+  "3": "6b3357bc1cf77b492448000b",
+  "4": "6b3357bc1cf77b492448000c"
+ },
+ "purchase_purchaseitem": {
+  "2": "6b3357bc1cf77b492448000d",
+  "3": "6b3357bc1cf77b492448000e",
+  "5": "6b3357bc1cf77b492448000f",
+  "6": "6b3357bc1cf77b4924480010"
+ },
+ "purchase_purchasereturn": {
+  "1": "6b3357bc1cf77b4924480011",
+  "2": "6b3357bc1cf77b4924480012",
+  "3": "6b3357bc1cf77b4924480013"
+ },
+ "purchase_purchasereturnitem": {
+  "2": "6b3357bc1cf77b4924480014",
+  "3": "6b3357bc1cf77b4924480015",
+  "4": "6b3357bc1cf77b4924480016"
+ },
+ "sale_sale": {
+  "1": "6b3357bc1cf77b4924480017",
+  "2": "6b3357bc1cf77b4924480018",
+  "3": "6b3357bc1cf77b4924480019",
+  "4": "6b3357bc1cf77b492448001a"
+ },
+ "sale_saleitem": {
+  "1": "6b3357bc1cf77b492448001b",
+  "2": "6b3357bc1cf77b492448001c",
+  "3": "6b3357bc1cf77b492448001d",
+  "4": "6b3357bc1cf77b492448001e"
+ },
+ "sale_salesreturn": {
+  "1": "6b3357bc1cf77b492448001f",
+  "2": "6b3357bc1cf77b4924480020",
+  "3": "6b3357bc1cf77b4924480021"
+ },
+ "sale_salesreturnitem": {
+  "1": "6b3357bc1cf77b4924480022",
+  "2": "6b3357bc1cf77b4924480023",
+  "3": "6b3357bc1cf77b4924480024"
+ },
+ "units_unit": {
+  "1": "6b3357bc1cf77b4924480025",
+  "2": "6b3357bc1cf77b4924480026",
+  "3": "6b3357bc1cf77b4924480027",
+  "4": "6b3357bc1cf77b4924480028",
+  "5": "6b3357bc1cf77b4924480029",
+  "6": "6b3357bc1cf77b492448002a",
+  "7": "6b3357bc1cf77b492448002b",
+  "8": "6b3357bc1cf77b492448002c",
+  "9": "6b3357bc1cf77b492448002d",
+  "10": "6b3357bc1cf77b492448002e",
+  "11": "6b3357bc1cf77b492448002f",
+  "12": "6b3357bc1cf77b4924480030",
+  "13": "6b3357bc1cf77b4924480031",
+  "14": "6b3357bc1cf77b4924480032",
+  "15": "6b3357bc1cf77b4924480033",
+  "16": "6b3357bc1cf77b4924480034",
+  "17": "6b3357bc1cf77b4924480035",
+  "18": "6b3357bc1cf77b4924480036",
+  "19": "6b3357bc1cf77b4924480037",
+  "20": "6b3357bc1cf77b4924480038"
+ }
+}

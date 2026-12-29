@@ -1,4 +1,3 @@
-
 import json
 from decimal import Decimal
 from datetime import date, datetime
@@ -33,6 +32,8 @@ from .purchases import (
     invoice_outstanding,
     invoice_party_id,
 )
+
+from .limits import card_limit_error
 
 
 # =====================================================
@@ -416,9 +417,15 @@ def payment_list(request):
 
     try:
 
-        payment = save_payment(
-            read_json(request)
-        )
+        data = read_json(request)
+
+        # debit card: bank balance, credit card: card limit
+        limit_message = card_limit_error(data.get("modes", []))
+
+        if limit_message:
+            return error(limit_message)
+
+        payment = save_payment(data)
 
         return JsonResponse({
             "success": True,
@@ -474,10 +481,18 @@ def payment_detail(request, pk):
 
     try:
 
-        updated = save_payment(
-            read_json(request),
-            payment,
+        data = read_json(request)
+
+        # ignore this voucher's old amount while checking
+        limit_message = card_limit_error(
+            data.get("modes", []),
+            exclude_payment=payment.pk,
         )
+
+        if limit_message:
+            return error(limit_message)
+
+        updated = save_payment(data, payment)
 
         return JsonResponse({
             "success": True,

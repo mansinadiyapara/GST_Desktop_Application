@@ -9,8 +9,11 @@ const paymentModes = [
     "Cash",
     "Cheque",
     "UPI",
-    "Card"
+    "Debit Card",
+    "Credit Card"
 ];
+
+const isCardMode = (name) => name === "Debit Card" || name === "Credit Card";
 
 const todayISO = () => {
     const d = new Date();
@@ -407,6 +410,59 @@ function PaymentEntry({
             ? String(cashLedger?.id ?? "")
             : item.ledgerId;
 
+    // Bank balances and credit card limits from the server
+    const [limits, setLimits] = useState({ bank: [], card: [] });
+
+    useEffect(() => {
+        const query =
+            mode === "edit" && data?.id ? `?exclude=${data.id}` : "";
+
+        apiRequest(`/card-limits/${query}`)
+            .then((res) =>
+                setLimits({ bank: res.bank || [], card: res.card || [] })
+            )
+            .catch((err) =>
+                toast.error(err.message || "Unable to load card limits.")
+            );
+    }, []);
+
+    const ledgerChoices = (item) => {
+        if (item.mode === "Credit Card") return limits.card;
+        if (item.mode === "Debit Card") return limits.bank;
+        return bankOptions;
+    };
+
+    const limitFor = (item) =>
+        ledgerChoices(item).find(
+            (ledger) => String(ledger.id) === String(item.ledgerId)
+        );
+
+    const limitError = (paidModes) => {
+        for (const item of paidModes.filter((m) => isCardMode(m.mode))) {
+            const ledger = limitFor(item);
+
+            if (!ledger) {
+                return `Unable to check the limit for ${item.mode}. Select the ledger again.`;
+            }
+
+            // every row paid from the same ledger counts
+            const used = paidModes
+                .filter((m) => String(ledgerIdFor(m)) === String(ledger.id))
+                .reduce((total, m) => total + num(m.amount), 0);
+
+            if (Math.round(used * 100) > Math.round(num(ledger.available) * 100)) {
+                const label =
+                    item.mode === "Debit Card"
+                        ? "Insufficient bank balance"
+                        : "Credit card limit exceeded";
+
+                return `${label} in ${ledger.name}. Available ₹ ${money(ledger.available)}, entered ₹ ${money(used)}.`;
+            }
+        }
+
+        return "";
+    };
+
     const showInvoices = useMemo(() => {
         if (against === "Advance Payment") return [];
 
@@ -588,12 +644,19 @@ function PaymentEntry({
             return;
         }
 
+        const overLimit = limitError(paidModes);
+
+        if (overLimit) {
+            showValidationError(overLimit);
+            return;
+        }
+
         const payload = {
             voucherNo: vNo.trim(),
             against,
-            partyId: Number(partyId),
+            partyId,
             partyName: party?.name || "",
-            bankLedgerId: Number(ledgerIdFor(paidModes[0])),
+            bankLedgerId: ledgerIdFor(paidModes[0]),
             date,
             remark,
 
@@ -602,7 +665,7 @@ function PaymentEntry({
                 amount: num(item.amount),
                 ref: item.ref,
                 date: item.date,
-                ledgerId: Number(ledgerIdFor(item))
+                ledgerId: ledgerIdFor(item)
             })),
 
             allocations: showInvoices
@@ -969,6 +1032,10 @@ function PaymentEntry({
                                                     })
                                                 }
                                             >
+                                                {item.mode === "Card" && (
+                                                    <option value="Card">Card</option>
+                                                )}
+
                                                 {paymentModes.map((name) => (
                                                     <option key={name} value={name}>
                                                         {name}
@@ -1032,7 +1099,9 @@ function PaymentEntry({
                                                 }
                                             >
                                                 <option value="">
-                                                    Select Bank
+                                                    {item.mode === "Credit Card"
+                                                        ? "Select Credit Card"
+                                                        : "Select Bank"}
                                                 </option>
 
                                                 {item.mode === "Cash" &&
@@ -1042,7 +1111,7 @@ function PaymentEntry({
                                                         </option>
                                                     )}
 
-                                                {bankOptions.map((ledger) => (
+                                                {ledgerChoices(item).map((ledger) => (
                                                     <option
                                                         key={ledger.id}
                                                         value={ledger.id}
@@ -1051,6 +1120,15 @@ function PaymentEntry({
                                                     </option>
                                                 ))}
                                             </select>
+
+                                            {isCardMode(item.mode) && limitFor(item) && (
+                                                <small className="pay-muted">
+                                                    {item.mode === "Debit Card"
+                                                        ? "Bank balance"
+                                                        : "Available limit"}
+                                                    : ₹ {money(limitFor(item).available)}
+                                                </small>
+                                            )}
                                         </td>
 
                                         <td className="pay-col-del">
