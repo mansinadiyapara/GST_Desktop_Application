@@ -1,7 +1,7 @@
-# sale/views.py   (replace the whole file)
 
 from django.apps import apps
 from django.utils import timezone
+
 from rest_framework import status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import AllowAny
@@ -12,16 +12,15 @@ from .serializers import SaleSerializer, SalesReturnSerializer
 
 
 class SoftDeleteViewSet(viewsets.ModelViewSet):
-    """list / create / retrieve / update  +  soft delete, restore, permanent delete."""
+    """List, create, retrieve, update, soft delete, restore and permanent delete."""
 
-    permission_classes = [AllowAny]     # change to [IsAuthenticated] once login works everywhere
+    permission_classes = [AllowAny]
 
     model = None
     label = "record"
 
     def get_queryset(self):
         queryset = self.model.objects.prefetch_related("items")
-
         deleted = self.request.query_params.get("deleted", "false")
 
         if deleted == "all":
@@ -33,7 +32,6 @@ class SoftDeleteViewSet(viewsets.ModelViewSet):
         return queryset.filter(deleted=False)
 
     def perform_destroy(self, instance):
-        # Soft delete
         instance.deleted = True
         instance.deleted_at = timezone.now()
         instance.save()
@@ -52,7 +50,10 @@ class SoftDeleteViewSet(viewsets.ModelViewSet):
         obj.deleted_at = None
         obj.save()
 
-        return Response(self.get_serializer(obj).data, status=status.HTTP_200_OK)
+        return Response(
+            self.get_serializer(obj).data,
+            status=status.HTTP_200_OK
+        )
 
     @action(detail=True, methods=["delete"], url_path="permanent-delete")
     def permanent_delete(self, request, pk=None):
@@ -85,7 +86,7 @@ class SalesReturnViewSet(SoftDeleteViewSet):
 
 
 # =====================================================
-#  DROPDOWN DATA  (outside the classes, no indentation)
+# DROPDOWN DATA
 # =====================================================
 
 def _find_model(name):
@@ -103,56 +104,107 @@ def _number(value):
 
 
 def _sale_price(item):
-    # uses whichever selling-price field your Item model has
     for field in ("sale_price", "selling_price", "sales_price", "mrp"):
         value = getattr(item, field, None)
+
         if value not in (None, ""):
             return _number(value)
+
     return 0
 
 
-# GET /api/sale-lookups/  -> ledgers + items for the sale form
+def _get_group_name(ledger):
+    """
+    Get the ledger's group name from its related group field.
+    """
+
+    possible_fields = (
+        "group",
+        "ledger_group",
+        "under_group",
+    )
+
+    for field_name in possible_fields:
+        try:
+            value = getattr(ledger, field_name, None)
+        except Exception:
+            continue
+
+        if value is None:
+            continue
+
+        if isinstance(value, str):
+            if value.strip():
+                return value.strip()
+            continue
+
+        for name_field in (
+            "group_name",
+            "under_group_name",
+            "name",
+            "ledger_group_name",
+        ):
+            name = getattr(value, name_field, None)
+
+            if name:
+                return str(name).strip()
+
+    return ""
+
+
+# GET /api/sale-lookups/
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def sale_lookups(request):
+
     Ledger = _find_model("Ledger")
     Item = _find_model("Item")
 
     if Ledger is None or Item is None:
         return Response(
-            {"message": "Ledger or Item model was not found in the project."},
+            {
+                "message": "Ledger or Item model was not found in the project."
+            },
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
     ledgers = Ledger.objects.filter(
-        is_deleted=False, status__iexact="Active"
+        is_deleted=False,
+        status__iexact="Active"
     ).order_by("name")
 
     items = Item.objects.filter(
-        is_deleted=False, status__iexact="Active"
+        is_deleted=False,
+        status__iexact="Active"
     ).order_by("name")
 
     return Response({
+
         "ledgers": [
             {
-                "id": l.id,
-                "name": l.name,
-                "address": getattr(l, "address", "") or "",
+                "id": str(ledger.id),
+                "name": ledger.name,
+                "address": getattr(ledger, "address", "") or "",
+                "group_name": _get_group_name(ledger),
             }
-            for l in ledgers
+            for ledger in ledgers
         ],
+
         "items": [
             {
-                "id": i.id,
-                "name": i.name,
-                "unit": getattr(i, "uom", "") or "NOS",
-                "price": _sale_price(i),
-                "tax": _number(getattr(i, "gst_rate", 0)),
-                # optional columns of the sales return screen (blank if your Item has none)
-                "sku": getattr(i, "sku", "") or "",
-                "batch": getattr(i, "batch", "") or "",
-                "expiry": getattr(i, "expiry", None),
+                "id": str(item.id),
+                "name": item.name,
+                "unit": getattr(item, "uom", "") or "NOS",
+                "price": _sale_price(item),
+                "tax": _number(getattr(item, "gst_rate", 0)),
+                "sku": getattr(item, "sku", "") or "",
+                "batch": getattr(item, "batch", "") or "",
+                "expiry": (
+                    item.expiry.isoformat()
+                    if getattr(item, "expiry", None) else None
+                ),
             }
-            for i in items
+            for item in items
         ],
+
     })

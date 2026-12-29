@@ -13,10 +13,20 @@ def _find_model(name):
     return None
 
 
+def _allow_same_invoice():
+    """Reads the Purchase Entry setting from whichever model has the field."""
+    for model in apps.get_models():
+        if any(f.name == "allow_same_invoice" for f in model._meta.fields):
+            setting = model.objects.first()
+            return bool(setting and setting.allow_same_invoice)
+    return False
+
+
 class PurchaseItemSerializer(serializers.ModelSerializer):
+    id = serializers.CharField(read_only=True)
     key = serializers.SerializerMethodField()
 
-    itemId = serializers.IntegerField(
+    itemId = serializers.CharField(
         source="item_master_id",
         required=False,
         allow_null=True
@@ -42,15 +52,18 @@ class PurchaseItemSerializer(serializers.ModelSerializer):
         }
 
     def get_key(self, obj):
-        return obj.id
+        return str(obj.id)
 
 
 class PurchaseSerializer(serializers.ModelSerializer):
 
-    partyLedgerId = serializers.IntegerField(
+    id = serializers.CharField(read_only=True)
+
+    partyLedgerId = serializers.CharField(
         source="party_ledger_id",
         required=False,
-        allow_null=True
+        allow_null=True,
+        allow_blank=True
     )
 
     # party_name = the Party Ledger's name. Django fills it in from the ledger.
@@ -169,25 +182,53 @@ class PurchaseSerializer(serializers.ModelSerializer):
 
     def validate_items(self, items):
         if not items:
-            raise serializers.ValidationError("Please add at least one item.")
+            raise serializers.ValidationError(
+                "Please add at least one item."
+            )
 
         for row in items:
             if row["qty"] <= 0:
-                raise serializers.ValidationError("Quantity must be greater than zero.")
+                raise serializers.ValidationError(
+                    "Quantity must be greater than zero."
+                )
 
-        # every selected item must exist in Item Master
+        # Validate selected Item Master IDs.
         Item = _find_model("Item")
-        ids = [row["item_master_id"] for row in items if row.get("item_master_id")]
+
+        ids = [
+            str(row["item_master_id"]).strip()
+            for row in items
+            if row.get("item_master_id")
+        ]
+
         if Item is not None and ids:
-            found = set(
-                Item.objects.filter(pk__in=ids, is_deleted=False)
-                .values_list("pk", flat=True)
+            item_queryset = Item.objects.filter(
+                is_deleted=False
             )
-            if any(i not in found for i in ids):
-                raise serializers.ValidationError("A selected item was not found.")
+
+            # Compare IDs as strings because MongoDB uses ObjectId.
+            found_ids = {
+                str(item_id)
+                for item_id in item_queryset.filter(
+                    pk__in=ids
+                ).values_list("pk", flat=True)
+            }
+
+            missing_ids = [
+                item_id for item_id in ids
+                if item_id not in found_ids
+            ]
+
+            if missing_ids:
+                raise serializers.ValidationError({
+                    "items": [
+                        "Selected item was not found. Please refresh Item Master and select the item again."
+                    ],
+                    "missing_item_ids": missing_ids,
+                })
 
         return items
-
+    
     def validate(self, attrs):
         inst = self.instance
         cash = attrs.get("cash", inst.cash if inst else False)
@@ -220,19 +261,21 @@ class PurchaseSerializer(serializers.ModelSerializer):
                 elif not attrs.get("party_name"):
                     raise serializers.ValidationError("Party name is required.")
 
-        # ----- same invoice number for the same ledger is not allowed -----
-        invoice_no = attrs.get("invoice_no", inst.invoice_no if inst else "")
-        duplicate = Purchase.objects.filter(
-            deleted=False,
-            party_ledger_id=ledger_id,
-            invoice_no__iexact=invoice_no,
-        )
-        if inst:
-            duplicate = duplicate.exclude(pk=inst.pk)
-        if duplicate.exists():
-            raise serializers.ValidationError(
-                "This Invoice No. already exists for the selected ledger."
+        # ----- same invoice number for the same ledger -----
+        # blocked unless "Allow Same Invoice Number" is ticked in Settings
+        if not _allow_same_invoice():
+            invoice_no = attrs.get("invoice_no", inst.invoice_no if inst else "")
+            duplicate = Purchase.objects.filter(
+                deleted=False,
+                party_ledger_id=ledger_id,
+                invoice_no__iexact=invoice_no,
             )
+            if inst:
+                duplicate = duplicate.exclude(pk=inst.pk)
+            if duplicate.exists():
+                raise serializers.ValidationError(
+                    "This Invoice No. already exists for the selected ledger."
+                )
 
         return attrs
 

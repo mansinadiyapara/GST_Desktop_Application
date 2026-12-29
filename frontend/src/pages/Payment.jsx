@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import "../css/Payment.css";
@@ -651,8 +650,39 @@ function PaymentEntry({
         };
     });
 
+    // Enter = go to the next field
+    const handleEnterKey = (e) => {
+        const current = e.target;
+
+        // buttons keep their normal Enter, Shift+Enter makes a new line
+        if (e.key !== "Enter" || e.shiftKey) return;
+        if (!current.matches("input, select, textarea")) return;
+
+        e.preventDefault();
+
+        const fields = Array.from(
+            e.currentTarget.querySelectorAll("input, select, textarea")
+        ).filter(
+            (field) =>
+                !field.matches(":disabled") &&
+                !field.readOnly &&
+                field.type !== "checkbox" &&
+                field.tabIndex !== -1
+        );
+
+        const next = fields[fields.indexOf(current) + 1];
+
+        if (next) {
+            next.focus();
+            next.select?.();
+        } else {
+            // Save stays disabled until an amount is entered
+            e.currentTarget.querySelector(".pay-footer .pay-btn-primary")?.focus();
+        }
+    };
+
     return (
-        <main className="pay-page">
+        <main className="pay-page" onKeyDown={handleEnterKey}>
             <header className="pay-header">
                 <div className="pay-header-left">
                     <button

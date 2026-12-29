@@ -144,6 +144,28 @@ const sortableColumns = {
 
 export default function LedgerGroups() {
 
+    const handleEnterKey = (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+
+            const formElement = e.currentTarget.form;
+
+            const fields = Array.from(
+                formElement.querySelectorAll(
+                    'input:not([type="checkbox"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+                )
+            );
+
+            const currentIndex = fields.indexOf(e.currentTarget);
+
+            if (currentIndex >= 0 && currentIndex < fields.length - 1) {
+                fields[currentIndex + 1].focus();
+            } else {
+                formElement.querySelector('button[type="submit"]')?.focus();
+            }
+        }
+    };
+
     const [groups, setGroups] = useState(DEFAULT_GROUPS);
     const [deletedGroups, setDeletedGroups] = useState([]);
 
@@ -191,6 +213,8 @@ export default function LedgerGroups() {
 
             const formatted = data.map(fromApi);
 
+            // Default groups keep their "static-" id on screen.
+            // apiId is their real database id (null until saved).
             const staticGroups = DEFAULT_GROUPS.map((s) => ({
                 ...s,
                 apiId: formatted.find(
@@ -198,6 +222,9 @@ export default function LedgerGroups() {
                 )?.id ?? null,
             }));
 
+            // Keep static groups and backend groups together.
+            // If a backend group has the same name as a static
+            // group, don't display it twice.
             const dynamicGroups = formatted.filter(
                 (g) =>
                     !DEFAULT_GROUPS.some(
@@ -362,7 +389,7 @@ export default function LedgerGroups() {
     };
 
     // =================================================
-    // PARENT ID
+    // PARENT ID (Django needs a number, not "static-2")
     // =================================================
 
     const getParentId = async (parentName) => {
@@ -378,6 +405,7 @@ export default function LedgerGroups() {
         if (!parent.isStatic) return parent.id;
         if (parent.apiId) return parent.apiId;
 
+        // Default group not in the database yet: save it first
         const addRes = await sendJson(`${API}add/`, {
             name: parent.name,
             parent: null,
@@ -494,6 +522,7 @@ export default function LedgerGroups() {
 
         } catch (err) {
 
+            // fetch throws TypeError when the server is unreachable
             const message =
                 err instanceof TypeError
                     ? "Cannot connect to server."
@@ -1084,6 +1113,7 @@ export default function LedgerGroups() {
                                     name: e.target.value,
                                 })
                             }
+                            onKeyDown={handleEnterKey}
                             placeholder="e.g., Sundry Debtors"
                         />
 
@@ -1100,6 +1130,7 @@ export default function LedgerGroups() {
                                     parent: e.target.value,
                                 })
                             }
+                            onKeyDown={handleEnterKey}
                         >
 
                             <option value="">
@@ -1134,6 +1165,7 @@ export default function LedgerGroups() {
                                     status: e.target.value,
                                 })
                             }
+                            onKeyDown={handleEnterKey}
                         >
 
                             <option value="Active">Active</option>

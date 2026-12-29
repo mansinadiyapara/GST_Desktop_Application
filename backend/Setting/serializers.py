@@ -1,7 +1,8 @@
+
 from rest_framework import serializers
-from .models import KeyboardShortcut
 
 from .models import (
+    KeyboardShortcut,
     PurchaseEntrySettings,
     PurchaseReturnSettings,
     SalesEntrySettings,
@@ -11,87 +12,80 @@ from .models import (
 )
 
 
-class PurchaseEntrySettingsSerializer(serializers.ModelSerializer):
+class ObjectIdModelSerializer(serializers.ModelSerializer):
+    id = serializers.CharField(read_only=True)
+    company = serializers.CharField(
+        source="company_id",
+        read_only=True,
+        allow_null=True
+    )
+
+
+class PurchaseEntrySettingsSerializer(ObjectIdModelSerializer):
     class Meta:
         model = PurchaseEntrySettings
-        fields = [
-            "show_sku",
-            "show_batch",
-            "show_expiry",
-            "show_remark",
-            "merge_similar",
-            "inward_prefix",
-            "inward_start_sequence",
-            "number_series",
-            "updated_at",
-        ]
-        read_only_fields = ["updated_at"]
+        fields = "__all__"
+        read_only_fields = ("id", "company", "updated_at")
 
 
-class PurchaseReturnSettingsSerializer(serializers.ModelSerializer):
+class PurchaseReturnSettingsSerializer(ObjectIdModelSerializer):
     class Meta:
         model = PurchaseReturnSettings
-        fields = [
-            "show_sku",
-            "show_batch",
-            "show_expiry",
-            "show_remark",
-            "debit_note_prefix",
-            "number_series",
-            "updated_at",
-        ]
-        read_only_fields = ["updated_at"]
+        fields = "__all__"
+        read_only_fields = ("id", "company", "updated_at")
 
 
-class SalesEntrySettingsSerializer(serializers.ModelSerializer):
+class SalesEntrySettingsSerializer(ObjectIdModelSerializer):
     class Meta:
         model = SalesEntrySettings
-        fields = [
-            "show_sku",
-            "show_batch",
-            "show_expiry",
-            "show_remark",
-            "merge_similar",
-            "invoice_prefix",
-            "invoice_start_sequence",
-            "number_series",
-            "updated_at",
-        ]
-        read_only_fields = ["updated_at"]
+        fields = "__all__"
+        read_only_fields = ("id", "company", "updated_at")
 
 
-class SalesReturnSettingsSerializer(serializers.ModelSerializer):
+class SalesReturnSettingsSerializer(ObjectIdModelSerializer):
     class Meta:
         model = SalesReturnSettings
         fields = "__all__"
-        read_only_fields = ("id", "updated_at")
+        read_only_fields = ("id", "company", "updated_at")
 
 
-class ReceiptVoucherSettingsSerializer(serializers.ModelSerializer):
+class ReceiptVoucherSettingsSerializer(ObjectIdModelSerializer):
     class Meta:
         model = ReceiptVoucherSettings
         fields = "__all__"
-        read_only_fields = ("id", "updated_at")
+        read_only_fields = ("id", "company", "updated_at")
 
 
-class PaymentVoucherSettingsSerializer(serializers.ModelSerializer):
+class PaymentVoucherSettingsSerializer(ObjectIdModelSerializer):
     class Meta:
         model = PaymentVoucherSettings
         fields = "__all__"
-        read_only_fields = ("id", "updated_at")
+        read_only_fields = ("id", "company", "updated_at")
 
 
 class KeyboardShortcutSerializer(serializers.ModelSerializer):
+    id = serializers.CharField(read_only=True)
+
     class Meta:
         model = KeyboardShortcut
-        fields = ["id", "code", "shift", "ctrl", "alt", "label", "page", "action"]
-        read_only_fields = ["action"]
+        fields = [
+            "id",
+            "code",
+            "shift",
+            "ctrl",
+            "alt",
+            "label",
+            "page",
+            "action",
+        ]
+        read_only_fields = ["id", "action"]
 
     def validate(self, data):
-        # screen shortcuts (not the built-in actions)
         if not (self.instance and self.instance.action):
             if not data.get("page"):
                 raise serializers.ValidationError("Choose a screen.")
             if not (data.get("ctrl") or data.get("alt")):
-                raise serializers.ValidationError("Use Ctrl or Alt for a screen shortcut.")
+                raise serializers.ValidationError(
+                    "Use Ctrl or Alt for a screen shortcut."
+                )
         return data

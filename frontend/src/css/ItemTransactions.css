@@ -1,0 +1,72 @@
+.itx { padding: 20px; color: #0f172a; }
+.itx * { box-sizing: border-box; }
+
+/* header */
+.itx-header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+.itx-title { flex: 1; min-width: 200px; }
+.itx-title h2 { margin: 0; font-size: 22px; }
+.itx-title p { margin: 2px 0 0; color: #64748b; font-size: 13px; }
+
+.itx-back, .itx-btn {
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    background: #fff; color: #334155; border: 1px solid #e2e8f0; border-radius: 8px;
+    padding: 8px 12px; font-size: 13px; font-weight: 600;
+}
+.itx-back:hover, .itx-btn:hover:not(:disabled) { border-color: #2563eb; color: #2563eb; }
+.itx-btn:disabled { opacity: 0.45; cursor: default; }
+
+/* cards */
+.itx-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 16px; }
+.itx-card {
+    background: #fff; border: 1px solid #e2e8f0; border-top: 4px solid #64748b;
+    border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+.itx-card span { display: block; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #64748b; }
+.itx-card strong { display: block; font-size: 26px; margin: 4px 0; }
+.itx-card small { color: #64748b; }
+.itx-card.in { border-top-color: #16a34a; }
+.itx-card.in strong { color: #15803d; }
+.itx-card.out { border-top-color: #dc2626; }
+.itx-card.out strong { color: #b91c1c; }
+.itx-card.closing { border-top-color: #2563eb; background: #eff6ff; }
+
+.itx-note { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 9px 12px; font-size: 13px; }
+.itx-note.error { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+
+/* filters */
+.itx-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.itx-tabs { display: flex; flex-wrap: wrap; gap: 4px; background: #f1f5f9; border-radius: 10px; padding: 4px; margin-right: auto; }
+.itx-tabs button {
+    border: none; background: none; border-radius: 7px; padding: 6px 11px;
+    font-size: 13px; font-weight: 600; color: #475569; cursor: pointer;
+}
+.itx-tabs button.active { background: #fff; color: #2563eb; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
+.itx-tabs em { font-style: normal; font-size: 11px; margin-left: 6px; opacity: 0.6; }
+
+.itx-date, .itx-search { border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; height: 36px; }
+.itx-date { width: 130px; padding: 0 10px; }
+.itx-search { display: flex; align-items: center; gap: 6px; padding: 0 10px; color: #94a3b8; }
+.itx-search input { border: none; outline: none; background: none; width: 190px; }
+.itx-clear { border: none; background: none; color: #2563eb; cursor: pointer; font-weight: 600; }
+
+/* table */
+.itx-table-wrap { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: auto; max-height: 55vh; }
+.itx-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.itx-table th, .itx-table td { padding: 11px 12px; text-align: left; white-space: nowrap; }
+.itx-table thead th {
+    position: sticky; top: 0; background: #f8fafc; color: #64748b; z-index: 1;
+    font-size: 11px; letter-spacing: 0.6px; text-transform: uppercase; border-bottom: 1px solid #e2e8f0;
+}
+.itx-table tbody td { border-bottom: 1px solid #f1f5f9; }
+.itx-table tbody tr:hover { background: #f8fafc; }
+.itx-table tfoot td { position: sticky; bottom: 0; background: #f8fafc; font-weight: 700; border-top: 2px solid #e2e8f0; }
+.itx-table .num { text-align: right; }
+.itx-table .plus { color: #15803d; font-weight: 700; }
+.itx-table .minus { color: #b91c1c; font-weight: 700; }
+.itx-table .itx-empty { text-align: center; color: #94a3b8; padding: 40px; }
+
+.itx-badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.itx-badge.purchase { background: #dbeafe; color: #1d4ed8; }
+.itx-badge.sale { background: #dcfce7; color: #15803d; }
+.itx-badge.purchase_return { background: #ffedd5; color: #c2410c; }
+.itx-badge.sales_return { background: #f3e8ff; color: #7e22ce; }

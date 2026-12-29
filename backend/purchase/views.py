@@ -1,8 +1,9 @@
 from django.apps import apps
 from django.utils import timezone
+
 from rest_framework import status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .models import Purchase
@@ -12,11 +13,10 @@ from .serializers import PurchaseSerializer
 class PurchaseViewSet(viewsets.ModelViewSet):
 
     serializer_class = PurchaseSerializer
-    permission_classes = [AllowAny]     # change to [IsAuthenticated] once login works everywhere
+    permission_classes = [AllowAny]
 
     def get_queryset(self):
         queryset = Purchase.objects.all()
-
         deleted = self.request.query_params.get("deleted", "false")
 
         if deleted == "all":
@@ -28,7 +28,6 @@ class PurchaseViewSet(viewsets.ModelViewSet):
         return queryset.filter(deleted=False)
 
     def perform_destroy(self, instance):
-        # Soft delete
         instance.deleted = True
         instance.deleted_at = timezone.now()
         instance.save()
@@ -77,7 +76,7 @@ class PurchaseViewSet(viewsets.ModelViewSet):
 
 
 # =====================================================
-#  DROPDOWN DATA  (outside the class, no indentation)
+# DROPDOWN DATA
 # =====================================================
 
 def _find_model(name):
@@ -94,44 +93,99 @@ def _number(value):
         return 0
 
 
-# GET /api/purchase-lookups/  -> ledgers + items for the purchase form dropdowns
+def _get_group_name(ledger):
+    """
+    Get the related Ledger Group name.
+    Supports common group relationship and name fields.
+    """
+
+    possible_fields = (
+        "group",
+        "ledger_group",
+        "under_group",
+        "group_id",
+    )
+
+    for field_name in possible_fields:
+
+        try:
+            value = getattr(ledger, field_name, None)
+        except Exception:
+            continue
+
+        if value is None:
+            continue
+
+        # If group is a related model object
+        if not isinstance(value, (str, int)):
+
+            for name_field in (
+                "group_name",
+                "under_group_name",
+                "name",
+                "ledger_group_name",
+            ):
+                name = getattr(value, name_field, None)
+
+                if name:
+                    return str(name).strip()
+
+        # If group is stored as text
+        elif isinstance(value, str) and value.strip():
+            return value.strip()
+
+    return ""
+
+
+# GET /api/purchase-lookups/
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def purchase_lookups(request):
+
     Ledger = _find_model("Ledger")
     Item = _find_model("Item")
 
     if Ledger is None or Item is None:
         return Response(
-            {"message": "Ledger or Item model was not found in the project."},
+            {
+                "message": "Ledger or Item model was not found in the project."
+            },
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
     ledgers = Ledger.objects.filter(
-        is_deleted=False, status__iexact="Active"
+        is_deleted=False,
+        status__iexact="Active"
     ).order_by("name")
 
     items = Item.objects.filter(
-        is_deleted=False, status__iexact="Active"
-    ).order_by("name")
+        is_deleted=False,
+        status__iexact="Active"
+    ).select_related("group").order_by("name")
 
     return Response({
+
         "ledgers": [
             {
-                "id": l.id,
-                "name": l.name,
-                "address": getattr(l, "address", "") or "",
+                "id": str(ledger.id),
+                "name": ledger.name,
+                "address": getattr(ledger, "address", "") or "",
+                "group_name": _get_group_name(ledger),
             }
-            for l in ledgers
+            for ledger in ledgers
         ],
+
         "items": [
             {
-                "id": i.id,
-                "name": i.name,
-                "unit": i.uom,
-                "price": _number(i.purchase_price),
-                "tax": _number(i.gst_rate),
+                "id": str(item.id),
+                "name": item.name,
+                # item's own HSN, otherwise its Item Group's HSN
+                "hsn": item.hsn or (item.group.hsn if item.group else ""),
+                "unit": item.uom,
+                "price": _number(item.purchase_price),
+                "tax": _number(item.gst_rate),
             }
-            for i in items
+            for item in items
         ],
+
     })

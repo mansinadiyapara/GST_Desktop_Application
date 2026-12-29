@@ -9,16 +9,15 @@ from sale.models import Sale, SaleItem, SalesReturn, SalesReturnItem
 
 def group_to_dict(g):
     return {
-        "id": g.id,
+        "id": str(g.id),
         "group_name": g.group_name,
-        "parent": g.parent_id,
+        "parent": str(g.parent_id) if g.parent_id else None,
         "parent_name": g.parent.group_name if g.parent else "",
         "hsn": g.hsn,
         "gst": g.gst,
         "status": g.status,
         "is_deleted": g.is_deleted,
     }
-
 
 # 1. DISPLAY all groups
 def get_groups(request):
@@ -131,13 +130,17 @@ def delete_group(request, id):
 
 
 def item_to_dict(i, inward=0, outward=0):
+    opening_qty = float(i.opening_qty)
+    inward = float(inward)
+    outward = float(outward)
+
     return {
-        "id": i.id,
+        "id": str(i.id),
         "name": i.name,
         "short_name": i.short_name,
         "sku": i.sku,
-        "group": i.group_id,
-        "group_name": i.group.group_name,
+        "group": str(i.group_id),
+        "group_name": i.group.group_name if i.group else "",
         "uom": i.uom,
         "hsn": i.hsn,
         "gst_rate": i.gst_rate,
@@ -145,10 +148,10 @@ def item_to_dict(i, inward=0, outward=0):
         "purchase_price": float(i.purchase_price),
         "sales_tax_inclusive": i.sales_tax_inclusive,
         "purchase_tax_inclusive": i.purchase_tax_inclusive,
-        "opening_qty": float(i.opening_qty),
-        "inward": float(inward),
-        "outward": float(outward),
-        "stock": float(i.opening_qty + inward - outward),
+        "opening_qty": opening_qty,
+        "inward": inward,
+        "outward": outward,
+        "stock": opening_qty + inward - outward,
         "valuation_rate": float(i.valuation_rate),
         "reorder_level": float(i.reorder_level),
         "maintain_batch": i.maintain_batch,

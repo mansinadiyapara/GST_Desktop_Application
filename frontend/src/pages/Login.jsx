@@ -76,6 +76,23 @@ export default function Login({ onLogin, onSwitchToSignup }) {
 
     };
 
+    // Enter moves to the next input field instead of submitting
+    const handleEnterKey = (e) => {
+        if (e.key !== "Enter" || e.shiftKey || e.target.tagName !== "INPUT") return;
+
+        e.preventDefault();
+
+        const fields = Array.from(e.currentTarget.querySelectorAll("input"));
+        const next = fields[fields.indexOf(e.target) + 1];
+
+        if (next) {
+            next.focus();
+            next.select();
+        } else {
+            e.currentTarget.querySelector(".auth-submit")?.focus();
+        }
+    };
+
     return (
 
         <main className="auth-page">
@@ -121,6 +138,7 @@ export default function Login({ onLogin, onSwitchToSignup }) {
                 <form
                     className="auth-form"
                     onSubmit={handleSubmit}
+                    onKeyDown={handleEnterKey}
                     noValidate
                 >
 

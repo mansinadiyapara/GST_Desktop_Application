@@ -158,6 +158,30 @@ const ReadCheck = ({ label, checked }) => (
 );
 
 export default function ItemMaster() {
+
+    // Move to next input when Enter is pressed
+    const handleEnterKey = (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+
+            const formElement = e.currentTarget.form;
+
+            const fields = Array.from(
+                formElement.querySelectorAll(
+                    'input:not([disabled]):not([readonly]):not([type="checkbox"]), select:not([disabled]), textarea:not([disabled])'
+                )
+            );
+
+            const currentIndex = fields.indexOf(e.currentTarget);
+
+            if (currentIndex >= 0 && currentIndex < fields.length - 1) {
+                fields[currentIndex + 1].focus();
+            } else {
+                formElement.querySelector('button[type="submit"]')?.focus();
+            }
+        }
+    };
+
     const { openedCompany } = useCompany();
 
     const registrationType = openedCompany?.registrationType || "Regular";
@@ -931,6 +955,7 @@ export default function ItemMaster() {
                                                 type="text"
                                                 value={form.name}
                                                 onChange={(e) => updateField("name", e.target.value)}
+                                                onKeyDown={handleEnterKey}
                                                 placeholder="e.g., Wireless Mouse"
                                                 autoFocus
                                             />
@@ -943,6 +968,7 @@ export default function ItemMaster() {
                                                     type="text"
                                                     value={form.shortName}
                                                     onChange={(e) => updateField("shortName", e.target.value)}
+                                                    onKeyDown={handleEnterKey}
                                                     placeholder="For POS print"
                                                 />
                                             </div>
@@ -958,6 +984,7 @@ export default function ItemMaster() {
                                                         type="text"
                                                         value={form.sku}
                                                         onChange={(e) => updateField("sku", e.target.value)}
+                                                        onKeyDown={handleEnterKey}
                                                         placeholder="BARCODE / SKU"
                                                     />
                                                 </div>
@@ -966,7 +993,7 @@ export default function ItemMaster() {
                                             {show("group") && (
                                                 <div className="item-field">
                                                     <label>Item Group *</label>
-                                                    <select value={form.group} onChange={(e) => updateField("group", e.target.value)}>
+                                                    <select value={form.group} onChange={(e) => updateField("group", e.target.value)} onKeyDown={handleEnterKey}>
                                                         <option value="">-- Select Group --</option>
                                                         {itemGroups.map((group) => (
                                                             <option key={group} value={group}>{group}</option>
@@ -978,7 +1005,7 @@ export default function ItemMaster() {
                                             {show("uom") && (
                                                 <div className="item-field">
                                                     <label>UOM (Unit) *</label>
-                                                    <select value={form.uom} onChange={(e) => updateField("uom", e.target.value)}>
+                                                    <select value={form.uom} onChange={(e) => updateField("uom", e.target.value)} onKeyDown={handleEnterKey}>
                                                         <option value="">-- Select UOM --</option>
                                                         {uomOptions.map((u) => (
                                                             <option key={u.code} value={u.code}>
@@ -1007,6 +1034,7 @@ export default function ItemMaster() {
                                                             maxLength="8"
                                                             value={isUnregistered ? "" : form.hsn}
                                                             onChange={(e) => updateField("hsn", e.target.value.replace(/\D/g, ""))}
+                                                            onKeyDown={handleEnterKey}
                                                             placeholder={isUnregistered ? "Not applicable" : "Enter HSN Code"}
                                                             disabled={isUnregistered}
                                                         />
@@ -1019,6 +1047,7 @@ export default function ItemMaster() {
                                                         <select
                                                             value={isUnregistered ? "" : form.gstRate}
                                                             onChange={(e) => updateField("gstRate", e.target.value)}
+                                                            onKeyDown={handleEnterKey}
                                                             disabled={isUnregistered}
                                                         >
                                                             {isUnregistered && <option value="">Not applicable</option>}
@@ -1043,6 +1072,7 @@ export default function ItemMaster() {
                                                             step="0.01"
                                                             value={form.salesPrice}
                                                             onChange={(e) => updateField("salesPrice", e.target.value)}
+                                                            onKeyDown={handleEnterKey}
                                                             placeholder="0.00"
                                                         />
                                                         {show("sales_tax_inclusive") && (
@@ -1051,6 +1081,7 @@ export default function ItemMaster() {
                                                                     type="checkbox"
                                                                     checked={form.salesTaxInclusive}
                                                                     onChange={(e) => updateField("salesTaxInclusive", e.target.checked)}
+                                                                    onKeyDown={handleEnterKey}
                                                                 />
                                                                 Sales Price is Tax Inclusive
                                                             </label>
@@ -1067,6 +1098,7 @@ export default function ItemMaster() {
                                                             step="0.01"
                                                             value={form.purchasePrice}
                                                             onChange={(e) => updateField("purchasePrice", e.target.value)}
+                                                            onKeyDown={handleEnterKey}
                                                             placeholder="0.00"
                                                         />
                                                         {show("purchase_tax_inclusive") && (
@@ -1075,6 +1107,7 @@ export default function ItemMaster() {
                                                                     type="checkbox"
                                                                     checked={form.purchaseTaxInclusive}
                                                                     onChange={(e) => updateField("purchaseTaxInclusive", e.target.checked)}
+                                                                    onKeyDown={handleEnterKey}
                                                                 />
                                                                 Purchase Price is Tax Inclusive
                                                             </label>
@@ -1101,6 +1134,7 @@ export default function ItemMaster() {
                                                             step="0.001"
                                                             value={form.openingQty}
                                                             onChange={(e) => updateField("openingQty", e.target.value)}
+                                                            onKeyDown={handleEnterKey}
                                                             placeholder="0"
                                                         />
                                                     </div>
@@ -1115,6 +1149,7 @@ export default function ItemMaster() {
                                                             step="0.01"
                                                             value={form.valuationRate}
                                                             onChange={(e) => updateField("valuationRate", e.target.value)}
+                                                            onKeyDown={handleEnterKey}
                                                             placeholder="Cost Price"
                                                         />
                                                     </div>
@@ -1129,6 +1164,7 @@ export default function ItemMaster() {
                                                             step="0.001"
                                                             value={form.reorderLevel}
                                                             onChange={(e) => updateField("reorderLevel", e.target.value)}
+                                                            onKeyDown={handleEnterKey}
                                                             placeholder="Alert at"
                                                         />
                                                     </div>
@@ -1144,6 +1180,7 @@ export default function ItemMaster() {
                                                             type="checkbox"
                                                             checked={form.maintainBatch}
                                                             onChange={(e) => updateField("maintainBatch", e.target.checked)}
+                                                            onKeyDown={handleEnterKey}
                                                         />
                                                         Maintain Batch
                                                     </label>
@@ -1155,6 +1192,7 @@ export default function ItemMaster() {
                                                             type="checkbox"
                                                             checked={form.maintainExpiry}
                                                             onChange={(e) => updateField("maintainExpiry", e.target.checked)}
+                                                            onKeyDown={handleEnterKey}
                                                         />
                                                         Maintain Expiry
                                                     </label>
@@ -1168,7 +1206,7 @@ export default function ItemMaster() {
                                     <div className="item-form-section">
                                         <div className="item-field">
                                             <label>Item Status</label>
-                                            <select value={form.status} onChange={(e) => updateField("status", e.target.value)}>
+                                            <select value={form.status} onChange={(e) => updateField("status", e.target.value)} onKeyDown={handleEnterKey}>
                                                 <option value="Active">Active</option>
                                                 <option value="Inactive">Inactive</option>
                                             </select>

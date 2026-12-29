@@ -24,7 +24,7 @@ import Receipt from "./pages/Receipt";
 import ExpenseMaster from "./pages/ExpenseMaster";
 import Setting, { GlobalShortcuts } from "./pages/Setting";
 import Dashboard from "./pages/Dashboard";
-import Login from "./pages/login";
+import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 
 import {

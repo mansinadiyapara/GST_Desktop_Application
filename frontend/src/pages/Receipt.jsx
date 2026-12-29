@@ -29,14 +29,12 @@ const todayISO = () => {
     ).toISOString().slice(0, 10);
 };
 
-// "2026-12-23" -> "23/12/26"
 const showDate = (iso) => {
     if (!iso) return "";
     const [y, m, d] = String(iso).slice(0, 10).split("-");
     return `${d}/${m}/${y.slice(2)}`;
 };
 
-// "23/12/26" -> "2026-12-23"
 const toISODate = (text) => {
     const match = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(text || "");
     if (!match) return "";
@@ -50,7 +48,6 @@ const toISODate = (text) => {
         : "";
 };
 
-// adds the slashes while the user types
 const maskDate = (value) => {
     const digits = value.replace(/\D/g, "").slice(0, 6);
 
@@ -522,15 +519,10 @@ function ReceiptEntry({
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
 
-    // Show validation error in both the form and toast.
     const showError = (message) => {
         setError(message);
         toast.error(message);
     };
-
-    /* ---------------------------------------------
-       LEDGER LISTS
-    --------------------------------------------- */
 
     const uniqueLedgers = useMemo(
         () => [
@@ -553,10 +545,6 @@ function ReceiptEntry({
             ? String(cashLedger?.id ?? "")
             : item.ledgerId;
 
-    /* ---------------------------------------------
-       SELECT INVOICES BASED ON RECEIPT AGAINST
-    --------------------------------------------- */
-
     const sourceInvoices = useMemo(() => {
         if (against === "Sales Invoices") {
             return invoices;
@@ -569,10 +557,6 @@ function ReceiptEntry({
         return [];
     }, [against, invoices, purchaseReturns]);
 
-    /* ---------------------------------------------
-       PARTY FILTER
-    --------------------------------------------- */
-
     const showInvoices = useMemo(() => {
         return sourceInvoices.filter((inv) => {
             return (
@@ -584,10 +568,6 @@ function ReceiptEntry({
             );
         });
     }, [sourceInvoices, partyId]);
-
-    /* ---------------------------------------------
-       TOTALS
-    --------------------------------------------- */
 
     const totalReceived = modes.reduce(
         (sum, item) => sum + num(item.amount),
@@ -608,10 +588,6 @@ function ReceiptEntry({
     useEffect(() => {
         setError("");
     }, [totalReceived, totalAllocated]);
-
-    /* ---------------------------------------------
-       AUTO ALLOCATE
-    --------------------------------------------- */
 
     const autoAllocate = () => {
         if (readOnly) return;
@@ -643,10 +619,6 @@ function ReceiptEntry({
         setError("");
     };
 
-    /* ---------------------------------------------
-       MODE HANDLERS
-    --------------------------------------------- */
-
     const updateMode = (key, changes) => {
         setModes((current) =>
             current.map((m) =>
@@ -669,10 +641,6 @@ function ReceiptEntry({
         });
     };
 
-    /* ---------------------------------------------
-       RESET
-    --------------------------------------------- */
-
     const resetForm = () => {
         setAgainst("Sales Invoices");
         setPartyId("");
@@ -690,10 +658,6 @@ function ReceiptEntry({
             resetForm();
         }
     };
-
-    /* ---------------------------------------------
-       SAVE
-    --------------------------------------------- */
 
     const handleSave = async () => {
         if (readOnly || saving) return;
@@ -833,10 +797,6 @@ function ReceiptEntry({
         }
     };
 
-    /* ---------------------------------------------
-       KEYBOARD SHORTCUTS
-    --------------------------------------------- */
-
     useEffect(() => {
         const onKeyDown = (event) => {
             if (event.key === "F2" && !readOnly) {
@@ -859,11 +819,9 @@ function ReceiptEntry({
             window.removeEventListener("keydown", onKeyDown);
     });
 
-    // Enter = go to the next field
     const handleEnterKey = (e) => {
         const current = e.target;
 
-        // buttons keep their normal Enter, Shift+Enter makes a new line
         if (e.key !== "Enter" || e.shiftKey) return;
         if (!current.matches("input, select, textarea")) return;
 
@@ -885,20 +843,12 @@ function ReceiptEntry({
             next.focus();
             next.select?.();
         } else {
-            // Save stays disabled until an amount is entered
             e.currentTarget.querySelector(".rc-footer .rc-btn-primary")?.focus();
         }
     };
 
-    /* =====================================================
-       ENTRY UI
-    ===================================================== */
-
     return (
         <main className="rc-page" onKeyDown={handleEnterKey}>
-
-            {/* HEADER */}
-
             <header className="rc-header">
                 <div className="rc-header-left">
                     <button
@@ -1439,10 +1389,6 @@ export default function Receipt() {
         receipt_start_sequence: 26001,
     });
 
-    /* ---------------------------------------------
-       LOAD DATA
-    --------------------------------------------- */
-
     const loadData = async () => {
         const [m, active, deleted] = await Promise.all([
             request("/masters/"),
@@ -1559,10 +1505,6 @@ export default function Receipt() {
         });
     }, []);
 
-    /* ---------------------------------------------
-       RECEIPT SETTINGS
-    --------------------------------------------- */
-
     useEffect(() => {
         fetch(
             "http://127.0.0.1:8000/api/settings/receipt-voucher/",
@@ -1587,10 +1529,6 @@ export default function Receipt() {
                 toast.error("Unable to load Receipt settings.");
             });
     }, []);
-
-    /* ---------------------------------------------
-       PAID AMOUNT BY DOCUMENT
-    --------------------------------------------- */
 
     const paidByInvoice = (excludeId = null) => {
         const paid = {};
@@ -1621,10 +1559,6 @@ export default function Receipt() {
         return paid;
     };
 
-    /* ---------------------------------------------
-       SALES INVOICES WITH PENDING
-    --------------------------------------------- */
-
     const invoicesWithPending = (excludeId = null) => {
         const paid = paidByInvoice(excludeId);
 
@@ -1641,10 +1575,6 @@ export default function Receipt() {
         });
     };
 
-    /* ---------------------------------------------
-       PURCHASE RETURNS WITH PENDING
-    --------------------------------------------- */
-
     const purchaseReturnsWithPending = (excludeId = null) => {
         const paid = paidByInvoice(excludeId);
 
@@ -1660,10 +1590,6 @@ export default function Receipt() {
             };
         });
     };
-
-    /* ---------------------------------------------
-       SUMMARY
-    --------------------------------------------- */
 
     const summary = useMemo(() => {
         const paid = {};
@@ -1720,10 +1646,6 @@ export default function Receipt() {
             ),
         };
     }, [receipts, masters]);
-
-    /* ---------------------------------------------
-       SEARCH, FILTER AND SORT
-    --------------------------------------------- */
 
     const visibleReceipts = useMemo(() => {
         const source = showDeleted
@@ -1794,10 +1716,6 @@ export default function Receipt() {
         );
     };
 
-    /* ---------------------------------------------
-       NEXT VOUCHER NUMBER
-    --------------------------------------------- */
-
     const getNextNo = () => {
         const highest = [
             ...receipts,
@@ -1816,10 +1734,6 @@ export default function Receipt() {
 
         return `${receiptSettings.receipt_prefix || "RCT-"}${highest + 1}`;
     };
-
-    /* ---------------------------------------------
-       SCREEN HANDLERS
-    --------------------------------------------- */
 
     const goList = () => {
         setScreen({
@@ -1853,10 +1767,6 @@ export default function Receipt() {
         });
     };
 
-    /* ---------------------------------------------
-       INSERT / UPDATE
-    --------------------------------------------- */
-
     const handleSave = async (payload) => {
         const editing = screen.mode === "edit";
 
@@ -1888,10 +1798,6 @@ export default function Receipt() {
             return err.message || "Unable to save receipt.";
         }
     };
-
-    /* ---------------------------------------------
-       DELETE / RESTORE
-    --------------------------------------------- */
 
     const runAction = async (url, method, actionType) => {
         try {
@@ -1953,10 +1859,6 @@ export default function Receipt() {
         num(item.unallocated) > 0
             ? "ADVANCE"
             : "ALLOCATED";
-
-    /* ---------------------------------------------
-       SORTABLE TABLE HEADER
-    --------------------------------------------- */
 
     const renderSortableTh = (label, key) => (
         <th key={key}>
@@ -2020,10 +1922,6 @@ export default function Receipt() {
         </th>
     );
 
-    /* =====================================================
-       ENTRY SCREEN
-    ===================================================== */
-
     if (screen.name === "entry") {
         return (
             <ReceiptEntry
@@ -2049,10 +1947,6 @@ export default function Receipt() {
             />
         );
     }
-
-    /* =====================================================
-       MASTER LIST SCREEN
-    ===================================================== */
 
     return (
         <main className="rc-list-page">

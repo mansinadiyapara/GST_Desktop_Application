@@ -5,6 +5,7 @@ from accounts.access import FieldAccessMixin
 
 class CompanySerializer(FieldAccessMixin, serializers.ModelSerializer):
 
+    id = serializers.CharField(read_only=True)
     # Convert Django snake_case fields to React camelCase
 
     companyName = serializers.CharField(
