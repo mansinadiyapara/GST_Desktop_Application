@@ -30,7 +30,7 @@ def login_required_jwt(view):
 
 def to_dict(unit):
     return {
-        "id": unit.id,
+        "id": str(unit.id),
         "code": unit.code,
         "name": unit.name,
         "decimal_places": unit.decimal_places,

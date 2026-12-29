@@ -24,6 +24,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = 'django-insecure-017jn%h+tx*=(9s!=-(fhjeb+_dvn1!bi5rmjb@v(pzba)xg*c'
 
+
+SECRET_KEY = "temporary-migration-generation-key"
+
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
@@ -33,9 +36,10 @@ ALLOWED_HOSTS = []
 # Application definition
 
 INSTALLED_APPS = [
-    'django.contrib.admin',
-    'django.contrib.auth',
-    'django.contrib.contenttypes',
+    'config.apps.MongoAdminConfig',
+    'config.apps.MongoAuthConfig',
+    'config.apps.MongoContentTypesConfig',
+    'django_mongodb_backend',
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
@@ -56,6 +60,27 @@ INSTALLED_APPS = [
 ]
 
 AUTH_USER_MODEL = "accounts.User"
+
+DEFAULT_AUTO_FIELD = 'django_mongodb_backend.fields.ObjectIdAutoField'
+
+MIGRATION_MODULES = {
+    'admin': 'mongo_migrations.admin',
+    'auth': 'mongo_migrations.auth',
+    'contenttypes': 'mongo_migrations.contenttypes',
+    'sessions': 'mongo_migrations.sessions',
+
+    'accounts': 'mongo_migrations.accounts',
+    'company': 'mongo_migrations.company',
+    'item': 'mongo_migrations.item',
+    'ledger': 'mongo_migrations.ledger',
+    'purchase': 'mongo_migrations.purchase',
+    'sale': 'mongo_migrations.sale',
+    'Setting': 'mongo_migrations.Setting',
+    'Payment': 'mongo_migrations.Payment',
+    'Receipt': 'mongo_migrations.Receipt',
+    'Expense': 'mongo_migrations.Expense',
+    'units': 'mongo_migrations.units',
+}
 
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
@@ -96,13 +121,12 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+    "default": {
+        "ENGINE": "django_mongodb_backend",
+        "HOST": "mongodb://127.0.0.1:27017/?replicaSet=rs0",
+        "NAME": "gst_desktop_db",
     }
 }
-
-
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 

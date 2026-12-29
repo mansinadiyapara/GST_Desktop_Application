@@ -14,9 +14,9 @@ from sale.models import Sale, SalesReturn
 
 def group_to_dict(g):
     return {
-        "id": g.id,
+        "id": str(g.id),
         "name": g.name,
-        "parent": g.parent_id,
+        "parent": str(g.parent_id) if g.parent_id else None,
         "parent_name": g.parent.name if g.parent else "",
         "status": g.status,
         "is_deleted": g.is_deleted,
@@ -146,8 +146,8 @@ TEXT_FIELDS = (
 
 def ledger_to_dict(l):
     data = {
-        "id": l.id,
-        "group": l.group_id,
+        "id": str(l.id),
+        "group": str(l.group_id),
         "group_name": l.group.name,
         "short_code": l.short_code,
         "name": l.name,
@@ -158,8 +158,10 @@ def ledger_to_dict(l):
         "credit_limit": float(l.credit_limit),
         "credit_days": l.credit_days,
     }
+
     for field in TEXT_FIELDS:
         data[field] = getattr(l, field)
+
     return data
 
 
@@ -335,7 +337,7 @@ def ledger_statement(request, ledger_id):
     # =====================================
     purchases = Purchase.objects.filter(
         company_id=company_id,
-        party_ledger_id=ledger.id,
+        party_name__iexact=ledger.name,
         deleted=False,
         status__iexact="POSTED"
     ).order_by("date", "id")
@@ -353,7 +355,7 @@ def ledger_statement(request, ledger_id):
             "narration": purchase.remark or purchase.party_name,
             "debit": Decimal("0.00"),
             "credit": amount,
-            "sortId": purchase.id,
+            "sortId": str(purchase.id),
         })
 
     # =====================================
@@ -571,23 +573,23 @@ def ledger_statement(request, ledger_id):
     closing_balance = abs(running_balance)
 
     return JsonResponse({
-        "success": True,
+    "success": True,
 
-        "ledger": {
-            "id": ledger.id,
-            "name": ledger.name,
-            "group": ledger.group.name,
-            "openingBalance": float(opening_balance),
-            "openingBalanceType": opening_type,
-        },
+    "ledger": {
+        "id": str(ledger.id),
+        "name": ledger.name,
+        "group": ledger.group.name,
+        "openingBalance": float(opening_balance),
+        "openingBalanceType": opening_type,
+    },
 
-        "transactions": response_transactions,
+    "transactions": response_transactions,
 
-        "summary": {
-            "totalDebit": float(total_debit),
-            "totalCredit": float(total_credit),
-            "closingBalance": float(closing_balance),
-            "closingBalanceType": closing_type,
-        }
-        
-    })
+    "summary": {
+        "totalDebit": float(total_debit),
+        "totalCredit": float(total_credit),
+        "closingBalance": float(closing_balance),
+        "closingBalanceType": closing_type,
+    }
+})
+    

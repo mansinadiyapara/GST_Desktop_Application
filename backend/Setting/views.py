@@ -323,35 +323,49 @@ DEFAULT_ACTIONS = [
 ]
 
 
+
 class KeyboardShortcutViewSet(viewsets.ModelViewSet):
     queryset = KeyboardShortcut.objects.all()
     serializer_class = KeyboardShortcutSerializer
     pagination_class = None
 
     def list(self, request, *args, **kwargs):
-        # first run: add the screen shortcuts
-        if not KeyboardShortcut.objects.filter(action="").exists():
-            KeyboardShortcut.objects.bulk_create(
-                [
-                    KeyboardShortcut(code=c, shift=s, label=l, page=p)
-                    for c, s, l, p in DEFAULT_SHORTCUTS
-                ],
-                ignore_conflicts=True,
+        # First run: add default screen shortcuts.
+        for c, s, l, p in DEFAULT_SHORTCUTS:
+            KeyboardShortcut.objects.get_or_create(
+                code=c,
+                shift=s,
+                ctrl=False,
+                alt=True,
+                defaults={
+                    "label": l,
+                    "page": p,
+                    "action": "",
+                },
             )
 
-        # add any built-in action that is missing
-        existing = set(KeyboardShortcut.objects.values_list("action", flat=True))
-        KeyboardShortcut.objects.bulk_create(
-            [
-                KeyboardShortcut(action=a, code=c, ctrl=ct, alt=al, label=l)
-                for a, c, ct, al, l in DEFAULT_ACTIONS
-                if a not in existing
-            ],
-            ignore_conflicts=True,
-        )
+        # Add built-in action shortcuts if missing.
+        for a, c, ct, al, l in DEFAULT_ACTIONS:
+            KeyboardShortcut.objects.get_or_create(
+                code=c,
+                shift=False,
+                ctrl=ct,
+                alt=al,
+                defaults={
+                    "label": l,
+                    "page": "",
+                    "action": a,
+                },
+            )
+
         return super().list(request, *args, **kwargs)
 
     def perform_destroy(self, instance):
         if instance.action:
-            raise ValidationError({"detail": "This shortcut can be edited, not deleted."})
+            raise ValidationError({
+                "detail": "This shortcut can be edited, not deleted."
+            })
+
         instance.delete()
+
+

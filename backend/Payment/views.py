@@ -36,6 +36,21 @@ from .purchases import (
 
 
 # =====================================================
+# OBJECT ID CONVERSION
+# =====================================================
+
+def json_id(value):
+    """
+    Convert MongoDB ObjectId and other IDs to JSON-safe strings.
+    Preserve None values.
+    """
+    if value is None:
+        return None
+
+    return str(value)
+
+
+# =====================================================
 # READ JSON
 # =====================================================
 
@@ -110,9 +125,9 @@ def serialize_payment(payment):
         if allocation.invoice_id:
 
             allocations.append({
-                "id": allocation.pk,
+                "id": json_id(allocation.pk),
                 "documentType": "Purchase Invoices",
-                "invoiceId": allocation.invoice_id,
+                "invoiceId": json_id(allocation.invoice_id),
                 "salesReturnId": None,
                 "invoiceNo": invoice_number(
                     allocation.invoice
@@ -125,24 +140,42 @@ def serialize_payment(payment):
             sales_return = allocation.sales_return
 
             allocations.append({
-                "id": allocation.pk,
+                "id": json_id(allocation.pk),
                 "documentType": "Credit Notes",
                 "invoiceId": None,
-                "salesReturnId": sales_return.pk,
+                "salesReturnId": json_id(sales_return.pk),
                 "invoiceNo": sales_return.credit_note_no,
                 "amount": str(allocation.amount),
             })
 
+    modes = []
+
+    for mode in payment.modes.select_related("ledger").all():
+
+        modes.append({
+            "id": json_id(mode.pk),
+            "mode": mode.mode,
+            "ledgerId": json_id(mode.ledger_id),
+            "ledgerName": ledger_name(mode.ledger),
+            "amount": str(mode.amount),
+            "ref": mode.ref,
+            "date": (
+                format_date(mode.date)
+                if mode.date else ""
+            ),
+            "bank": mode.bank_name,
+        })
+
     return {
-        "id": payment.pk,
+        "id": json_id(payment.pk),
 
         "voucherNo": payment.voucher_no,
         "against": payment.against,
 
-        "partyId": payment.party_id,
+        "partyId": json_id(payment.party_id),
         "partyName": ledger_name(payment.party),
 
-        "bankLedgerId": payment.bank_id,
+        "bankLedgerId": json_id(payment.bank_id),
         "bankLedger": ledger_name(payment.bank),
 
         "date": format_date(payment.date),
@@ -151,24 +184,7 @@ def serialize_payment(payment):
         "totalPaid": str(payment.total_paid),
         "totalAllocated": str(payment.total_allocated),
 
-        "modes": [
-            {
-                "id": mode.pk,
-                "mode": mode.mode,
-                "ledgerId": mode.ledger_id,
-                "ledgerName": ledger_name(mode.ledger),
-                "amount": str(mode.amount),
-                "ref": mode.ref,
-                "date": (
-                    format_date(mode.date)
-                    if mode.date else ""
-                ),
-                "bank": mode.bank_name,
-            }
-            for mode in payment.modes.select_related(
-                "ledger"
-            ).all()
-        ],
+        "modes": modes,
 
         "allocations": allocations,
     }
@@ -216,18 +232,11 @@ def masters(request):
 
     # -------------------------------------------------
     # PARTY / LEDGER (CR SIDE)
-    #
-    # Include:
-    # 1. All CR ledgers
-    # 2. Ledgers used in Purchase Invoices
-    #
-    # This also includes Machine if its balance type
-    # is DR but it is selected in a Purchase Invoice.
     # -------------------------------------------------
 
     party_rows = [
         {
-            "id": ledger.pk,
+            "id": json_id(ledger.pk),
             "name": ledger_name(ledger),
             "group": (
                 ledger.group.name
@@ -244,13 +253,11 @@ def masters(request):
 
     # -------------------------------------------------
     # BANK / CASH (DR SIDE)
-    #
-    # All DR ledgers
     # -------------------------------------------------
 
     bank_rows = [
         {
-            "id": ledger.pk,
+            "id": json_id(ledger.pk),
             "name": ledger_name(ledger),
             "group": (
                 ledger.group.name
@@ -268,7 +275,7 @@ def masters(request):
 
     ledger_rows = [
         {
-            "id": ledger.pk,
+            "id": json_id(ledger.pk),
             "name": ledger_name(ledger),
             "group": (
                 ledger.group.name
@@ -292,15 +299,15 @@ def masters(request):
         inv_date = invoice_date(invoice)
 
         invoices.append({
-            "id": invoice.pk,
+            "id": json_id(invoice.pk),
             "invoiceNo": invoice_number(invoice),
 
             "date": (
-                inv_date.isoformat()
+                format_date(inv_date)
                 if inv_date else ""
             ),
 
-            "partyId": party_id,
+            "partyId": json_id(party_id),
 
             "total": str(
                 purchase_total(invoice)
@@ -324,9 +331,9 @@ def masters(request):
         )
 
         sales_returns.append({
-            "id": sales_return.pk,
+            "id": json_id(sales_return.pk),
 
-            "invoiceId": sales_return.pk,
+            "invoiceId": json_id(sales_return.pk),
 
             "invoiceNo": sales_return.credit_note_no,
 
@@ -340,7 +347,7 @@ def masters(request):
                 sales_return.return_date
             ),
 
-            "partyId": return_party_id,
+            "partyId": json_id(return_party_id),
 
             "partyName": (
                 sales_return.customer_name or ""
@@ -368,13 +375,10 @@ def masters(request):
 
         "paymentAgainst": payment_against,
 
-        # All CR + Purchase Invoice party ledgers
         "ledgers": party_rows,
 
-        # All DR ledgers
         "bankLedgers": bank_rows,
 
-        # All active ledgers
         "allLedgers": ledger_rows,
 
         "invoices": invoices,
@@ -563,8 +567,8 @@ def ledger_statement(request, pk):
 
     rows = [
         {
-            "id": entry.pk,
-            "date": entry.date.isoformat(),
+            "id": json_id(entry.pk),
+            "date": format_date(entry.date),
             "narration": entry.narration,
             "debit": str(entry.debit),
             "credit": str(entry.credit),
@@ -605,7 +609,7 @@ def ledger_statement(request, pk):
     return JsonResponse({
         "success": True,
 
-        "ledgerId": ledger.pk,
+        "ledgerId": json_id(ledger.pk),
 
         "ledgerName": ledger_name(ledger),
 

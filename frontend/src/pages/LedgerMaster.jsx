@@ -154,55 +154,37 @@ const getResponseMessage = async (res, fallback) => {
 };
 
 // Calculate payment and receipt balances
+
+// Calculate ledger balances using the Ledger Statement API
 const withBalances = async (ledger) => {
     if (ledger.is_deleted) return fromApi(ledger);
 
     try {
-        const [paymentRes, receiptRes] = await Promise.all([
-            authFetch(`${SERVER}/payment/ledger/${ledger.id}/`),
-            authFetch(`${SERVER}/receipt/ledger/${ledger.id}/`)
-        ]);
+        const res = await authFetch(
+            `${API}ledger-statement/${ledger.id}/`
+        );
 
-        if (!paymentRes.ok || !receiptRes.ok) {
-            throw new Error("Ledger API failed");
+        if (!res.ok) {
+            const message = await getResponseMessage(
+                res,
+                `Ledger Statement API failed (${res.status})`
+            );
+            throw new Error(message);
         }
 
-        const payment = await paymentRes.json();
-        const receipt = await receiptRes.json();
+        const data = await res.json();
 
-        if (!payment.success || !receipt.success) {
-            throw new Error("Invalid ledger response");
+        if (!data.success) {
+            throw new Error(data.message || "Invalid ledger response");
         }
-
-        const totalDebit =
-            Number(payment.totalDebit || 0) +
-            Number(receipt.totalDebit || 0);
-
-        const totalCredit =
-            Number(payment.totalCredit || 0) +
-            Number(receipt.totalCredit || 0);
-
-        const openingAmount = Number(ledger.opening_balance || 0);
-
-        const openingSigned =
-            ledger.balance_type === "Cr"
-                ? -openingAmount
-                : openingAmount;
-
-        const closingSigned =
-            openingSigned + totalDebit - totalCredit;
 
         return fromApi({
             ...ledger,
-            closing_balance: Math.abs(closingSigned),
+            closing_balance: data.summary?.closingBalance ?? ledger.opening_balance,
             closing_balance_type:
-                closingSigned > 0
-                    ? "Dr"
-                    : closingSigned < 0
-                        ? "Cr"
-                        : "",
-            total_debit: totalDebit,
-            total_credit: totalCredit
+                data.summary?.closingBalanceType ?? ledger.balance_type,
+            total_debit: data.summary?.totalDebit ?? 0,
+            total_credit: data.summary?.totalCredit ?? 0
         });
 
     } catch (err) {
@@ -211,9 +193,11 @@ const withBalances = async (ledger) => {
             ledger.id,
             err
         );
+
         return fromApi(ledger);
     }
 };
+
 
 const emptyForm = {
     group: "",

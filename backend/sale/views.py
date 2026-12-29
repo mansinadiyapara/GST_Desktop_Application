@@ -111,7 +111,7 @@ def _sale_price(item):
     return 0
 
 
-# GET /api/sale-lookups/  -> ledgers + items for the sale form
+# GET /api/sale-lookups/ -> ledgers + items for the sale form
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def sale_lookups(request):
@@ -125,17 +125,19 @@ def sale_lookups(request):
         )
 
     ledgers = Ledger.objects.filter(
-        is_deleted=False, status__iexact="Active"
+        is_deleted=False,
+        status__iexact="Active"
     ).order_by("name")
 
     items = Item.objects.filter(
-        is_deleted=False, status__iexact="Active"
+        is_deleted=False,
+        status__iexact="Active"
     ).order_by("name")
 
     return Response({
         "ledgers": [
             {
-                "id": l.id,
+                "id": str(l.id),
                 "name": l.name,
                 "address": getattr(l, "address", "") or "",
             }
@@ -143,16 +145,20 @@ def sale_lookups(request):
         ],
         "items": [
             {
-                "id": i.id,
+                "id": str(i.id),
                 "name": i.name,
                 "unit": getattr(i, "uom", "") or "NOS",
                 "price": _sale_price(i),
                 "tax": _number(getattr(i, "gst_rate", 0)),
-                # optional columns of the sales return screen (blank if your Item has none)
                 "sku": getattr(i, "sku", "") or "",
                 "batch": getattr(i, "batch", "") or "",
-                "expiry": getattr(i, "expiry", None),
+                "expiry": (
+                    i.expiry.isoformat()
+                    if getattr(i, "expiry", None) else None
+                ),
             }
             for i in items
         ],
     })
+
+

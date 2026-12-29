@@ -116,22 +116,22 @@ def purchase_lookups(request):
     ).order_by("name")
 
     return Response({
-        "ledgers": [
-            {
-                "id": l.id,
-                "name": l.name,
-                "address": getattr(l, "address", "") or "",
-            }
-            for l in ledgers
-        ],
-        "items": [
-            {
-                "id": i.id,
-                "name": i.name,
-                "unit": i.uom,
-                "price": _number(i.purchase_price),
-                "tax": _number(i.gst_rate),
-            }
-            for i in items
-        ],
-    })
+    "ledgers": [
+        {
+            "id": str(l.id),
+            "name": l.name,
+            "address": getattr(l, "address", "") or "",
+        }
+        for l in ledgers
+    ],
+    "items": [
+        {
+            "id": str(i.id),
+            "name": i.name,
+            "unit": i.uom,
+            "price": _number(i.purchase_price),
+            "tax": _number(i.gst_rate),
+        }
+        for i in items
+    ],
+})

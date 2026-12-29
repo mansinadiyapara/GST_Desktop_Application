@@ -9,12 +9,25 @@ from .models import PurchaseReturn, PurchaseReturnItem
 
 
 class PurchaseReturnItemSerializer(serializers.ModelSerializer):
+
+    id = serializers.CharField(read_only=True)
+
     class Meta:
         model = PurchaseReturnItem
         exclude = ("purchase_return",)
 
 
 class PurchaseReturnSerializer(serializers.ModelSerializer):
+
+    id = serializers.CharField(read_only=True)
+
+    company = serializers.CharField(
+        source="company_id",
+        read_only=True,
+        allow_null=True
+    )
+
+
     items = PurchaseReturnItemSerializer(many=True)
 
     class Meta:

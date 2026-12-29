@@ -1,4 +1,5 @@
 import re
+from bson import ObjectId
 from django.apps import apps
 from rest_framework.permissions import BasePermission
 from django.db.models import Q
@@ -55,20 +56,31 @@ def check_access(user, path, method, company_id):
     name = next((p for p in parts if p in MODULES), "")
     module = MODULES.get(name)
 
-    # business data needs a company that this user may open
+    # Business data needs a valid company ID.
     if name not in ("companies", "users"):
-        if not str(company_id or "").isdigit():
+        company_id = str(company_id or "").strip()
+
+        if not company_id:
             return False
+
+        # MongoDB ObjectId validation
+        try:
+            company_id = ObjectId(company_id)
+        except (ValueError, TypeError):
+            return False
+
         if not allowed_companies(user).filter(pk=company_id).exists():
             return False
 
     action = "delete" if "restore" in parts else ACTIONS.get(method)
 
-    # everyone may list their companies and read settings
+    # Everyone may list their companies and read settings
     if action == "view" and name in ("companies", "settings"):
         return True
 
     return can(user, module, action)
+
+
 
 
 class CompanyAccess(BasePermission):

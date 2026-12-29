@@ -6,7 +6,7 @@ urlpatterns = [
     path("", views.unit_list),
     path("add/", views.unit_add),
     path("update/<int:pk>/", views.unit_update),
-    path("trash/<int:pk>/", views.unit_trash),
-    path("restore/<int:pk>/", views.unit_restore),
-    path("delete/<int:pk>/", views.unit_delete),
+    path("trash/<str:pk>/", views.unit_trash),
+    path("restore/<str:pk>/", views.unit_restore),
+    path("delete/<str:pk>/", views.unit_delete),
 ]

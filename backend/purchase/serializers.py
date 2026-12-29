@@ -23,9 +23,10 @@ def _allow_same_invoice():
 
 
 class PurchaseItemSerializer(serializers.ModelSerializer):
+    id = serializers.CharField(read_only=True)
     key = serializers.SerializerMethodField()
 
-    itemId = serializers.IntegerField(
+    itemId = serializers.CharField(
         source="item_master_id",
         required=False,
         allow_null=True
@@ -51,15 +52,18 @@ class PurchaseItemSerializer(serializers.ModelSerializer):
         }
 
     def get_key(self, obj):
-        return obj.id
+        return str(obj.id)
 
 
 class PurchaseSerializer(serializers.ModelSerializer):
 
-    partyLedgerId = serializers.IntegerField(
+    id = serializers.CharField(read_only=True)
+
+    partyLedgerId = serializers.CharField(
         source="party_ledger_id",
         required=False,
-        allow_null=True
+        allow_null=True,
+        allow_blank=True
     )
 
     # party_name = the Party Ledger's name. Django fills it in from the ledger.
