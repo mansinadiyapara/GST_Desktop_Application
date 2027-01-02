@@ -7,8 +7,6 @@ import "../css/PurchaseMaster.css";
    PURCHASE ENTRY FORM
 ===================================================== */
 
-const purchaseLedgers = ["Local Purchase", "Interstate Purchase"];
-
 const states = [
     "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar",
     "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh",
@@ -555,7 +553,17 @@ function PurchaseEntry({
     const selectedParty = ledgers.find((l) => String(l.id) === partyId);
     const partyRegType = selectedParty?.reg_type ?? selectedParty?.regType ?? "";
     const isComposition = partyRegType === "Composition";
-    const partyOptions = ledgers.filter((l) => groupName(l).includes("purchase"));
+
+    // Party Ledger: show ledgers under Sundry Creditors or Sundry Debtors.
+    const partyOptions = ledgers.filter((ledger) => {
+        const group = groupName(ledger);
+        return group === "sundry creditors" || group === "sundry debtors";
+    });
+
+    // Purchase Ledger: show only ledgers under the Purchase group.
+    const purchaseLedgerOptions = ledgers.filter(
+        (ledger) => groupName(ledger) === "purchase"
+    );
 
     const handlePartyChange = (value) => {
         clearErrors("party");
@@ -972,10 +980,18 @@ function PurchaseEntry({
                                 value={purchaseLedger}
                                 onChange={(e) => setPurchaseLedger(e.target.value)}
                             >
-                                {purchaseLedgers.map((name) => (
-                                    <option key={name} value={name}>{name}</option>
+                                <option value="">Select Purchase Ledger...</option>
+                                {purchaseLedgerOptions.map((ledger) => (
+                                    <option key={ledger.id} value={ledger.name}>
+                                        {ledger.name}
+                                    </option>
                                 ))}
                             </select>
+                            {purchaseLedgerOptions.length === 0 && (
+                                <small className="pe-error">
+                                    No ledger found under Purchase group.
+                                </small>
+                            )}
                         </div>
                     </div>
                     <div className="pe-row">

@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import "../css/Payment.css";
@@ -13,7 +14,8 @@ const paymentModes = [
     "Credit Card"
 ];
 
-const isCardMode = (name) => name === "Debit Card" || name === "Credit Card";
+const isCardMode = (name) =>
+    name === "Debit Card" || name === "Credit Card";
 
 const todayISO = () => {
     const d = new Date();
@@ -35,7 +37,7 @@ const toISODate = (text) => {
     const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
 
     return date.getUTCDate() === Number(d) &&
-        date.getUTCMonth() === m - 1
+        date.getUTCMonth() === Number(m) - 1
         ? `20${y}-${m}-${d}`
         : "";
 };
@@ -59,6 +61,81 @@ const money = (value) =>
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
     });
+
+// Due Date from invoice Credit Date or invoice date + credit days.
+const getInvoiceDueDate = (invoice) => {
+    const existingDueDate =
+        invoice.dueDate ||
+        invoice.due_date ||
+        invoice.creditDate ||
+        invoice.credit_date ||
+        "";
+
+    if (existingDueDate) {
+        return String(existingDueDate).slice(0, 10);
+    }
+
+    const creditDays = Number(
+        invoice.creditDays ?? invoice.credit_days ?? 0
+    );
+
+    if (!invoice.date || !Number.isFinite(creditDays)) {
+        return "";
+    }
+
+    const [year, month, day] = String(invoice.date)
+        .slice(0, 10)
+        .split("-")
+        .map(Number);
+
+    if (!year || !month || !day) return "";
+
+    const dueDate = new Date(
+        Date.UTC(year, month - 1, day)
+    );
+
+    dueDate.setUTCDate(
+        dueDate.getUTCDate() + creditDays
+    );
+
+    return dueDate.toISOString().slice(0, 10);
+};
+
+// Days remaining until Due Date.
+const getDaysToGo = (dueDate) => {
+    if (!dueDate) return "—";
+
+    const [year, month, day] = String(dueDate)
+        .slice(0, 10)
+        .split("-")
+        .map(Number);
+
+    if (!year || !month || !day) return "—";
+
+    const today = new Date();
+
+    const todayUTC = Date.UTC(
+        today.getFullYear(),
+        today.getMonth(),
+        today.getDate()
+    );
+
+    const dueUTC = Date.UTC(
+        year,
+        month - 1,
+        day
+    );
+
+    const difference = Math.round(
+        (dueUTC - todayUTC) / 86400000
+    );
+
+    if (difference > 1) return `${difference} Days`;
+    if (difference === 1) return "1 Day";
+    if (difference === 0) return "Due Today";
+
+    return `Overdue ${Math.abs(difference)} Days`;
+};
 
 const newMode = () => ({
     key: Date.now() + Math.random(),
@@ -110,9 +187,7 @@ async function apiRequest(path, options = {}) {
         return data;
     } catch (error) {
         if (error.name === "AbortError") {
-            throw new Error(
-                `${path} API timed out. Check Django server.`
-            );
+            throw new Error(`${path} API timed out. Check Django server.`);
         }
 
         throw error;
@@ -277,6 +352,7 @@ function DateInput({ value, onChange, className, readOnly, hasError }) {
                 placeholder="dd/mm/yy"
                 className={className}
                 value={text}
+                readOnly={readOnly}
                 style={{
                     flex: 1,
                     minWidth: 0,
@@ -423,7 +499,8 @@ function PaymentEntry({
             ? String(cashLedger?.id ?? "")
             : item.ledgerId;
 
-    // Bank balances and credit card limits from the server
+
+        // Bank balances and credit card limits from the server
     const [limits, setLimits] = useState({ bank: [], card: [] });
 
     useEffect(() => {
@@ -432,7 +509,10 @@ function PaymentEntry({
 
         apiRequest(`/card-limits/${query}`)
             .then((res) =>
-                setLimits({ bank: res.bank || [], card: res.card || [] })
+                setLimits({
+                    bank: res.bank || [],
+                    card: res.card || []
+                })
             )
             .catch((err) =>
                 toast.error(err.message || "Unable to load card limits.")
@@ -450,7 +530,7 @@ function PaymentEntry({
             (ledger) => String(ledger.id) === String(item.ledgerId)
         );
 
-    // returns { message, fields } for the first card over its limit
+    // Returns { message, fields } for the first card over its limit.
     const limitError = (paidModes) => {
         for (const item of paidModes.filter((m) => isCardMode(m.mode))) {
             const ledger = limitFor(item);
@@ -462,16 +542,20 @@ function PaymentEntry({
                 };
             }
 
-            // every row paid from the same ledger counts
+            // Count every payment row using the same ledger.
             const sameLedger = paidModes.filter(
                 (m) => String(ledgerIdFor(m)) === String(ledger.id)
             );
+
             const used = sameLedger.reduce(
                 (total, m) => total + num(m.amount),
                 0
             );
 
-            if (Math.round(used * 100) > Math.round(num(ledger.available) * 100)) {
+            if (
+                Math.round(used * 100) >
+                Math.round(num(ledger.available) * 100)
+            ) {
                 const label =
                     item.mode === "Debit Card"
                         ? "Insufficient bank balance"
@@ -496,7 +580,7 @@ function PaymentEntry({
             source = purchaseReturns;
         }
 
-        if (against === "Credit Notes") {
+        if (against === "Credit Notes" || against === "Credit Note" || against === "Sales Return") {
             source = salesReturns;
         }
 
@@ -781,11 +865,9 @@ function PaymentEntry({
         };
     });
 
-    // Enter = go to the next field
     const handleEnterKey = (e) => {
         const current = e.target;
 
-        // buttons keep their normal Enter, Shift+Enter makes a new line
         if (e.key !== "Enter" || e.shiftKey) return;
         if (!current.matches("input, select, textarea")) return;
 
@@ -902,9 +984,7 @@ function PaymentEntry({
                                 setSettle({});
                             }}
                         >
-                            <option value="">
-                                Select Payment Against...
-                            </option>
+                            <option value="">Select Payment Against...</option>
 
                             {paymentAgainstOptions.map((item) => (
                                 <option
@@ -1015,6 +1095,8 @@ function PaymentEntry({
                                         <th>Remark</th>
                                         <th className="pay-right">Total Amt</th>
                                         <th className="pay-right">Pending</th>
+                                        <th>Due Date</th>
+                                        <th>Days to Go</th>
                                         <th className="pay-right pay-settle-th">
                                             Settle Amt
                                         </th>
@@ -1022,47 +1104,76 @@ function PaymentEntry({
                                 </thead>
 
                                 <tbody>
-                                    {showInvoices.map((invoice) => (
-                                        <tr key={invoice.id}>
-                                            <td>{showDate(invoice.date)}</td>
-                                            <td className="pay-bold">
-                                                {invoice.invoiceNo}
-                                            </td>
-                                            <td className="pay-link-text">
-                                                {invoice.partyName}
-                                            </td>
-                                            <td className="pay-muted">
-                                                {invoice.remark || "—"}
-                                            </td>
-                                            <td className="pay-right pay-bold">
-                                                ₹ {num(invoice.total).toFixed(2)}
-                                            </td>
-                                            <td className="pay-right pay-pending">
-                                                ₹ {num(invoice.pending).toFixed(2)}
-                                            </td>
-                                            <td className="pay-right pay-settle-td">
-                                                <input
-                                                    type="number"
-                                                    min="0"
-                                                    max={invoice.pending}
-                                                    step="0.01"
-                                                    placeholder="0.00"
-                                                    value={settle[invoice.id] ?? ""}
-                                                    style={errorBorder(fieldErrors[`settle-${invoice.id}`])}
-                                                    onChange={(e) =>
-                                                        setSettle((current) => ({
-                                                            ...current,
-                                                            [invoice.id]: e.target.value
-                                                        }))
-                                                    }
-                                                />
-                                            </td>
-                                        </tr>
-                                    ))}
+
+                                {showInvoices.map((invoice) => {
+                                        const dueDate = getInvoiceDueDate(invoice);
+                                        const daysToGo = getDaysToGo(dueDate);
+                                        const isOverdue = daysToGo.startsWith("Overdue");
+
+                                        return (
+                                            <tr key={invoice.id}>
+                                                <td>{showDate(invoice.date)}</td>
+
+                                                <td className="pay-bold">
+                                                    {invoice.invoiceNo}
+                                                </td>
+
+                                                <td className="pay-link-text">
+                                                    {invoice.partyName}
+                                                </td>
+
+                                                <td className="pay-muted">
+                                                    {invoice.remark || "—"}
+                                                </td>
+
+                                                <td className="pay-right pay-bold">
+                                                    ₹ {num(invoice.total).toFixed(2)}
+                                                </td>
+
+                                                <td className="pay-right pay-pending">
+                                                    ₹ {num(invoice.pending).toFixed(2)}
+                                                </td>
+
+                                                <td className="pay-muted">
+                                                    {showDate(dueDate) || "—"}
+                                                </td>
+
+                                                <td>
+                                                    <span
+                                                        className={
+                                                            isOverdue
+                                                                ? "pay-error"
+                                                                : "pay-muted"
+                                                        }
+                                                    >
+                                                        {daysToGo}
+                                                    </span>
+                                                </td>
+
+                                                <td className="pay-right pay-settle-td">
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        max={invoice.pending}
+                                                        step="0.01"
+                                                        placeholder="0.00"
+                                                        value={settle[invoice.id] ?? ""}
+                                                        style={errorBorder(fieldErrors[`settle-${invoice.id}`])}
+                                                        onChange={(e) =>
+                                                            setSettle((current) => ({
+                                                                ...current,
+                                                                [invoice.id]: e.target.value
+                                                            }))
+                                                        }
+                                                    />
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
 
                                     {showInvoices.length === 0 && (
                                         <tr>
-                                            <td colSpan="7" className="pay-empty">
+                                            <td colSpan="9" className="pay-empty">
                                                 {isSalesReturn
                                                     ? "No pending sales return invoices found."
                                                     : isPurchaseReturn
@@ -1394,7 +1505,7 @@ export default function Payment() {
 
             const ledgersData =
                 Array.isArray(masterData.ledgers) &&
-                masterData.ledgers.length > 0
+                    masterData.ledgers.length > 0
                     ? masterData.ledgers
                     : (masterData.allLedgers || []);
 

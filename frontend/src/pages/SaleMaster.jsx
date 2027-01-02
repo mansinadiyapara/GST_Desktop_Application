@@ -208,22 +208,60 @@ const errorText = (error, fallback) => {
   return error.message || fallback;
 };
 
+// Supports both flat and nested ledger-group fields returned by Django.
+const getGroupLabel = (value) => {
+  if (value == null) return "";
+
+  if (typeof value === "object") {
+    return (
+      value.group_name ??
+      value.ledger_group_name ??
+      value.name ??
+      value.title ??
+      value.label ??
+      value.group?.group_name ??
+      value.group?.name ??
+      value.ledger_group?.group_name ??
+      value.ledger_group?.name ??
+      ""
+    );
+  }
+
+  return value;
+};
+
 const groupName = (ledger) => {
+  if (!ledger || typeof ledger !== "object") return "";
+
   const group =
+    ledger.ledger_group_name ??
     ledger.group_name ??
     ledger.groupName ??
     ledger.under_group_name ??
     ledger.under_group ??
     ledger.underGroup ??
+    ledger.ledger_group ??
+    ledger.under ??
     ledger.group ??
     "";
 
-  return String(
-    group && typeof group === "object" ? group.name ?? "" : group
-  ).trim().toLowerCase();
+  return String(getGroupLabel(group))
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
 };
 
-const isSalesLedger = (ledger) => groupName(ledger).includes("sale");
+// Match only the actual Sale/Sales group, not Sales Return or other groups.
+const isSalesLedger = (ledger) => {
+  const group = groupName(ledger);
+  return group === "sale" || group === "sales";
+};
+
+// Party Ledger dropdown: show only Sundry Creditors and Sundry Debtors.
+const isPartyLedger = (ledger) => {
+  const group = groupName(ledger);
+  return group === "sundry creditors" || group === "sundry debtors";
+};
 
 const escapeHtml = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({
@@ -1425,8 +1463,26 @@ export default function SaleMaster() {
     try {
       const { data } = await api.get("sale-lookups/");
 
-      setLookupLedgers(data.ledgers || []);
-      setLookupItems(data.items || []);
+      // Accept the common DRF response shapes while keeping lookup state as arrays.
+      const ledgerRows = Array.isArray(data)
+        ? data
+        : asList(data?.ledgers ?? data?.ledger ?? data?.results?.ledgers ?? []);
+
+      const itemRows = Array.isArray(data?.items)
+        ? data.items
+        : asList(data?.items ?? data?.results?.items ?? []);
+
+      setLookupLedgers(ledgerRows);
+      setLookupItems(itemRows);
+
+      console.debug(
+        "Sale lookup ledgers:",
+        ledgerRows.map((ledger) => ({
+          name: ledger?.name,
+          group: groupName(ledger),
+          raw: ledger,
+        }))
+      );
     } catch (error) {
       console.error("Sale lookups error:", error.response?.data || error);
 
@@ -1981,7 +2037,7 @@ export default function SaleMaster() {
 
         <div className="sr-form-grid">
           <label>
-            Customer Ledger *
+            Party Ledger *
 
             <select
               value={form.customer}
@@ -1989,9 +2045,9 @@ export default function SaleMaster() {
               style={errorBorder(fieldErrors.customer)}
               onChange={(e) => changeCustomer(e.target.value)}
             >
-              <option value="">Select customer ledger</option>
+              <option value="">Select party ledger</option>
 
-              {lookupLedgers.filter(isSalesLedger).map((ledger) => (
+              {lookupLedgers.filter(isPartyLedger).map((ledger) => (
                 <option key={ledger.id} value={ledger.name}>
                   {ledger.name}
                 </option>
@@ -1999,21 +2055,21 @@ export default function SaleMaster() {
 
               {form.customer &&
                 !lookupLedgers
-                  .filter(isSalesLedger)
+                  .filter(isPartyLedger)
                   .some((ledger) => ledger.name === form.customer) && (
                   <option value={form.customer}>{form.customer}</option>
                 )}
             </select>
 
-            {!readOnly && !lookupLedgers.some(isSalesLedger) && (
+            {!readOnly && !lookupLedgers.some(isPartyLedger) && (
               <small style={{ color: "#dc2626" }}>
-                No ledger found under Sales group.
+                No ledger found under Sundry Creditors / Sundry Debtors.
               </small>
             )}
           </label>
 
           <label>
-            Sales Ledger *
+            Sale Ledger *
 
             <select
               value={form.salesLedger}
@@ -2022,9 +2078,21 @@ export default function SaleMaster() {
                 updateForm("salesLedger", e.target.value)
               }
             >
-              <option>Local Sales</option>
-              <option>Interstate Sales</option>
+              <option value="">Select sale ledger</option>
+
+              {lookupLedgers.filter(isSalesLedger).map((ledger) => (
+                <option key={ledger.id} value={ledger.name}>
+                  {ledger.name}
+                </option>
+              ))}
+
             </select>
+
+            {!readOnly && !lookupLedgers.some(isSalesLedger) && (
+              <small style={{ color: "#dc2626" }}>
+                No ledger found under Sale group.
+              </small>
+            )}
           </label>
 
           <label>

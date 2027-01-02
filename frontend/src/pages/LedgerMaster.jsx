@@ -40,6 +40,15 @@ const DEFAULT_LEDGER_GROUP_NAMES = [
     "Credit Card"
 ];
 
+const getPanFromGstin = (gstin) => {
+    const value = String(gstin || "").trim().toUpperCase();
+
+    if (value.length !== 15) return "";
+
+    // GSTIN ના 3 થી 12 નંબર PAN હોય છે.
+    return value.substring(2, 12);
+};
+
 const partyGroups = [
     "Current Assets",
     "Current Liabilities",
@@ -1496,12 +1505,10 @@ export default function LedgerMaster() {
                                             </select>
                                         </div>
 
-                                        <div className="lm-field">
+                                       <div className="lm-field">
                                             <label>
                                                 GSTIN{" "}
-                                                {form.regType === "Regular" && (
-                                                    <b>*</b>
-                                                )}
+                                                {form.regType === "Regular" && <b>*</b>}
                                             </label>
 
                                             <input
@@ -1510,12 +1517,25 @@ export default function LedgerMaster() {
                                                 maxLength={15}
                                                 value={form.gstin}
                                                 style={errorBorder(fieldErrors.gstin)}
-                                                onChange={(e) =>
-                                                    updateField(
-                                                        "gstin",
-                                                        e.target.value.toUpperCase()
-                                                    )
-                                                }
+                                                onChange={(e) => {
+                                                    const gstin = e.target.value
+                                                        .toUpperCase()
+                                                        .slice(0, 15);
+
+                                                    const pan = getPanFromGstin(gstin);
+
+                                                    setForm((current) => ({
+                                                        ...current,
+                                                        gstin,
+                                                        panNo: pan
+                                                    }));
+
+                                                    setFieldErrors((current) => ({
+                                                        ...current,
+                                                        gstin: false,
+                                                        panNo: false
+                                                    }));
+                                                }}
                                                 onKeyDown={handleEnterKey}
                                             />
                                         </div>
