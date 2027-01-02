@@ -6,11 +6,6 @@ import "../css/SaleReturn.css";
 
 const COMPANY_STATE = "Gujarat";
 
-const saleLedgers = [
-    "Local Sales",
-    "Interstate Sales",
-];
-
 const states = [
     "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar",
     "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh",
@@ -62,6 +57,7 @@ const showDate = (iso) => {
     if (!iso) return "";
 
     const [y, m, d] = String(iso).slice(0, 10).split("-");
+
     return `${d}/${m}/${y.slice(2)}`;
 };
 
@@ -71,6 +67,7 @@ const toISODate = (text) => {
     if (!match) return "";
 
     const [, d, m, y] = match;
+
     const date = new Date(Date.UTC(2000 + Number(y), m - 1, d));
 
     return date.getUTCDate() === Number(d) &&
@@ -79,7 +76,6 @@ const toISODate = (text) => {
         : "";
 };
 
-// Adds slashes while the user types
 const maskDate = (value) => {
     const digits = value.replace(/\D/g, "").slice(0, 6);
 
@@ -184,33 +180,78 @@ const partyKeyFor = (name, ledgers) => {
     if (!name) return "";
 
     const ledger = ledgers.find(
-        (l) => l.name.toLowerCase() === name.toLowerCase()
+        (l) =>
+            String(l.name || "").toLowerCase() ===
+            String(name).toLowerCase()
     );
 
     return ledger ? String(ledger.id) : `name:${name}`;
 };
 
+/* =====================================================
+   LEDGER GROUP FILTER HELPERS
+   ===================================================== */
+
+const getGroupLabel = (value) => {
+    if (!value) return "";
+
+    if (typeof value === "object") {
+        return (
+            value.group_name ??
+            value.ledger_group_name ??
+            value.name ??
+            value.title ??
+            value.label ??
+            value.group?.group_name ??
+            value.group?.name ??
+            value.ledger_group?.group_name ??
+            value.ledger_group?.name ??
+            ""
+        );
+    }
+
+    return value;
+};
+
 const groupName = (ledger) => {
+    if (!ledger || typeof ledger !== "object") return "";
+
     const group =
+        ledger.ledger_group_name ??
         ledger.group_name ??
         ledger.groupName ??
         ledger.under_group_name ??
         ledger.under_group ??
         ledger.underGroup ??
+        ledger.ledger_group ??
+        ledger.under ??
         ledger.group ??
         "";
 
-    return String(
-        group && typeof group === "object"
-            ? group.name ?? ""
-            : group
-    )
+    return String(getGroupLabel(group))
         .trim()
-        .toLowerCase();
+        .toLowerCase()
+        .replace(/\s+/g, " ");
 };
 
-const isSalesLedger = (ledger) =>
-    groupName(ledger).includes("sale");
+// Customer Ledger:
+// Only Sundry Creditors and Sundry Debtors
+const isPartyLedger = (ledger) => {
+    const group = groupName(ledger);
+
+    return (
+        group === "sundry creditors" ||
+        group === "sundry debtors"
+    );
+};
+
+// Sales Ledger:
+// Only Sale or Sales group
+const isSalesLedger = (ledger) => {
+    const group = groupName(ledger);
+
+    return group === "sale" || group === "sales";
+};
 
 const itemKey = (name) =>
     String(name || "").trim().toLowerCase();
@@ -260,7 +301,7 @@ const saleFromApi = (r) =>
         partyName: r.customer_name,
         address: r.address || "",
         stateOfSupply: r.place_of_supply || "",
-        salesLedger: r.sales_ledger || "Local Sales",
+        salesLedger: r.sales_ledger || "",
         customerRef: r.customer_ref || "",
         items: (r.items || []).map((i, index) => ({
             key: `s-${r.id}-${i.id ?? index}`,
@@ -283,7 +324,7 @@ const returnFromApi = (r) => ({
     partyName: r.customer_name,
     address: r.address || "",
     stateOfSupply: r.place_of_supply || "",
-    salesLedger: r.sales_ledger || "Local Sales",
+    salesLedger: r.sales_ledger || "",
     customerRef: r.customer_ref || "",
     origInwardNo: r.original_invoice_no || "",
     origInvoiceNo: r.sale_invoice_no || "",
@@ -364,12 +405,12 @@ const fromSale = (sale, ledgers, returns) => {
             sale.address ||
             ledgers.find(
                 (l) =>
-                    l.name.toLowerCase() ===
-                    sale.partyName.toLowerCase()
+                    String(l.name || "").toLowerCase() ===
+                    String(sale.partyName || "").toLowerCase()
             )?.address ||
             "",
         stateOfSupply: sale.stateOfSupply,
-        salesLedger: sale.salesLedger,
+        salesLedger: sale.salesLedger || "",
         customerRef: sale.customerRef || "",
         origInwardNo: sale.inwardNo,
         items: sale.items.map((item) => {
@@ -397,7 +438,7 @@ const fromReturn = (record, ledgers) => ({
         : partyKeyFor(record.partyName, ledgers),
     address: record.address,
     stateOfSupply: record.stateOfSupply,
-    salesLedger: record.salesLedger,
+    salesLedger: record.salesLedger || "",
     customerRef: record.customerRef,
     origInwardNo: record.origInwardNo,
     items: record.items.map((item) => ({ ...item }))
@@ -747,8 +788,9 @@ function ReturnEntry({
         seed?.stateOfSupply ?? ""
     );
 
+    // No hardcoded Local Sales default
     const [salesLedger, setSalesLedger] = useState(
-        seed?.salesLedger ?? "Local Sales"
+        seed?.salesLedger ?? ""
     );
 
     const [customerRef, setCustomerRef] = useState(
@@ -806,6 +848,25 @@ function ReturnEntry({
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
 
+    // Only show ledgers belonging to the required groups
+    const customerOptions = useMemo(
+        () => ledgers.filter(isPartyLedger),
+        [ledgers]
+    );
+
+    const salesLedgerOptions = useMemo(
+        () => ledgers.filter(isSalesLedger),
+        [ledgers]
+    );
+
+    // When adding a new return, select the first available Sales Ledger.
+    // Do not overwrite an existing saved/selected ledger.
+    useEffect(() => {
+        if (!salesLedger && salesLedgerOptions.length > 0) {
+            setSalesLedger(salesLedgerOptions[0].name);
+        }
+    }, [salesLedger, salesLedgerOptions]);
+
     // Display validation errors both inline and as toast
     const showError = (message) => {
         setError(message);
@@ -843,9 +904,6 @@ function ReturnEntry({
             ? `Only ${limit.left} can be returned`
             : "";
     });
-
-    // Customer list: only ledgers under the Sales group
-    const customerOptions = ledgers.filter(isSalesLedger);
 
     const handlePartyChange = (value) => {
         setPartyId(value);
@@ -890,7 +948,7 @@ function ReturnEntry({
         setPartyId(filled.partyKey);
         setAddress(filled.address);
         setStateOfSupply(filled.stateOfSupply);
-        setSalesLedger(filled.salesLedger);
+        setSalesLedger(filled.salesLedger || "");
         setCustomerRef(filled.customerRef);
         setRows([...filled.items, newRow()]);
     };
@@ -1038,7 +1096,7 @@ function ReturnEntry({
         setPartyId("");
         setAddress("");
         setStateOfSupply("");
-        setSalesLedger("Local Sales");
+        setSalesLedger("");
         setCustomerRef("");
         setDate(todayISO());
         setCreditDays("0");
@@ -1066,6 +1124,29 @@ function ReturnEntry({
 
         if (!isCash && !partyId) {
             showError("Please select Customer Ledger.");
+            return;
+        }
+
+        if (!isCash && !customerOptions.some(
+            (ledger) => String(ledger.id) === String(partyId)
+        ) && !String(partyId).startsWith("name:")) {
+            showError(
+                "Please select a Customer Ledger under Sundry Creditors or Sundry Debtors."
+            );
+            return;
+        }
+
+        if (!salesLedger) {
+            showError("Please select Sales Ledger.");
+            return;
+        }
+
+        if (!salesLedgerOptions.some(
+            (ledger) =>
+                String(ledger.name).toLowerCase() ===
+                String(salesLedger).toLowerCase()
+        )) {
+            showError("Please select a Sales Ledger under Sale group.");
             return;
         }
 
@@ -1199,12 +1280,10 @@ function ReturnEntry({
         }
     };
 
-
     // Enter = go to the next field
     const handleEnterKey = (e) => {
         const current = e.target;
 
-        // buttons keep their normal Enter, Shift+Enter makes a new line
         if (e.key !== "Enter" || e.shiftKey) return;
         if (!current.matches("input, select, textarea")) return;
 
@@ -1222,7 +1301,6 @@ function ReturnEntry({
 
         let next = fields[fields.indexOf(current) + 1];
 
-        // Enter on an empty item box = items are finished, go to Credit Days
         if (current.matches(".sre-item-input") && !current.value) {
             next = fields.find((field) => field.closest(".sre-footer"));
         }
@@ -1252,11 +1330,7 @@ function ReturnEntry({
     });
 
     return (
-
         <main className="sre-page" onKeyDown={handleEnterKey}>
-
-            {/* HEADER (outside fieldset so Back also works in View) */}
-
             <header className="sre-header">
                 <div className="sre-header-left">
                     <button
@@ -1346,6 +1420,7 @@ function ReturnEntry({
             >
                 <section className="sre-top">
                     <div className="sre-row">
+                        {/* CUSTOMER LEDGER */}
                         <div className="sre-field sre-grow-3">
                             <label>
                                 Customer Ledger {!isCash && "*"}
@@ -1397,11 +1472,12 @@ function ReturnEntry({
                                 !isCash &&
                                 customerOptions.length === 0 && (
                                     <small style={{ color: "#dc2626" }}>
-                                        No ledger found under Sales group.
+                                        No ledger found under Sundry Creditors or Sundry Debtors.
                                     </small>
                                 )}
                         </div>
 
+                        {/* SALES LEDGER */}
                         <div className="sre-field sre-grow-2">
                             <label>Sales Ledger *</label>
 
@@ -1411,12 +1487,39 @@ function ReturnEntry({
                                     setSalesLedger(e.target.value)
                                 }
                             >
-                                {saleLedgers.map((name) => (
-                                    <option key={name} value={name}>
-                                        {name}
+                                <option value="">
+                                    Select Sales Ledger...
+                                </option>
+
+                                {salesLedgerOptions.map((ledger) => (
+                                    <option
+                                        key={ledger.id}
+                                        value={ledger.name}
+                                    >
+                                        {ledger.name}
                                     </option>
                                 ))}
+
+                                {/* Preserve an existing saved ledger if it is
+                                    no longer present in the current lookup list. */}
+                                {salesLedger &&
+                                    !salesLedgerOptions.some(
+                                        (ledger) =>
+                                            String(ledger.name).toLowerCase() ===
+                                            String(salesLedger).toLowerCase()
+                                    ) && (
+                                        <option value={salesLedger}>
+                                            {salesLedger}
+                                        </option>
+                                    )}
                             </select>
+
+                            {!readOnly &&
+                                salesLedgerOptions.length === 0 && (
+                                    <small style={{ color: "#dc2626" }}>
+                                        No ledger found under Sale group.
+                                    </small>
+                                )}
                         </div>
 
                         <div className="sre-field sre-grow-1">
@@ -1545,9 +1648,11 @@ function ReturnEntry({
                                 const amount = base + taxAmt;
 
                                 const matches = itemMaster.filter((item) =>
-                                    item.name
+                                    String(item.name || "")
                                         .toLowerCase()
-                                        .includes(row.name.toLowerCase())
+                                        .includes(
+                                            String(row.name || "").toLowerCase()
+                                        )
                                 );
 
                                 const limit = row.itemId
@@ -1605,9 +1710,16 @@ function ReturnEntry({
                                                     setActiveSearch(row.key);
                                                 }}
                                                 onKeyDown={(e) => {
-                                                    // Enter picks the first matching item
-                                                    if (e.key === "Enter" && !row.itemId && row.name && matches.length) {
-                                                        pickItem(row.key, matches[0]);
+                                                    if (
+                                                        e.key === "Enter" &&
+                                                        !row.itemId &&
+                                                        row.name &&
+                                                        matches.length
+                                                    ) {
+                                                        pickItem(
+                                                            row.key,
+                                                            matches[0]
+                                                        );
                                                     }
                                                 }}
                                                 onBlur={() =>
@@ -2028,12 +2140,25 @@ export default function SaleReturn() {
         }
     };
 
+    // Load ledgers and items from API
     const loadLookups = async () => {
         try {
             const { data } = await api.get("sale-lookups/");
 
-            setLedgers(data.ledgers || []);
-            setItemMaster(data.items || []);
+            const ledgerRows = asList(data?.ledgers);
+            const itemRows = asList(data?.items);
+
+            setLedgers(ledgerRows);
+            setItemMaster(itemRows);
+
+            console.log(
+                "Sales Return Ledger Groups:",
+                ledgerRows.map((ledger) => ({
+                    id: ledger.id,
+                    name: ledger.name,
+                    group: groupName(ledger)
+                }))
+            );
         } catch (error) {
             console.error(
                 "Sale lookups error:",

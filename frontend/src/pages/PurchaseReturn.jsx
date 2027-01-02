@@ -596,8 +596,15 @@ export default function PurchaseReturn() {
 
   // ---------- DERIVED DATA ----------
 
-  const partyOptions = ledgers.filter((l) =>
-    groupName(l).includes("purchase")
+  // Party Ledger: show only ledgers under Sundry Creditors / Sundry Debtors.
+  const partyOptions = ledgers.filter((ledger) => {
+    const group = groupName(ledger);
+    return group === "sundry creditors" || group === "sundry debtors";
+  });
+
+  // Purchase Ledger: show only ledgers under the Purchase group.
+  const purchaseLedgerOptions = ledgers.filter(
+    (ledger) => groupName(ledger) === "purchase"
   );
 
   const visibleReturns = showDeleted
@@ -1275,7 +1282,7 @@ export default function PurchaseReturn() {
 
             {!readOnly && partyOptions.length === 0 && (
               <small style={{ color: "#dc2626" }}>
-                No ledger found under Purchase group.
+                No ledger found under Sundry Creditors or Sundry Debtors.
               </small>
             )}
           </label>
@@ -1289,10 +1296,29 @@ export default function PurchaseReturn() {
                 updateForm("purchaseLedger", e.target.value)
               }
             >
-              <option>Local Purchase</option>
-              <option>Interstate Purchase</option>
-              <option>Import Purchase</option>
+              <option value="">Select Purchase Ledger</option>
+
+              {purchaseLedgerOptions.map((ledger) => (
+                <option key={ledger.id} value={ledger.name}>
+                  {ledger.name}
+                </option>
+              ))}
+
+              {form.purchaseLedger &&
+                !purchaseLedgerOptions.some(
+                  (ledger) => ledger.name === form.purchaseLedger
+                ) && (
+                  <option value={form.purchaseLedger}>
+                    {form.purchaseLedger}
+                  </option>
+                )}
             </select>
+
+            {!readOnly && purchaseLedgerOptions.length === 0 && (
+              <small style={{ color: "#dc2626" }}>
+                No ledger found under Purchase group.
+              </small>
+            )}
           </label>
 
           <label className="pr-span-1">

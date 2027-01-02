@@ -79,6 +79,93 @@ const newMode = () => ({
 });
 
 /* =====================================================
+   DUE DATE AND DAYS TO GO HELPERS
+===================================================== */
+
+const getInvoiceDueDate = (invoice) => {
+    const existingDueDate =
+        invoice.dueDate ||
+        invoice.due_date ||
+        invoice.creditDate ||
+        invoice.credit_date ||
+        "";
+
+    if (existingDueDate) {
+        return String(existingDueDate).slice(0, 10);
+    }
+
+    const rawCreditDays =
+        invoice.creditDays ?? invoice.credit_days;
+
+    if (
+        rawCreditDays === undefined ||
+        rawCreditDays === null ||
+        rawCreditDays === "" ||
+        !invoice.date
+    ) {
+        return "";
+    }
+
+    const creditDays = Number(rawCreditDays);
+
+    if (!Number.isFinite(creditDays)) {
+        return "";
+    }
+
+    const [year, month, day] = String(invoice.date)
+        .slice(0, 10)
+        .split("-")
+        .map(Number);
+
+    if (!year || !month || !day) return "";
+
+    const dueDate = new Date(
+        Date.UTC(year, month - 1, day)
+    );
+
+    dueDate.setUTCDate(
+        dueDate.getUTCDate() + creditDays
+    );
+
+    return dueDate.toISOString().slice(0, 10);
+};
+
+const getDaysToGo = (dueDate) => {
+    if (!dueDate) return "—";
+
+    const [year, month, day] = String(dueDate)
+        .slice(0, 10)
+        .split("-")
+        .map(Number);
+
+    if (!year || !month || !day) return "—";
+
+    const today = new Date();
+
+    const todayUTC = Date.UTC(
+        today.getFullYear(),
+        today.getMonth(),
+        today.getDate()
+    );
+
+    const dueUTC = Date.UTC(
+        year,
+        month - 1,
+        day
+    );
+
+    const difference = Math.round(
+        (dueUTC - todayUTC) / 86400000
+    );
+
+    if (difference > 1) return `${difference} Days`;
+    if (difference === 1) return "1 Day";
+    if (difference === 0) return "Due Today";
+
+    return `Overdue ${Math.abs(difference)} Days`;
+};
+
+/* =====================================================
    AUTH AND API
 ===================================================== */
 
@@ -540,6 +627,16 @@ function ReceiptEntry({
     const bankOptions = uniqueLedgers.filter(isBankGroupLedger);
     const cashLedger = uniqueLedgers.find(isCashLedger);
 
+<<<<<<< Updated upstream
+=======
+    const ledgerChoices = (item) =>
+        item.mode === "Credit Card"
+            ? uniqueLedgers.filter(
+                (l) => isBankGroupLedger(l) || isCardLedger(l)
+            )
+            : bankOptions;
+
+>>>>>>> Stashed changes
     const ledgerIdFor = (item) =>
         item.mode === "Cash"
             ? String(cashLedger?.id ?? "")
@@ -910,9 +1007,7 @@ function ReceiptEntry({
             </header>
 
             <fieldset className="rc-fieldset" disabled={readOnly}>
-
                 <section className="rc-top">
-
                     <div className="rc-field rc-against">
                         <label>Receipt Against *</label>
 
@@ -977,16 +1072,13 @@ function ReceiptEntry({
                             onChange={(e) => setRemark(e.target.value)}
                         />
                     </div>
-
                 </section>
 
                 <div className="rc-body">
-
                     {(against === "Sales Invoices" ||
                         against === "Debit Notes") && (
 
                         <section className="rc-card">
-
                             <div className="rc-card-head">
                                 <h2>
                                     <IconClipboard />
@@ -1021,6 +1113,8 @@ function ReceiptEntry({
                                         <th>Remark</th>
                                         <th className="rc-right">Total Amt</th>
                                         <th className="rc-right">Pending</th>
+                                        <th>Due Date</th>
+                                        <th>Days to Go</th>
                                         <th className="rc-right rc-settle-th">
                                             Settle Amt
                                         </th>
@@ -1030,6 +1124,9 @@ function ReceiptEntry({
                                 <tbody>
                                     {showInvoices.map((inv) => {
                                         const key = invoiceKey(inv);
+                                        const dueDate = getInvoiceDueDate(inv);
+                                        const daysToGo = getDaysToGo(dueDate);
+                                        const isOverdue = daysToGo.startsWith("Overdue");
 
                                         return (
                                             <tr key={key}>
@@ -1057,6 +1154,22 @@ function ReceiptEntry({
                                                     ₹ {money(inv.pending)}
                                                 </td>
 
+                                                <td className="rc-muted">
+                                                    {showDate(dueDate) || "—"}
+                                                </td>
+
+                                                <td>
+                                                    <span
+                                                        className={
+                                                            isOverdue
+                                                                ? "rc-error"
+                                                                : "rc-muted"
+                                                        }
+                                                    >
+                                                        {daysToGo}
+                                                    </span>
+                                                </td>
+
                                                 <td className="rc-right rc-settle-td">
                                                     <input
                                                         type="number"
@@ -1080,7 +1193,7 @@ function ReceiptEntry({
                                     {showInvoices.length === 0 && (
                                         <tr>
                                             <td
-                                                colSpan="7"
+                                                colSpan="9"
                                                 className="rc-empty"
                                             >
                                                 {!partyId
@@ -1097,7 +1210,6 @@ function ReceiptEntry({
                     )}
 
                     <section className="rc-card">
-
                         <div className="rc-card-head">
                             <h2 className="rc-green">
                                 <IconCoin />
@@ -1390,6 +1502,12 @@ export default function Receipt() {
     });
 
     const loadData = async () => {
+<<<<<<< Updated upstream
+=======
+        // Removed unsupported /apply-advances/ POST request.
+        // This prevents the 405 Method Not Allowed error.
+
+>>>>>>> Stashed changes
         const [m, active, deleted] = await Promise.all([
             request("/masters/"),
             request("/"),
@@ -1950,7 +2068,6 @@ export default function Receipt() {
 
     return (
         <main className="rc-list-page">
-
             <header className="rc-toolbar">
                 <div className="rc-toolbar-left">
                     <h1>
