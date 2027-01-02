@@ -36,15 +36,21 @@ const emptyForm = {
     onSignup(form)   -> called when the form is valid
     onSwitchToLogin  -> called when the "Sign In" tab is clicked
 */
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
 export default function Signup({ onSignup, onSwitchToLogin }) {
 
     const [form, setForm] = useState(emptyForm);
     const [error, setError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState({});
     const [loading, setLoading] = useState(false);
 
     const updateField = (field, value) => {
         setForm((current) => ({ ...current, [field]: value }));
         setError("");
+        setFieldErrors((current) => ({ ...current, [field]: false }));
     };
 
     const handleSubmit = async (event) => {
@@ -57,33 +63,29 @@ export default function Signup({ onSignup, onSwitchToLogin }) {
         const email = form.email.trim();
         const phone = form.phone.trim();
 
-        if (!firstName || !lastName) {
-            setError("Please enter your first and last name.");
-            return;
-        }
+        // check every field, so all wrong inputs turn red together
+        const invalid = {};
 
-        if (!username) {
-            setError("Please enter a username.");
-            return;
-        }
-
+        if (!firstName) invalid.firstName = "Please enter your first and last name.";
+        if (!lastName) invalid.lastName = "Please enter your first and last name.";
+        if (!username) invalid.username = "Please enter a username.";
         if (!/^\S+@\S+\.\S+$/.test(email)) {
-            setError("Please enter a valid email address.");
-            return;
+            invalid.email = "Please enter a valid email address.";
         }
-
         if (phone && !/^[+\d][\d\s-]{7,15}$/.test(phone)) {
-            setError("Please enter a valid phone number.");
-            return;
+            invalid.phone = "Please enter a valid phone number.";
         }
-
         if (form.password.length < 8) {
-            setError("Password must be at least 8 characters.");
-            return;
+            invalid.password = "Password must be at least 8 characters.";
+        }
+        if (!form.confirmPassword || form.password !== form.confirmPassword) {
+            invalid.confirmPassword = "Password and Confirm Password do not match.";
         }
 
-        if (form.password !== form.confirmPassword) {
-            setError("Password and Confirm Password do not match.");
+        setFieldErrors(invalid);
+
+        if (Object.keys(invalid).length) {
+            setError(Object.values(invalid)[0]);
             return;
         }
 
@@ -101,7 +103,18 @@ export default function Signup({ onSignup, onSwitchToLogin }) {
                 });
             }
         } catch (err) {
-            setError(err?.message || "Could not create account. Please try again.");
+            const message = err?.message || "Could not create account. Please try again.";
+            setError(message);
+
+            // mark the inputs named in the server message
+            setFieldErrors({
+                firstName: /first.?name/i.test(message),
+                lastName: /last.?name/i.test(message),
+                username: /user.?name/i.test(message),
+                email: /email/i.test(message),
+                phone: /phone/i.test(message),
+                password: /password/i.test(message)
+            });
         } finally {
             setLoading(false);
         }
@@ -184,6 +197,7 @@ export default function Signup({ onSignup, onSwitchToLogin }) {
 
                             <input
                                 id="firstName"
+                                style={errorBorder(fieldErrors.firstName)}
                                 type="text"
                                 placeholder="John"
                                 autoComplete="given-name"
@@ -203,6 +217,7 @@ export default function Signup({ onSignup, onSwitchToLogin }) {
 
                             <input
                                 id="lastName"
+                                style={errorBorder(fieldErrors.lastName)}
                                 type="text"
                                 placeholder="Doe"
                                 autoComplete="family-name"
@@ -223,6 +238,7 @@ export default function Signup({ onSignup, onSwitchToLogin }) {
 
                         <input
                             id="username"
+                            style={errorBorder(fieldErrors.username)}
                             type="text"
                             placeholder="johndoe"
                             autoComplete="username"
@@ -241,6 +257,7 @@ export default function Signup({ onSignup, onSwitchToLogin }) {
 
                         <input
                             id="signupEmail"
+                            style={errorBorder(fieldErrors.email)}
                             type="email"
                             placeholder="you@example.com"
                             autoComplete="email"
@@ -257,6 +274,7 @@ export default function Signup({ onSignup, onSwitchToLogin }) {
 
                         <input
                             id="phone"
+                            style={errorBorder(fieldErrors.phone)}
                             type="tel"
                             placeholder="+91 9876543210"
                             autoComplete="tel"
@@ -275,6 +293,7 @@ export default function Signup({ onSignup, onSwitchToLogin }) {
 
                         <input
                             id="signupPassword"
+                            style={errorBorder(fieldErrors.password)}
                             type="password"
                             placeholder="••••••••"
                             autoComplete="new-password"
@@ -293,6 +312,7 @@ export default function Signup({ onSignup, onSwitchToLogin }) {
 
                         <input
                             id="confirmPassword"
+                            style={errorBorder(fieldErrors.confirmPassword)}
                             type="password"
                             placeholder="••••••••"
                             autoComplete="new-password"

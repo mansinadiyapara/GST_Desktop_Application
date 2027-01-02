@@ -1,4 +1,5 @@
 from django.apps import apps
+from django.db import transaction
 from django.utils import timezone
 
 from rest_framework import status, viewsets
@@ -6,6 +7,11 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from .cash_payment import (
+    delete_cash_payment,
+    remove_cash_payment,
+    sync_cash_payment,
+)
 from .models import Purchase
 from .serializers import PurchaseSerializer
 
@@ -27,12 +33,24 @@ class PurchaseViewSet(viewsets.ModelViewSet):
 
         return queryset.filter(deleted=False)
 
+    # atomic: if the payment fails, the purchase is not saved either
+    @transaction.atomic
+    def perform_create(self, serializer):
+        sync_cash_payment(serializer.save())
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        sync_cash_payment(serializer.save())
+
+    @transaction.atomic
     def perform_destroy(self, instance):
         instance.deleted = True
         instance.deleted_at = timezone.now()
         instance.save()
+        remove_cash_payment(instance)
 
     @action(detail=True, methods=["post"])
+    @transaction.atomic
     def restore(self, request, pk=None):
         purchase = Purchase.objects.filter(
             pk=pk,
@@ -48,6 +66,7 @@ class PurchaseViewSet(viewsets.ModelViewSet):
         purchase.deleted = False
         purchase.deleted_at = None
         purchase.save()
+        sync_cash_payment(purchase)
 
         return Response(
             PurchaseSerializer(purchase).data,
@@ -55,6 +74,7 @@ class PurchaseViewSet(viewsets.ModelViewSet):
         )
 
     @action(detail=True, methods=["delete"], url_path="permanent-delete")
+    @transaction.atomic
     def permanent_delete(self, request, pk=None):
         purchase = Purchase.objects.filter(
             pk=pk,
@@ -67,6 +87,8 @@ class PurchaseViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
 
+        # the allocation protects the purchase, so delete the payment first
+        delete_cash_payment(purchase)
         purchase.delete()
 
         return Response(

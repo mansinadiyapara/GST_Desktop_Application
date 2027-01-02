@@ -246,7 +246,11 @@ const IconBack = () => (
     </svg>
 );
 
-function DateInput({ value, onChange, className, readOnly }) {
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+function DateInput({ value, onChange, className, readOnly, hasError }) {
     const [text, setText] = useState(showDate(value));
     const picker = useRef(null);
 
@@ -278,7 +282,8 @@ function DateInput({ value, onChange, className, readOnly }) {
                     minWidth: 0,
                     ...(text.length === 8 && !toISODate(text)
                         ? { borderColor: "#dc2626" }
-                        : {})
+                        : {}),
+                    ...errorBorder(hasError)
                 }}
                 onChange={(e) => {
                     const next = maskDate(e.target.value);
@@ -361,6 +366,14 @@ function PaymentEntry({
     const [vNo, setVNo] = useState(data?.voucherNo || voucherNo);
     const [editingNo, setEditingNo] = useState(false);
     const [error, setError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState({});
+
+    const clearErrors = (...names) =>
+        setFieldErrors((current) => {
+            const next = { ...current };
+            names.forEach((name) => delete next[name]);
+            return next;
+        });
 
     const [settle, setSettle] = useState(() => {
         const result = {};
@@ -437,18 +450,26 @@ function PaymentEntry({
             (ledger) => String(ledger.id) === String(item.ledgerId)
         );
 
+    // returns { message, fields } for the first card over its limit
     const limitError = (paidModes) => {
         for (const item of paidModes.filter((m) => isCardMode(m.mode))) {
             const ledger = limitFor(item);
 
             if (!ledger) {
-                return `Unable to check the limit for ${item.mode}. Select the ledger again.`;
+                return {
+                    message: `Unable to check the limit for ${item.mode}. Select the ledger again.`,
+                    fields: [`ledgerId-${item.key}`]
+                };
             }
 
             // every row paid from the same ledger counts
-            const used = paidModes
-                .filter((m) => String(ledgerIdFor(m)) === String(ledger.id))
-                .reduce((total, m) => total + num(m.amount), 0);
+            const sameLedger = paidModes.filter(
+                (m) => String(ledgerIdFor(m)) === String(ledger.id)
+            );
+            const used = sameLedger.reduce(
+                (total, m) => total + num(m.amount),
+                0
+            );
 
             if (Math.round(used * 100) > Math.round(num(ledger.available) * 100)) {
                 const label =
@@ -456,11 +477,14 @@ function PaymentEntry({
                         ? "Insufficient bank balance"
                         : "Credit card limit exceeded";
 
-                return `${label} in ${ledger.name}. Available ₹ ${money(ledger.available)}, entered ₹ ${money(used)}.`;
+                return {
+                    message: `${label} in ${ledger.name}. Available ₹ ${money(ledger.available)}, entered ₹ ${money(used)}.`,
+                    fields: sameLedger.map((m) => `amount-${m.key}`)
+                };
             }
         }
 
-        return "";
+        return null;
     };
 
     const showInvoices = useMemo(() => {
@@ -507,6 +531,14 @@ function PaymentEntry({
 
     useEffect(() => {
         setError("");
+        // amount and settle errors depend on the totals
+        setFieldErrors((current) =>
+            Object.fromEntries(
+                Object.entries(current).filter(
+                    ([name]) => !/^(amount|settle)-/.test(name)
+                )
+            )
+        );
     }, [totalPaid, totalAllocated]);
 
     const autoAllocate = () => {
@@ -535,6 +567,7 @@ function PaymentEntry({
     };
 
     const updateMode = (key, changes) => {
+        clearErrors(...Object.keys(changes).map((name) => `${name}-${key}`));
         setModes((current) =>
             current.map((item) =>
                 item.key === key
@@ -562,6 +595,7 @@ function PaymentEntry({
         setSettle({});
         setModes([newMode()]);
         setError("");
+        setFieldErrors({});
     };
 
     const handleCancel = () => {
@@ -574,80 +608,113 @@ function PaymentEntry({
         toast.error(message);
     };
 
+    // which inputs a server error message is about
+    const serverFieldErrors = (message) => {
+        const text = String(message).toLowerCase();
+        const found = {};
+
+        if (/voucher.*(exist|unique|required)|duplicate.*voucher/.test(text)) {
+            found.vNo = true;
+        }
+        if (/party/.test(text)) found.party = true;
+        if (/\bdate\b/.test(text)) found.date = true;
+
+        if (/bank|cash|credit card|limit/.test(text)) {
+            const named = modes.filter((row) => {
+                const name = uniqueLedgers.find(
+                    (ledger) => String(ledger.id) === String(ledgerIdFor(row))
+                )?.name;
+
+                return name && text.includes(name.toLowerCase());
+            });
+
+            (named.length ? named : modes).forEach((row) => {
+                found[`ledgerId-${row.key}`] = true;
+            });
+        }
+
+        return found;
+    };
+
     const handleSave = async () => {
         if (readOnly) return;
 
         setError("");
 
-        if (!against) {
-            showValidationError("Please select Payment Against.");
-            return;
-        }
+        const invalid = {};
+        let firstError = "";
+        const fail = (fields, message) => {
+            [].concat(fields).forEach((field) => {
+                invalid[field] = true;
+            });
+            firstError ||= message;
+        };
+
+        const amountFields = modes.map((row) => `amount-${row.key}`);
+        const balanceFields = [
+            ...amountFields,
+            ...showInvoices.map((invoice) => `settle-${invoice.id}`)
+        ];
+
+        if (!against) fail("against", "Please select Payment Against.");
 
         const party = partyOptions.find(
             (item) => String(item.id) === String(partyId)
         );
+        if (!party) fail("party", "Please select a valid Party / Ledger.");
+        if (!date) fail("date", "Please enter Payment Date as dd/mm/yy.");
+        if (!vNo.trim()) fail("vNo", "Please enter Voucher No.");
 
-        if (!party) {
-            showValidationError("Please select a valid Party / Ledger.");
-            return;
-        }
+        modes.forEach((row) => {
+            if (num(row.amount) < 0) {
+                fail(`amount-${row.key}`, "Amount cannot be negative.");
+            }
+        });
+        if (totalPaid <= 0) fail(amountFields, "Please enter payment amount.");
 
-        if (!date) {
-            showValidationError("Please enter Payment Date as dd/mm/yy.");
-            return;
-        }
+        showInvoices.forEach((invoice) => {
+            const value = num(settle[invoice.id]);
 
-        if (!vNo.trim()) {
-            showValidationError("Please enter Voucher No.");
-            return;
-        }
+            if (value < 0) {
+                fail(`settle-${invoice.id}`, "Settle amount cannot be negative.");
+            }
+            if (value > num(invoice.pending)) {
+                fail(
+                    `settle-${invoice.id}`,
+                    `Settle amount of invoice ${invoice.invoiceNo} is more than pending.`
+                );
+            }
+        });
 
-        if (totalPaid <= 0) {
-            showValidationError("Please enter payment amount.");
-            return;
-        }
-
-        if (notBalanced) {
-            showValidationError(
+        if (totalPaid > 0 && notBalanced) {
+            fail(
+                balanceFields,
                 `Unallocated Balance must be 0. It is ₹ ${money(unallocated)}.`
             );
-            return;
         }
 
-        const invalidInvoice = showInvoices.find(
-            (invoice) =>
-                num(settle[invoice.id]) > num(invoice.pending)
-        );
+        const paidModes = modes.filter((item) => num(item.amount) > 0);
 
-        if (invalidInvoice) {
-            showValidationError(
-                `Settle amount of invoice ${invalidInvoice.invoiceNo} is more than pending.`
-            );
-            return;
-        }
+        paidModes.forEach((item) => {
+            if (!item.date) {
+                fail(`date-${item.key}`, "Please enter Inst Date as dd/mm/yy.");
+            }
+            if (!ledgerIdFor(item)) {
+                fail(
+                    `ledgerId-${item.key}`,
+                    item.mode === "Cash"
+                        ? "Cash ledger not found. Please create it in Ledger Master."
+                        : "Please select Bank Ledger for every payment mode."
+                );
+            }
+        });
 
-        const paidModes = modes.filter(
-            (item) => num(item.amount) > 0
-        );
+        const overLimit = firstError ? null : limitError(paidModes);
+        if (overLimit) fail(overLimit.fields, overLimit.message);
 
-        const invalidMode = paidModes.find(
-            (item) => !ledgerIdFor(item)
-        );
-
-        if (invalidMode) {
-            showValidationError(
-                invalidMode.mode === "Cash"
-                    ? "Cash ledger not found. Please create it in Ledger Master."
-                    : "Please select Bank Ledger for every payment mode."
-            );
-            return;
-        }
-
-        const overLimit = limitError(paidModes);
-
-        if (overLimit) {
-            showValidationError(overLimit);
+        setFieldErrors(invalid);
+        if (firstError) {
+            showValidationError(firstError);
             return;
         }
 
@@ -684,6 +751,7 @@ function PaymentEntry({
         try {
             await onSave(payload);
         } catch (err) {
+            setFieldErrors(serverFieldErrors(err.message));
             showValidationError(
                 err.message || "Unable to save payment."
             );
@@ -739,7 +807,6 @@ function PaymentEntry({
             next.focus();
             next.select?.();
         } else {
-            // Save stays disabled until an amount is entered
             e.currentTarget.querySelector(".pay-footer .pay-btn-primary")?.focus();
         }
     };
@@ -784,12 +851,19 @@ function PaymentEntry({
                 <div className="pay-voucher">
                     <span>VOUCHER NO</span>
 
-                    <div className="pay-voucher-box">
+                    <div
+                        className="pay-voucher-box"
+                        style={errorBorder(fieldErrors.vNo)}
+                    >
                         {editingNo ? (
                             <input
                                 autoFocus
                                 value={vNo}
-                                onChange={(e) => setVNo(e.target.value)}
+                                style={errorBorder(fieldErrors.vNo)}
+                                onChange={(e) => {
+                                    clearErrors("vNo");
+                                    setVNo(e.target.value);
+                                }}
                                 onBlur={() => setEditingNo(false)}
                                 onKeyDown={(e) =>
                                     e.key === "Enter" &&
@@ -820,7 +894,9 @@ function PaymentEntry({
 
                         <select
                             value={against}
+                            style={errorBorder(fieldErrors.against)}
                             onChange={(e) => {
+                                setFieldErrors({});
                                 setAgainst(e.target.value);
                                 setPartyId("");
                                 setSettle({});
@@ -852,7 +928,11 @@ function PaymentEntry({
 
                         <select
                             value={partyId}
-                            onChange={(e) => setPartyId(e.target.value)}
+                            style={errorBorder(fieldErrors.party)}
+                            onChange={(e) => {
+                                clearErrors("party");
+                                setPartyId(e.target.value);
+                            }}
                         >
                             <option value="">Select Party / Ledger</option>
 
@@ -876,7 +956,11 @@ function PaymentEntry({
                         <DateInput
                             value={date}
                             readOnly={readOnly}
-                            onChange={setDate}
+                            hasError={fieldErrors.date}
+                            onChange={(value) => {
+                                clearErrors("date");
+                                setDate(value);
+                            }}
                         />
                     </div>
 
@@ -964,6 +1048,7 @@ function PaymentEntry({
                                                     step="0.01"
                                                     placeholder="0.00"
                                                     value={settle[invoice.id] ?? ""}
+                                                    style={errorBorder(fieldErrors[`settle-${invoice.id}`])}
                                                     onChange={(e) =>
                                                         setSettle((current) => ({
                                                             ...current,
@@ -1052,6 +1137,7 @@ function PaymentEntry({
                                                 className="pay-cell pay-amount-input"
                                                 placeholder="0.00"
                                                 value={item.amount}
+                                                style={errorBorder(fieldErrors[`amount-${item.key}`])}
                                                 onChange={(e) =>
                                                     updateMode(item.key, {
                                                         amount: e.target.value
@@ -1079,6 +1165,7 @@ function PaymentEntry({
                                                 className="pay-cell"
                                                 value={item.date}
                                                 readOnly={readOnly}
+                                                hasError={fieldErrors[`date-${item.key}`]}
                                                 onChange={(value) =>
                                                     updateMode(item.key, {
                                                         date: value
@@ -1091,6 +1178,7 @@ function PaymentEntry({
                                             <select
                                                 className="pay-cell"
                                                 value={ledgerIdFor(item)}
+                                                style={errorBorder(fieldErrors[`ledgerId-${item.key}`])}
                                                 disabled={item.mode === "Cash"}
                                                 onChange={(e) =>
                                                     updateMode(item.key, {
@@ -1230,7 +1318,6 @@ function PaymentEntry({
                             <button
                                 type="button"
                                 className="pay-btn pay-btn-primary"
-                                disabled={totalPaid <= 0}
                                 onClick={handleSave}
                             >
                                 {mode === "edit" ? "Update (F2)" : "Save (F2)"}
@@ -1293,6 +1380,11 @@ export default function Payment() {
         try {
             setApiError("");
 
+            // adjust old advances against new purchase invoices
+            await apiRequest("/apply-advances/", { method: "POST" }).catch(
+                (err) => toast.error(err.message)
+            );
+
             const [masterData, activeData, deletedData] =
                 await Promise.all([
                     apiRequest("/masters/"),
@@ -1345,7 +1437,10 @@ export default function Payment() {
                 modes: payment.modes || [],
                 totalPaid: num(payment.totalPaid),
                 totalAllocated: num(payment.totalAllocated),
-                unallocated: num(payment.unallocated)
+                unallocated:
+                    Math.round(
+                        (num(payment.totalPaid) - num(payment.totalAllocated)) * 100
+                    ) / 100
             });
 
             setPayments(
@@ -1422,7 +1517,7 @@ export default function Payment() {
         const paid = {};
 
         payments
-            .filter((payment) => payment.against === "Purchase Invoices")
+            .filter((payment) => payment.against !== "Credit Notes")
             .forEach((payment) => {
                 (payment.allocations || []).forEach((allocation) => {
                     paid[allocation.invoiceId] =

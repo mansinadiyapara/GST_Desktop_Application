@@ -1,4 +1,3 @@
-
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import api from "../api/axios";
@@ -126,9 +125,45 @@ const IconCalendar = () => (
   </Icon>
 );
 
+// server field name -> form field
+const API_FIELDS = {
+  party_name: "partyLedger",
+  state_of_supply: "stateOfSupply",
+  return_date: "returnDate",
+  debit_note_no: "debitNoteNo",
+  original_invoice_no: "originalInvoiceNo",
+  round_off: "roundOff",
+};
+
+const ERROR_WORDS = [
+  [/debit note.*(exist|unique)/i, "debitNoteNo"],
+];
+
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// finds which inputs a server error message is about
+const serverFieldErrors = (message) => {
+    const found = {};
+
+    String(message)
+        .split(" | ")
+        .forEach((part) => {
+            const name = /^(\w+):/.exec(part)?.[1];
+            if (API_FIELDS[name]) found[API_FIELDS[name]] = true;
+
+            ERROR_WORDS.forEach(([pattern, field]) => {
+                if (pattern.test(part)) found[field] = true;
+            });
+        });
+
+    return found;
+};
+
 // ---------- DATE INPUT ----------
 
-function DateInput({ value, onChange, className, disabled }) {
+function DateInput({ value, onChange, className, disabled, hasError }) {
   const [text, setText] = useState(showDate(value));
   const picker = useRef(null);
 
@@ -159,6 +194,7 @@ function DateInput({ value, onChange, className, disabled }) {
           minWidth: 0,
           ...(text.length === 8 &&
             !toISODate(text) && { borderColor: "#dc2626" }),
+          ...errorBorder(hasError),
         }}
         onChange={(e) => {
           const next = maskDate(e.target.value);
@@ -477,6 +513,7 @@ export default function PurchaseReturn() {
   const [listError, setListError] = useState("");
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
 
   const [showDeleted, setShowDeleted] = useState(false);
 
@@ -713,6 +750,7 @@ export default function PurchaseReturn() {
   // ---------- START NEW RETURN ----------
 
   function startReturn(purchase) {
+    setFieldErrors({});
     const invoiceFields = purchase
       ? fromInvoice(purchase, purchaseReturns)
       : {
@@ -752,12 +790,21 @@ export default function PurchaseReturn() {
 
   // ---------- CHOOSE ORIGINAL INVOICE ----------
 
+  function clearError(name) {
+    setFieldErrors((current) => {
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
+  }
+
   function chooseInvoice(inwardNo) {
     const purchase = purchases.find((p) => p.inwardNo === inwardNo);
 
     setFormError("");
 
     if (purchase && !editingId) {
+      setFieldErrors({});
       setForm((current) => ({
         ...current,
         ...fromInvoice(purchase, purchaseReturns),
@@ -770,6 +817,7 @@ export default function PurchaseReturn() {
   // ---------- UPDATE FORM ----------
 
   function updateForm(field, value) {
+    clearError(field);
     setFormError("");
 
     setForm((current) => ({
@@ -779,6 +827,7 @@ export default function PurchaseReturn() {
   }
 
   function updateItem(index, field, value) {
+    clearError(`${field}-${form.items[index]?.id}`);
     setFormError("");
 
     setForm((current) => ({
@@ -812,49 +861,63 @@ export default function PurchaseReturn() {
   async function handleSaveReturn() {
     if (saving) return;
 
-    if (!form.partyLedger.trim()) {
-      showFormError("Please select or enter Party Ledger.");
-      return;
-    }
+    const invalid = {};
+    let firstError = "";
+    const fail = (field, message) => {
+        if (field) invalid[field] = true;
+        firstError ||= message;
+    };
 
-    if (!form.returnDate || !form.debitNoteNo.trim()) {
-      showFormError(
-        "Please enter Return Date (dd/mm/yy) and Debit Note Number."
-      );
-      return;
+    if (!form.partyLedger.trim()) {
+      fail("partyLedger", "Please select or enter Party Ledger.");
+    }
+    if (!form.stateOfSupply) {
+      fail("stateOfSupply", "Please select State of Supply.");
+    }
+    if (!form.returnDate) {
+      fail("returnDate", "Please enter Return Date as dd/mm/yy.");
+    }
+    if (!form.debitNoteNo.trim()) {
+      fail("debitNoteNo", "Please enter Debit Note Number.");
     }
 
     if (
-      !form.items.some(
-        (item) => item.itemName.trim() && Number(item.qty) > 0
-      )
+      !form.items.some((item) => item.itemName.trim() && Number(item.qty) > 0)
     ) {
-      showFormError(
+      const row = form.items.find((item) => item.itemName.trim()) || form.items[0];
+
+      fail(
+        row && `${row.itemName.trim() ? "qty" : "itemName"}-${row.id}`,
         "Add at least one item with return quantity greater than zero."
       );
-      return;
     }
 
-    const badHsn = form.items.find(
-      (item) =>
-        item.itemName.trim() &&
-        item.hsnCode &&
-        !/^(\d{4}|\d{6}|\d{8})$/.test(item.hsnCode)
-    );
+    form.items.forEach((item, index) => {
+      if (!item.itemName.trim()) return;
 
-    if (badHsn) {
-      showFormError(
-        `HSN Code of ${badHsn.itemName} must be 4, 6 or 8 digits.`
-      );
-      return;
-    }
+      if (item.hsnCode && !/^(\d{4}|\d{6}|\d{8})$/.test(item.hsnCode)) {
+        fail(
+          `hsnCode-${item.id}`,
+          `HSN Code of ${item.itemName} must be 4, 6 or 8 digits.`
+        );
+      }
+      if (Number(item.qty) < 0) {
+        fail(`qty-${item.id}`, `Quantity of ${item.itemName} cannot be negative.`);
+      }
+      if (Number(item.price) < 0) {
+        fail(`price-${item.id}`, `Price of ${item.itemName} cannot be negative.`);
+      }
+      if (qtyErrors[index]) {
+        fail(
+          `qty-${item.id}`,
+          `Row ${index + 1} (${item.itemName}): ${qtyErrors[index]}.`
+        );
+      }
+    });
 
-    const badRow = qtyErrors.findIndex(Boolean);
-
-    if (badRow !== -1) {
-      showFormError(
-        `Row ${badRow + 1} (${form.items[badRow].itemName}): ${qtyErrors[badRow]}.`
-      );
+    setFieldErrors(invalid);
+    if (firstError) {
+      showFormError(firstError);
       return;
     }
 
@@ -898,6 +961,7 @@ export default function PurchaseReturn() {
         "Unable to save purchase return. Please check the server and try again."
       );
 
+      setFieldErrors(serverFieldErrors(message));
       setFormError(message);
       toast.error(message);
     } finally {
@@ -908,6 +972,7 @@ export default function PurchaseReturn() {
   // ---------- EDIT RETURN ----------
 
   function editReturn(row) {
+    setFieldErrors({});
     setEditingId(row.id);
     setFormError("");
 
@@ -922,6 +987,7 @@ export default function PurchaseReturn() {
   // ---------- VIEW RETURN ----------
 
   function viewReturn(row) {
+    setFieldErrors({});
     setEditingId(null);
     setFormError("");
 
@@ -1239,6 +1305,7 @@ export default function PurchaseReturn() {
             <span>DEBIT NOTE NO</span>
             <input
               value={form.debitNoteNo}
+              style={errorBorder(fieldErrors.debitNoteNo)}
               disabled={readOnly}
               onChange={(e) =>
                 updateForm("debitNoteNo", e.target.value)
@@ -1253,6 +1320,7 @@ export default function PurchaseReturn() {
             <select
               value={form.partyLedger}
               disabled={readOnly}
+              style={errorBorder(fieldErrors.partyLedger)}
               onChange={(e) =>
                 updateForm("partyLedger", e.target.value)
               }
@@ -1312,6 +1380,7 @@ export default function PurchaseReturn() {
             <select
               value={form.stateOfSupply}
               disabled={readOnly}
+              style={errorBorder(fieldErrors.stateOfSupply)}
               onChange={(e) =>
                 updateForm("stateOfSupply", e.target.value)
               }
@@ -1330,6 +1399,7 @@ export default function PurchaseReturn() {
             Return Date *
             <DateInput
               value={form.returnDate}
+              hasError={fieldErrors.returnDate}
               disabled={readOnly}
               onChange={(value) => updateForm("returnDate", value)}
             />
@@ -1340,6 +1410,7 @@ export default function PurchaseReturn() {
             <select
               value={form.originalInvoiceNo}
               disabled={readOnly}
+              style={errorBorder(fieldErrors.originalInvoiceNo)}
               onChange={(e) => chooseInvoice(e.target.value)}
             >
               <option value="">Select Original Invoice</option>
@@ -1407,6 +1478,7 @@ export default function PurchaseReturn() {
                       <input
                         className="pr-cell-input pr-item-name"
                         value={item.itemName}
+                        style={errorBorder(fieldErrors[`itemName-${item.id}`])}
                         disabled={readOnly}
                         onChange={(e) =>
                           updateItem(index, "itemName", e.target.value)
@@ -1473,7 +1545,10 @@ export default function PurchaseReturn() {
                         inputMode="numeric"
                         maxLength="8"
                         placeholder="HSN"
-                        style={{ width: 100 }}
+                        style={{
+                          width: 100,
+                          ...errorBorder(fieldErrors[`hsnCode-${item.id}`]),
+                        }}
                         value={item.hsnCode || ""}
                         disabled={readOnly}
                         onChange={(e) =>
@@ -1498,11 +1573,9 @@ export default function PurchaseReturn() {
                         max={limit?.left}
                         value={item.qty}
                         disabled={readOnly}
-                        style={
-                          qtyErrors[index]
-                            ? { borderColor: "#dc2626" }
-                            : undefined
-                        }
+                        style={errorBorder(
+                          qtyErrors[index] || fieldErrors[`qty-${item.id}`]
+                        )}
                         onChange={(e) =>
                           updateItem(index, "qty", e.target.value)
                         }
@@ -1538,6 +1611,7 @@ export default function PurchaseReturn() {
                         min="0"
                         step="0.01"
                         value={item.price}
+                        style={errorBorder(fieldErrors[`price-${item.id}`])}
                         disabled={readOnly}
                         onChange={(e) =>
                           updateItem(index, "price", e.target.value)
@@ -1641,6 +1715,7 @@ export default function PurchaseReturn() {
               <input
                 type="number"
                 step="0.01"
+                style={errorBorder(fieldErrors.roundOff)}
                 value={
                   form.autoRoundOff
                     ? roundOffValue.toFixed(2)

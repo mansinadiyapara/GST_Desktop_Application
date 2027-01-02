@@ -346,11 +346,15 @@ const normalizeInvoice = (invoice, documentType) => {
     };
 };
 
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
 /* ==============================
    DATE BOX (dd/mm/yy)
 ============================== */
 
-function DateInput({ value, onChange, className, readOnly }) {
+function DateInput({ value, onChange, className, readOnly, hasError }) {
     const [text, setText] = useState(showDate(value));
     const picker = useRef(null);
 
@@ -384,6 +388,7 @@ function DateInput({ value, onChange, className, readOnly }) {
                     ...(text.length === 8 && !toISODate(text)
                         ? { borderColor: "#dc2626" }
                         : {}),
+                    ...errorBorder(hasError),
                 }}
                 onChange={(e) => {
                     const next = maskDate(e.target.value);
@@ -523,6 +528,15 @@ function ReceiptEntry({
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
 
+    const [fieldErrors, setFieldErrors] = useState({});
+
+    const clearErrors = (...names) =>
+        setFieldErrors((current) => {
+            const next = { ...current };
+            names.forEach((name) => delete next[name]);
+            return next;
+        });
+
     const showError = (message) => {
         setError(message);
         toast.error(message);
@@ -600,12 +614,21 @@ function ReceiptEntry({
 
     useEffect(() => {
         setError("");
+        // amount and settle errors depend on the totals
+        setFieldErrors((current) =>
+            Object.fromEntries(
+                Object.entries(current).filter(
+                    ([name]) => !/^(amount|settle)-/.test(name)
+                )
+            )
+        );
     }, [totalReceived, totalAllocated]);
 
     const autoAllocate = () => {
         if (readOnly) return;
 
         if (!partyId) {
+            setFieldErrors({ party: true });
             showError("Please select Customer / Ledger first.");
             return;
         }
@@ -633,6 +656,7 @@ function ReceiptEntry({
     };
 
     const updateMode = (key, changes) => {
+        clearErrors(...Object.keys(changes).map((name) => `${name}-${key}`));
         setModes((current) =>
             current.map((m) =>
                 m.key === key
@@ -662,6 +686,7 @@ function ReceiptEntry({
         setSettle({});
         setModes([newMode()]);
         setError("");
+        setFieldErrors({});
     };
 
     const handleCancel = () => {
@@ -672,68 +697,111 @@ function ReceiptEntry({
         }
     };
 
+    // which inputs a server error message is about
+    const serverFieldErrors = (message) => {
+        const text = String(message).toLowerCase();
+        const found = {};
+
+        if (/voucher.*(exist|unique|required)|duplicate.*voucher/.test(text)) {
+            found.vNo = true;
+        }
+        if (/party|customer/.test(text)) found.party = true;
+        if (/\bdate\b/.test(text)) found.date = true;
+
+        if (/bank|cash|credit card|limit/.test(text)) {
+            const named = modes.filter((row) => {
+                const name = uniqueLedgers.find(
+                    (ledger) => String(ledger.id) === String(ledgerIdFor(row))
+                )?.name;
+
+                return name && text.includes(name.toLowerCase());
+            });
+
+            (named.length ? named : modes).forEach((row) => {
+                found[`ledgerId-${row.key}`] = true;
+            });
+        }
+
+        return found;
+    };
+
     const handleSave = async () => {
         if (readOnly || saving) return;
 
         setError("");
 
-        if (!partyId) {
-            showError("Please select Customer / Ledger.");
-            return;
-        }
+        const invalid = {};
+        let firstError = "";
+        const fail = (fields, message) => {
+            [].concat(fields).forEach((field) => {
+                invalid[field] = true;
+            });
+            firstError ||= message;
+        };
 
-        if (!date) {
-            showError("Please enter Receipt Date as dd/mm/yy.");
-            return;
-        }
+        const amountFields = modes.map((row) => `amount-${row.key}`);
+        const balanceFields = [
+            ...amountFields,
+            ...showInvoices.map((invoice) => `settle-${invoiceKey(invoice)}`)
+        ];
 
-        if (!vNo.trim()) {
-            showError("Please enter Voucher No.");
-            return;
-        }
+        if (!partyId) fail("party", "Please select Customer / Ledger.");
+        if (!date) fail("date", "Please enter Receipt Date as dd/mm/yy.");
+        if (!vNo.trim()) fail("vNo", "Please enter Voucher No.");
 
-        if (totalReceived <= 0) {
-            showError("Please enter receipt amount.");
-            return;
-        }
+        modes.forEach((row) => {
+            if (num(row.amount) < 0) {
+                fail(`amount-${row.key}`, "Amount cannot be negative.");
+            }
+        });
+        if (totalReceived <= 0) fail(amountFields, "Please enter receipt amount.");
 
-        if (notBalanced) {
-            showError(
+        showInvoices.forEach((invoice) => {
+            const value = num(settle[invoiceKey(invoice)]);
+
+            if (value < 0) {
+                fail(`settle-${invoiceKey(invoice)}`, "Settle amount cannot be negative.");
+            }
+            if (value > num(invoice.pending)) {
+                fail(
+                    `settle-${invoiceKey(invoice)}`,
+                    `Settle amount of invoice ${invoice.invoiceNo} is more than pending.`
+                );
+            }
+        });
+
+        if (totalReceived > 0 && notBalanced) {
+            fail(
+                balanceFields,
                 `Unallocated Balance must be 0. It is ₹ ${money(unallocated)}.`
             );
-            return;
         }
-
-        if (totalAllocated > totalReceived) {
-            showError(
+        if (totalReceived > 0 && totalAllocated > totalReceived) {
+            fail(
+                balanceFields,
                 "Total allocated amount cannot be more than total received."
             );
-            return;
         }
 
-        const over = showInvoices.find(
-            (inv) =>
-                num(settle[invoiceKey(inv)]) >
-                num(inv.pending)
-        );
+        const paidModes = modes.filter((item) => num(item.amount) > 0);
 
-        if (over) {
-            showError(
-                `Settle amount of ${over.invoiceNo} is more than pending.`
-            );
-            return;
-        }
+        paidModes.forEach((item) => {
+            if (!item.date) {
+                fail(`date-${item.key}`, "Please enter Inst Date as dd/mm/yy.");
+            }
+            if (!ledgerIdFor(item)) {
+                fail(
+                    `ledgerId-${item.key}`,
+                    item.mode === "Cash"
+                        ? "Cash ledger not found. Please create it in Ledger Master."
+                        : "Please select Bank Ledger for every receipt mode."
+                );
+            }
+        });
 
-        const paidModes = modes.filter((m) => num(m.amount) > 0);
-
-        const invalidMode = paidModes.find((m) => !ledgerIdFor(m));
-
-        if (invalidMode) {
-            showError(
-                invalidMode.mode === "Cash"
-                    ? "Cash ledger not found. Please create it in Ledger Master."
-                    : "Please select Bank Ledger for every receipt mode."
-            );
+        setFieldErrors(invalid);
+        if (firstError) {
+            showError(firstError);
             return;
         }
 
@@ -801,9 +869,11 @@ function ReceiptEntry({
             const message = await onSave(payload);
 
             if (message) {
+                setFieldErrors(serverFieldErrors(message));
                 showError(message);
             }
         } catch (err) {
+            setFieldErrors(serverFieldErrors(err.message));
             showError(err.message || "Unable to save receipt.");
         } finally {
             setSaving(false);
@@ -894,12 +964,19 @@ function ReceiptEntry({
                 <div className="rc-voucher">
                     <span>VOUCHER NO</span>
 
-                    <div className="rc-voucher-box">
+                    <div
+                        className="rc-voucher-box"
+                        style={errorBorder(fieldErrors.vNo)}
+                    >
                         {editingNo ? (
                             <input
                                 autoFocus
                                 value={vNo}
-                                onChange={(e) => setVNo(e.target.value)}
+                                style={errorBorder(fieldErrors.vNo)}
+                                onChange={(e) => {
+                                    clearErrors("vNo");
+                                    setVNo(e.target.value);
+                                }}
                                 onBlur={() => setEditingNo(false)}
                                 onKeyDown={(e) =>
                                     e.key === "Enter" && setEditingNo(false)
@@ -932,6 +1009,7 @@ function ReceiptEntry({
                         <select
                             value={against}
                             onChange={(e) => {
+                                setFieldErrors({});
                                 setAgainst(e.target.value);
                                 setSettle({});
                                 setError("");
@@ -950,7 +1028,9 @@ function ReceiptEntry({
 
                         <select
                             value={partyId}
+                            style={errorBorder(fieldErrors.party)}
                             onChange={(e) => {
+                                clearErrors("party");
                                 setPartyId(e.target.value);
                                 setSettle({});
                             }}
@@ -976,7 +1056,11 @@ function ReceiptEntry({
                         <DateInput
                             value={date}
                             readOnly={readOnly}
-                            onChange={setDate}
+                            hasError={fieldErrors.date}
+                            onChange={(value) => {
+                                clearErrors("date");
+                                setDate(value);
+                            }}
                         />
                     </div>
 
@@ -1078,6 +1162,7 @@ function ReceiptEntry({
                                                         step="0.01"
                                                         placeholder="0.00"
                                                         value={settle[key] ?? ""}
+                                                        style={errorBorder(fieldErrors[`settle-${key}`])}
                                                         onChange={(e) =>
                                                             setSettle((cur) => ({
                                                                 ...cur,
@@ -1172,6 +1257,7 @@ function ReceiptEntry({
                                                 className="rc-cell rc-amount-input"
                                                 placeholder="0.00"
                                                 value={m.amount}
+                                                style={errorBorder(fieldErrors[`amount-${m.key}`])}
                                                 onChange={(e) =>
                                                     updateMode(m.key, {
                                                         amount: e.target.value,
@@ -1199,6 +1285,7 @@ function ReceiptEntry({
                                                 className="rc-cell"
                                                 value={m.date}
                                                 readOnly={readOnly}
+                                                hasError={fieldErrors[`date-${m.key}`]}
                                                 onChange={(value) =>
                                                     updateMode(m.key, {
                                                         date: value,
@@ -1211,6 +1298,7 @@ function ReceiptEntry({
                                             <select
                                                 className="rc-cell"
                                                 value={ledgerIdFor(m)}
+                                                style={errorBorder(fieldErrors[`ledgerId-${m.key}`])}
                                                 disabled={m.mode === "Cash"}
                                                 onChange={(e) =>
                                                     updateMode(m.key, {
@@ -1340,7 +1428,7 @@ function ReceiptEntry({
                             <button
                                 type="button"
                                 className="rc-btn rc-btn-primary"
-                                disabled={totalReceived <= 0 || saving}
+                                disabled={saving}
                                 onClick={handleSave}
                             >
                                 {saving

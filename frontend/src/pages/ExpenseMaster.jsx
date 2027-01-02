@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import "../css/ExpenseMaster.css";
@@ -218,11 +217,15 @@ const IconClose = () => (
     </svg>
 );
 
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
 /* =====================================================
    DATE INPUT
 ===================================================== */
 
-function DateInput({ value, onChange, className }) {
+function DateInput({ value, onChange, className, hasError }) {
     const [text, setText] = useState(formatDate(value));
     const pickerRef = useRef(null);
 
@@ -256,7 +259,8 @@ function DateInput({ value, onChange, className }) {
                 style={{
                     flex: 1,
                     minWidth: 0,
-                    ...(invalid && { borderColor: "#dc2626" })
+                    ...(invalid && { borderColor: "#dc2626" }),
+                    ...errorBorder(hasError)
                 }}
                 onChange={(e) => handleType(e.target.value)}
                 onBlur={() => !invalid && setText(formatDate(parseDate(text)))}
@@ -335,6 +339,14 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
     );
 
     const [error, setError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState({});
+
+    const clearErrors = (...names) =>
+        setFieldErrors((current) => {
+            const next = { ...current };
+            names.forEach((name) => delete next[name]);
+            return next;
+        });
 
     const cashLedgers = bankLedgers.filter(isCashLedger);
     const otherLedgers = bankLedgers.filter((l) => !isCashLedger(l));
@@ -357,6 +369,17 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
         payLines.reduce((sum, p) => sum + num(p.amount), 0)
     );
 
+    // "paid more than expense" depends on the totals
+    useEffect(() => {
+        setFieldErrors((current) =>
+            Object.fromEntries(
+                Object.entries(current).filter(
+                    ([name]) => !name.startsWith("amount-")
+                )
+            )
+        );
+    }, [totalPaid, totalExpense]);
+
     const newPayDate = mode === "edit" ? todayISO() : "";
 
     const accounting =
@@ -368,10 +391,12 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                     ? { text: "Partially Paid", cls: "partial" }
                     : { text: "Fully Paid", cls: "paid" };
 
-    const updateLine = (key, changes) =>
+    const updateLine = (key, changes) => {
+        clearErrors(...Object.keys(changes).map((name) => `${name}-${key}`));
         setLines((cur) =>
             cur.map((l) => l.key === key ? { ...l, ...changes } : l)
         );
+    };
 
     const removeLine = (key) =>
         setLines((cur) => {
@@ -379,10 +404,12 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
             return rest.length ? rest : [newLine()];
         });
 
-    const updatePay = (key, changes) =>
+    const updatePay = (key, changes) => {
+        clearErrors(...Object.keys(changes).map((name) => `${name}-${key}`));
         setPayLines((cur) =>
             cur.map((p) => p.key === key ? { ...p, ...changes } : p)
         );
+    };
 
     const removePay = (key) =>
         setPayLines((cur) => cur.filter((p) => p.key !== key));
@@ -392,6 +419,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
     const payFull = () => {
         if (totalExpense <= 0) {
             const message = "Enter expense amount first.";
+            setFieldErrors({ [`taxable-${lines[0].key}`]: true });
             setError(message);
             toast.error(message);
             return;
@@ -421,11 +449,40 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
         setLines([newLine()]);
         setPayLines([]);
         setError("");
+        setFieldErrors({});
     };
 
     const handleCancel = () => {
         if (onCancel) onCancel();
         else resetForm();
+    };
+
+    // which inputs a server error message is about
+    const serverFieldErrors = (message) => {
+        const text = String(message).toLowerCase();
+        const found = {};
+
+        if (/voucher.*(exist|unique|required)|duplicate.*voucher/.test(text)) {
+            found.vNo = true;
+        }
+        if (/paid to|vendor/.test(text)) found.party = true;
+        if (/\bdate\b/.test(text)) found.date = true;
+
+        if (/bank|cash|credit card|limit/.test(text)) {
+            const named = payLines.filter((row) => {
+                const name = bankLedgers.find(
+                    (ledger) => String(ledger.id) === String(ledgerIdFor(row))
+                )?.name;
+
+                return name && text.includes(name.toLowerCase());
+            });
+
+            (named.length ? named : payLines).forEach((row) => {
+                found[`ledgerId-${row.key}`] = true;
+            });
+        }
+
+        return found;
     };
 
     /* SAVE */
@@ -438,55 +495,67 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
             toast.error(message);
         };
 
+        const invalid = {};
+        let firstError = "";
+        const fail = (fields, message) => {
+            [].concat(fields).forEach((field) => {
+                invalid[field] = true;
+            });
+            firstError ||= message;
+        };
+
+        // the date box marks itself when the text is not a date
         if (document.querySelector('.ex-page [aria-invalid="true"]')) {
-            showError("Enter dates as dd/mm/yy.");
-            return;
+            fail([], "Enter dates as dd/mm/yy.");
         }
+        if (!date) fail("date", "Please select Expense Date.");
+        if (!vNo.trim()) fail("vNo", "Please enter Voucher No.");
 
-        if (!date) {
-            showError("Please select Expense Date.");
-            return;
-        }
-
-        if (!vNo.trim()) {
-            showError("Please enter Voucher No.");
-            return;
-        }
-
-        const filled = lines.filter(
-            (l) => l.category || num(l.taxable) > 0
-        );
+        const filled = lines.filter((l) => l.category || num(l.taxable) !== 0);
 
         if (filled.length === 0) {
-            showError("Please add at least one expense line.");
-            return;
-        }
-
-        const bad = filled.find(
-            (l) => !l.category || !(num(l.taxable) > 0)
-        );
-
-        if (bad) {
-            showError(
-                "Each expense line needs a Category and a Taxable Amount."
+            fail(
+                [`category-${lines[0].key}`, `taxable-${lines[0].key}`],
+                "Please add at least one expense line."
             );
-            return;
         }
 
-        if (totalPaid > totalExpense + 0.005) {
-            showError("Total paid cannot be more than total expense.");
-            return;
-        }
+        filled.forEach((l) => {
+            const message = "Each expense line needs a Category and a Taxable Amount.";
+
+            if (!l.category) fail(`category-${l.key}`, message);
+            if (!(num(l.taxable) > 0)) fail(`taxable-${l.key}`, message);
+        });
+
+        payLines.forEach((p) => {
+            if (num(p.amount) < 0) {
+                fail(`amount-${p.key}`, "Paid amount cannot be negative.");
+            }
+        });
 
         const paid = payLines.filter((p) => num(p.amount) > 0);
-        const missing = paid.find((p) => !ledgerIdFor(p));
 
-        if (missing) {
-            showError(
-                missing.mode === "Cash"
-                    ? "Cash ledger not found. Please create it in Ledger Master."
-                    : "Select Bank in every payment line."
+        if (totalPaid > totalExpense + 0.005) {
+            fail(
+                paid.map((p) => `amount-${p.key}`),
+                "Total paid cannot be more than total expense."
             );
+        }
+
+        paid.forEach((p) => {
+            if (!ledgerIdFor(p)) {
+                fail(
+                    `ledgerId-${p.key}`,
+                    p.mode === "Cash"
+                        ? "Cash ledger not found. Please create it in Ledger Master."
+                        : "Select Bank in every payment line."
+                );
+            }
+        });
+
+        setFieldErrors(invalid);
+        if (firstError) {
+            showError(firstError);
             return;
         }
 
@@ -518,6 +587,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
             const message = await onSave(payload);
 
             if (message) {
+                setFieldErrors(serverFieldErrors(message));
                 setError(message);
                 toast.error(message);
             } else {
@@ -529,6 +599,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
             }
         } catch (err) {
             const message = err.message || "Unable to save expense.";
+            setFieldErrors(serverFieldErrors(message));
             setError(message);
             toast.error(message);
         } finally {
@@ -607,14 +678,23 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                             autoFocus
                             className="ex-voucher-input"
                             value={vNo}
-                            onChange={(e) => setVNo(e.target.value)}
+                            style={errorBorder(fieldErrors.vNo)}
+                            onChange={(e) => {
+                                clearErrors("vNo");
+                                setVNo(e.target.value);
+                            }}
                             onBlur={() => setEditingNo(false)}
                             onKeyDown={(e) =>
                                 e.key === "Enter" && setEditingNo(false)
                             }
                         />
                     ) : (
-                        <strong className="ex-voucher-box">{vNo}</strong>
+                        <strong
+                            className="ex-voucher-box"
+                            style={errorBorder(fieldErrors.vNo)}
+                        >
+                            {vNo}
+                        </strong>
                     )}
 
                     {!readOnly && (
@@ -633,7 +713,14 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                 <section className="ex-top">
                     <div className="ex-field ex-date">
                         <label>Expense Date *</label>
-                        <DateInput value={date} onChange={setDate} />
+                        <DateInput
+                            value={date}
+                            hasError={fieldErrors.date}
+                            onChange={(value) => {
+                                clearErrors("date");
+                                setDate(value);
+                            }}
+                        />
                     </div>
 
                     <div className="ex-field ex-grow-2">
@@ -642,7 +729,11 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                         <select
                             className="ex-input"
                             value={vendor}
-                            onChange={(e) => setVendor(e.target.value)}
+                            style={errorBorder(fieldErrors.party)}
+                            onChange={(e) => {
+                                clearErrors("party");
+                                setVendor(e.target.value);
+                            }}
                         >
                             <option value="">Select Ledger...</option>
 
@@ -728,6 +819,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                             <select
                                                 className="ex-input"
                                                 value={line.category}
+                                                style={errorBorder(fieldErrors[`category-${line.key}`])}
                                                 onChange={(e) =>
                                                     updateLine(line.key, {
                                                         category: e.target.value
@@ -768,6 +860,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                 className="ex-input ex-num"
                                                 placeholder="0.00"
                                                 value={line.taxable}
+                                                style={errorBorder(fieldErrors[`taxable-${line.key}`])}
                                                 onChange={(e) =>
                                                     updateLine(line.key, {
                                                         taxable: e.target.value
@@ -906,6 +999,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                 <select
                                                     className="ex-input"
                                                     value={ledgerIdFor(p)}
+                                                    style={errorBorder(fieldErrors[`ledgerId-${p.key}`])}
                                                     disabled={p.mode === "Cash"}
                                                     onChange={(e) =>
                                                         updatePay(p.key, {
@@ -964,6 +1058,7 @@ function ExpenseEntry({ mode = "add", data = null, masters, onSave, onCancel }) 
                                                     className="ex-input ex-num"
                                                     placeholder="0.00"
                                                     value={p.amount}
+                                                style={errorBorder(fieldErrors[`amount-${p.key}`])}
                                                     onChange={(e) =>
                                                         updatePay(p.key, {
                                                             amount: e.target.value

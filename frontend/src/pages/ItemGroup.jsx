@@ -54,6 +54,41 @@ const sendJson = (url, body = {}) =>
 const toastError = (message) =>
     toast.error(message, { toastId: message });
 
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// Django field name -> form field name
+const API_FIELDS = {
+    group_name: "groupName",
+    parent: "parentGroup",
+    hsn: "hsn",
+    gst: "gst",
+};
+
+// words in a Django message -> form field name (first match wins)
+const ERROR_WORDS = [
+    [/parent/i, "parentGroup"],
+    [/hsn/i, "hsn"],
+    [/gst/i, "gst"],
+    [/name/i, "groupName"],
+];
+
+// finds which inputs a Django error response is about
+const serverFieldErrors = (data) => {
+    const found = {};
+
+    Object.keys(data || {}).forEach((key) => {
+        if (API_FIELDS[key]) found[API_FIELDS[key]] = true;
+    });
+
+    const message = String(data?.error || data?.message || "");
+    const match = ERROR_WORDS.find(([pattern]) => pattern.test(message));
+    if (match) found[match[1]] = true;
+
+    return found;
+};
+
 function ItemGroup() {
 
     // Move to the next input when Enter is pressed
@@ -102,6 +137,7 @@ const handleEnterKey = (e) => {
     const [search, setSearch] = useState("");
     const [showDeleted, setShowDeleted] = useState(false);
     const [error, setError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState({});
 
     // show the error in the panel and as a toast
     const showError = (message) => {
@@ -171,6 +207,7 @@ const handleEnterKey = (e) => {
         setForm({ ...emptyGroup });
         setSelectedGroup(null);
         setError("");
+        setFieldErrors({});
         setPanel("add");
     };
 
@@ -187,6 +224,7 @@ const handleEnterKey = (e) => {
         });
 
         setError("");
+        setFieldErrors({});
         setPanel("edit");
     };
 
@@ -212,6 +250,7 @@ const handleEnterKey = (e) => {
         }));
 
         setError("");
+        setFieldErrors(prev => ({ ...prev, [name]: false }));
     };
 
     // ---------- CLOSE PANEL ----------
@@ -220,23 +259,15 @@ const handleEnterKey = (e) => {
         setSelectedGroup(null);
         setForm({ ...emptyGroup });
         setError("");
+        setFieldErrors({});
     };
 
     // ---------- ADD / UPDATE ----------
     const handleSave = async (e) => {
         e.preventDefault();
 
-        if (!form.groupName.trim()) {
-            showError("Group Name is required.");
-            return;
-        }
-
-        if (!isUnregistered && (!form.gst || !gstOptions.includes(form.gst))) {
-            showError(
-                "Please select a valid GST rate for this company."
-            );
-            return;
-        }
+        // check every field, so all wrong inputs turn red together
+        const invalid = {};
 
         const duplicate = groups.some(group =>
             !group.deleted &&
@@ -245,8 +276,24 @@ const handleEnterKey = (e) => {
             group.id !== selectedGroup?.id
         );
 
-        if (duplicate) {
-            showError("This group name already exists.");
+        if (!form.groupName.trim()) {
+            invalid.groupName = "Group Name is required.";
+        } else if (duplicate) {
+            invalid.groupName = "This group name already exists.";
+        }
+
+        if (!isUnregistered && form.hsn && !/^(\d{4}|\d{6}|\d{8})$/.test(form.hsn)) {
+            invalid.hsn = "HSN/SAC must be 4, 6 or 8 digits.";
+        }
+
+        if (!isUnregistered && (!form.gst || !gstOptions.includes(form.gst))) {
+            invalid.gst = "Please select a valid GST rate for this company.";
+        }
+
+        setFieldErrors(invalid);
+
+        if (Object.keys(invalid).length) {
+            showError(Object.values(invalid)[0]);
             return;
         }
 
@@ -274,6 +321,8 @@ const handleEnterKey = (e) => {
 
             if (!res.ok) {
                 const data = await res.json();
+
+                setFieldErrors(serverFieldErrors(data));
 
                 showError(
                     data.error ||
@@ -719,6 +768,7 @@ const handleEnterKey = (e) => {
                             <input
                                 type="text"
                                 name="groupName"
+                                style={errorBorder(fieldErrors.groupName)}
                                 placeholder="E.g., Hardware"
                                 value={form.groupName}
                                 onChange={handleChange}
@@ -732,6 +782,7 @@ const handleEnterKey = (e) => {
 
                             <select
                                 name="parentGroup"
+                                style={errorBorder(fieldErrors.parentGroup)}
                                 value={form.parentGroup}
                                 onChange={handleChange}
                                 onKeyDown={handleEnterKey}
@@ -762,6 +813,7 @@ const handleEnterKey = (e) => {
                                     <input
                                         type="text"
                                         name="hsn"
+                                        style={errorBorder(fieldErrors.hsn)}
                                         placeholder={isUnregistered ? "Not applicable" : "E.G., 8443"}
                                         value={isUnregistered ? "" : form.hsn}
                                         maxLength={8}
@@ -776,6 +828,7 @@ const handleEnterKey = (e) => {
 
                                     <select
                                         name="gst"
+                                        style={errorBorder(fieldErrors.gst)}
                                         value={isUnregistered ? "" : form.gst}
                                         onChange={handleChange}
                                         onKeyDown={handleEnterKey}

@@ -165,6 +165,10 @@ const djangoError = (data) => {
     return "Unable to save company.";
 };
 
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
 function CompanyMaster() {
 
     const handleEnterKey = (e) => {
@@ -284,6 +288,8 @@ function CompanyMaster() {
             ...prev,
             [name]: "",
             ...(name === "state" ? { city: "" } : {}),
+            ...(name === "stateCode" ? { state: "" } : {}),
+            ...(name === "validFrom" ? { validTo: "" } : {}),
             ...(name === "gstin" ? { pan: "", state: "", city: "" } : {}),
             ...(name === "registrationType" ? { gstin: "", pan: "" } : {})
         }));
@@ -560,6 +566,18 @@ function CompanyMaster() {
 
                 toast.error(djangoError(error.response.data));
 
+                // mark the fields that Django rejected
+                const data = error.response.data;
+                if (data && typeof data === "object") {
+                    const serverErrors = {};
+                    Object.entries(data).forEach(([key, messages]) => {
+                        if (key in emptyCompany) {
+                            serverErrors[key] = [messages].flat().join(" ");
+                        }
+                    });
+                    setErrors(serverErrors);
+                }
+
             } else {
 
                 console.log("CONNECTION ERROR:", error.message);
@@ -680,6 +698,10 @@ function CompanyMaster() {
         </label>
     );
 
+    // state errors are checked live, while the user types
+    const mismatch = stateMismatch(form);
+    const gstinMismatch = mismatch.startsWith("GSTIN");
+
     // Company form
     const CompanyForm = ({ readOnly = false } = {}) => (
 
@@ -697,6 +719,7 @@ function CompanyMaster() {
 
                         <input
                             name="companyName"
+                            style={errorBorder(errors.companyName)}
                             value={form.companyName}
                             onChange={handleChange}
                             readOnly={readOnly}
@@ -713,11 +736,16 @@ function CompanyMaster() {
 
                         <textarea
                             name="address"
+                            style={errorBorder(errors.address)}
                             value={form.address}
                             onChange={handleChange}
                             readOnly={readOnly}
                             onKeyDown={handleEnterKey}
                         />
+
+                        {errors.address && (
+                            <small className="error">{errors.address}</small>
+                        )}
 
                         <div className="field-row three">
 
@@ -725,6 +753,7 @@ function CompanyMaster() {
                                 <label>Pincode</label>
                                 <input
                                     name="pincode"
+                                    style={errorBorder(errors.pincode)}
                                     value={form.pincode}
                                     onChange={handleChange}
                                     readOnly={readOnly}
@@ -742,6 +771,7 @@ function CompanyMaster() {
                                 <label>City</label>
                                 <input
                                     name="city"
+                                    style={errorBorder(errors.city)}
                                     value={form.city}
                                     onChange={handleChange}
                                     onBlur={() => setErrors(prev => ({
@@ -761,6 +791,7 @@ function CompanyMaster() {
                                 <label>State</label>
                                 <select
                                     name="state"
+                                    style={errorBorder(errors.state || (mismatch && !gstinMismatch))}
                                     value={form.state}
                                     onChange={handleChange}
                                     disabled={readOnly}
@@ -788,17 +819,23 @@ function CompanyMaster() {
                                 <label>Contact / Mobile</label>
                                 <input
                                     name="contact"
+                                    style={errorBorder(errors.contact)}
                                     value={form.contact}
                                     onChange={handleChange}
                                     readOnly={readOnly}
                                     onKeyDown={handleEnterKey}
                                 />
+
+                                {errors.contact && (
+                                    <small className="error">{errors.contact}</small>
+                                )}
                             </div>
 
                             <div>
                                 <label>Email</label>
                                 <input
                                     name="email"
+                                    style={errorBorder(errors.email)}
                                     value={form.email}
                                     onChange={handleChange}
                                     readOnly={readOnly}
@@ -828,6 +865,7 @@ function CompanyMaster() {
 
                                 <select
                                     name="registrationType"
+                                    style={errorBorder(errors.registrationType)}
                                     value={form.registrationType}
                                     onChange={handleChange}
                                     disabled={readOnly}
@@ -864,7 +902,7 @@ function CompanyMaster() {
                                     disabled={form.registrationType === "Unregistered"}
                                     style={form.registrationType === "Unregistered"
                                         ? { background: "#f3f4f6", cursor: "not-allowed" }
-                                        : undefined}
+                                        : errorBorder(errors.gstin || gstinMismatch)}
                                     onKeyDown={handleEnterKey}
                                 />
 
@@ -885,6 +923,7 @@ function CompanyMaster() {
 
                                 <select
                                     name="stateCode"
+                                    style={errorBorder(errors.stateCode || mismatch)}
                                     value={form.stateCode}
                                     onChange={handleChange}
                                     disabled={readOnly}
@@ -911,6 +950,7 @@ function CompanyMaster() {
 
                                 <input
                                     name="pan"
+                                    style={errorBorder(errors.pan)}
                                     value={form.pan}
                                     onChange={handleChange}
                                     readOnly={readOnly}
@@ -935,6 +975,7 @@ function CompanyMaster() {
                                     inputMode="numeric"
                                     placeholder="dd/mm/yy"
                                     name="validFrom"
+                                    style={errorBorder(errors.validFrom)}
                                     value={form.validFrom}
                                     onChange={handleChange}
                                     readOnly={readOnly}
@@ -954,6 +995,7 @@ function CompanyMaster() {
                                     inputMode="numeric"
                                     placeholder="dd/mm/yy"
                                     name="validTo"
+                                    style={errorBorder(errors.validTo)}
                                     value={form.validTo}
                                     onChange={handleChange}
                                     readOnly={readOnly}

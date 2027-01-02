@@ -157,6 +157,55 @@ const ReadCheck = ({ label, checked }) => (
     </label>
 );
 
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// Django field name -> form field name
+const API_FIELDS = {
+    name: "name",
+    sku: "sku",
+    group: "group",
+    uom: "uom",
+    hsn: "hsn",
+    gst_rate: "gstRate",
+    sales_price: "salesPrice",
+    purchase_price: "purchasePrice",
+    opening_qty: "openingQty",
+    valuation_rate: "valuationRate",
+    reorder_level: "reorderLevel",
+};
+
+// words in a Django message -> form field name (first match wins)
+const ERROR_WORDS = [
+    [/sku/i, "sku"],
+    [/hsn/i, "hsn"],
+    [/gst/i, "gstRate"],
+    [/uom|unit/i, "uom"],
+    [/sales.?price/i, "salesPrice"],
+    [/purchase.?price/i, "purchasePrice"],
+    [/opening/i, "openingQty"],
+    [/valuation/i, "valuationRate"],
+    [/reorder/i, "reorderLevel"],
+    [/group/i, "group"],
+    [/name/i, "name"],
+];
+
+// finds which inputs a Django error response is about
+const serverFieldErrors = (data) => {
+    const found = {};
+
+    Object.keys(data || {}).forEach((key) => {
+        if (API_FIELDS[key]) found[API_FIELDS[key]] = true;
+    });
+
+    const message = String(data?.error || data?.message || "");
+    const match = ERROR_WORDS.find(([pattern]) => pattern.test(message));
+    if (match) found[match[1]] = true;
+
+    return found;
+};
+
 export default function ItemMaster() {
 
     // Move to next input when Enter is pressed
@@ -209,6 +258,7 @@ export default function ItemMaster() {
 
     const [search, setSearch] = useState("");
     const [error, setError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState({});
     const [form, setForm] = useState({ ...emptyForm });
 
     const [sort, setSort] = useState({ key: null, dir: "asc" });
@@ -358,12 +408,14 @@ export default function ItemMaster() {
 
     const updateField = (field, value) => {
         setForm((current) => ({ ...current, [field]: value }));
+        setFieldErrors((current) => ({ ...current, [field]: false }));
     };
 
     const openAdd = () => {
         setEditingId(null);
         setForm({ ...emptyForm, gstRate: isComposition ? "1" : "18" });
         setError("");
+        setFieldErrors({});
         setViewingItem(null);
         setPanelOpen(true);
     };
@@ -390,6 +442,7 @@ export default function ItemMaster() {
         });
 
         setError("");
+        setFieldErrors({});
         setViewingItem(null);
         setPanelOpen(true);
     };
@@ -399,6 +452,7 @@ export default function ItemMaster() {
         setViewingItem(null);
         setEditingId(null);
         setError("");
+        setFieldErrors({});
     };
 
     const saveItem = async (event) => {
@@ -407,33 +461,52 @@ export default function ItemMaster() {
         const name = form.name.trim();
         const sku = (form.sku || "").trim();
 
-        if (!name) return showError("Please enter Item Name.");
-        if (show("group") && !form.group) return showError("Please select Item Group.");
-        if (show("uom") && !form.uom) return showError("Please select UOM.");
+        // check every field, so all wrong inputs turn red together
+        const invalid = {};
+        const fail = (field, message) => {
+            if (!invalid[field]) invalid[field] = message;
+        };
+
+        if (!name) fail("name", "Please enter Item Name.");
+        if (show("group") && !form.group) fail("group", "Please select Item Group.");
+        if (show("uom") && !form.uom) fail("uom", "Please select UOM.");
 
         if (show("sales_price") && (form.salesPrice === "" || Number(form.salesPrice) < 0)) {
-            return showError("Please enter a valid sales price.");
+            fail("salesPrice", "Please enter a valid sales price.");
         }
 
         if (show("purchase_price") && (form.purchasePrice === "" || Number(form.purchasePrice) < 0)) {
-            return showError("Please enter a valid purchase price.");
+            fail("purchasePrice", "Please enter a valid purchase price.");
         }
 
         if (!isUnregistered && show("hsn") && !/^\d{4,8}$/.test((form.hsn || "").trim())) {
-            return showError("Enter a valid HSN code (4 to 8 digits).");
+            fail("hsn", "Enter a valid HSN code (4 to 8 digits).");
         }
 
         if (!isUnregistered && show("gst_rate") && !gstRateOptions.includes(String(form.gstRate))) {
-            return showError(`Invalid GST Rate for ${registrationType} Registration Type.`);
+            fail("gstRate", `Invalid GST Rate for ${registrationType} Registration Type.`);
         }
 
-        if (
-            (show("opening_qty") && Number(form.openingQty) < 0) ||
-            (show("valuation_rate") && Number(form.valuationRate || 0) < 0) ||
-            (show("reorder_level") && Number(form.reorderLevel || 0) < 0)
-        ) {
-            return showError("Stock and rate values cannot be negative.");
-        }
+        const negative = "Stock and rate values cannot be negative.";
+        if (show("opening_qty") && Number(form.openingQty) < 0) fail("openingQty", negative);
+        if (show("valuation_rate") && Number(form.valuationRate || 0) < 0) fail("valuationRate", negative);
+        if (show("reorder_level") && Number(form.reorderLevel || 0) < 0) fail("reorderLevel", negative);
+
+        // decimal places allowed (the browser no longer checks this)
+        const tooPrecise = (value, places) =>
+            (String(value ?? "").split(".")[1] || "").replace(/0+$/, "").length > places;
+
+        [
+            ["sales_price", "salesPrice", 2],
+            ["purchase_price", "purchasePrice", 2],
+            ["valuation_rate", "valuationRate", 2],
+            ["opening_qty", "openingQty", 3],
+            ["reorder_level", "reorderLevel", 3]
+        ].forEach(([permission, field, places]) => {
+            if (show(permission) && tooPrecise(form[field], places)) {
+                fail(field, `Only ${places} decimal places are allowed.`);
+            }
+        });
 
         const duplicateSKU =
             show("sku") && sku &&
@@ -442,18 +515,24 @@ export default function ItemMaster() {
                 item.id !== editingId
             );
 
-        if (duplicateSKU) return showError("This SKU already exists.");
+        if (duplicateSKU) fail("sku", "This SKU already exists.");
 
         const duplicateName = items.some((item) =>
             item.name.toLowerCase() === name.toLowerCase() &&
             item.id !== editingId
         );
 
-        if (duplicateName) return showError("This Item Name already exists.");
+        if (duplicateName) fail("name", "This Item Name already exists.");
 
         const selectedGroup = groupList.find((g) => g.groupName === form.group);
         if (show("group") && !selectedGroup) {
-            return showError("Please select a valid Item Group.");
+            fail("group", "Please select a valid Item Group.");
+        }
+
+        setFieldErrors(invalid);
+
+        if (Object.keys(invalid).length) {
+            return showError(Object.values(invalid)[0]);
         }
 
         const payload = {
@@ -499,6 +578,7 @@ export default function ItemMaster() {
 
             if (!res.ok) {
                 const data = await res.json();
+                setFieldErrors(serverFieldErrors(data));
                 showError(data.error || data.message || "Something went wrong.");
                 return;
             }
@@ -944,7 +1024,7 @@ export default function ItemMaster() {
                                 </button>
                             </div>
 
-                            <form className="item-form" onSubmit={saveItem}>
+                            <form className="item-form" onSubmit={saveItem} noValidate>
                                 <div className="item-form-section">
                                     <h3>BASIC DETAILS & CATEGORIZATION</h3>
 
@@ -954,6 +1034,7 @@ export default function ItemMaster() {
                                             <input
                                                 type="text"
                                                 value={form.name}
+                                                style={errorBorder(fieldErrors.name)}
                                                 onChange={(e) => updateField("name", e.target.value)}
                                                 onKeyDown={handleEnterKey}
                                                 placeholder="e.g., Wireless Mouse"
@@ -983,6 +1064,7 @@ export default function ItemMaster() {
                                                     <input
                                                         type="text"
                                                         value={form.sku}
+                                                        style={errorBorder(fieldErrors.sku)}
                                                         onChange={(e) => updateField("sku", e.target.value)}
                                                         onKeyDown={handleEnterKey}
                                                         placeholder="BARCODE / SKU"
@@ -993,7 +1075,7 @@ export default function ItemMaster() {
                                             {show("group") && (
                                                 <div className="item-field">
                                                     <label>Item Group *</label>
-                                                    <select value={form.group} onChange={(e) => updateField("group", e.target.value)} onKeyDown={handleEnterKey}>
+                                                    <select value={form.group} style={errorBorder(fieldErrors.group)} onChange={(e) => updateField("group", e.target.value)} onKeyDown={handleEnterKey}>
                                                         <option value="">-- Select Group --</option>
                                                         {itemGroups.map((group) => (
                                                             <option key={group} value={group}>{group}</option>
@@ -1005,7 +1087,7 @@ export default function ItemMaster() {
                                             {show("uom") && (
                                                 <div className="item-field">
                                                     <label>UOM (Unit) *</label>
-                                                    <select value={form.uom} onChange={(e) => updateField("uom", e.target.value)} onKeyDown={handleEnterKey}>
+                                                    <select value={form.uom} style={errorBorder(fieldErrors.uom)} onChange={(e) => updateField("uom", e.target.value)} onKeyDown={handleEnterKey}>
                                                         <option value="">-- Select UOM --</option>
                                                         {uomOptions.map((u) => (
                                                             <option key={u.code} value={u.code}>
@@ -1033,6 +1115,7 @@ export default function ItemMaster() {
                                                             type="text"
                                                             maxLength="8"
                                                             value={isUnregistered ? "" : form.hsn}
+                                                            style={errorBorder(fieldErrors.hsn)}
                                                             onChange={(e) => updateField("hsn", e.target.value.replace(/\D/g, ""))}
                                                             onKeyDown={handleEnterKey}
                                                             placeholder={isUnregistered ? "Not applicable" : "Enter HSN Code"}
@@ -1046,6 +1129,7 @@ export default function ItemMaster() {
                                                         <label>GST Rate %</label>
                                                         <select
                                                             value={isUnregistered ? "" : form.gstRate}
+                                                            style={errorBorder(fieldErrors.gstRate)}
                                                             onChange={(e) => updateField("gstRate", e.target.value)}
                                                             onKeyDown={handleEnterKey}
                                                             disabled={isUnregistered}
@@ -1071,6 +1155,7 @@ export default function ItemMaster() {
                                                             min="0"
                                                             step="0.01"
                                                             value={form.salesPrice}
+                                                            style={errorBorder(fieldErrors.salesPrice)}
                                                             onChange={(e) => updateField("salesPrice", e.target.value)}
                                                             onKeyDown={handleEnterKey}
                                                             placeholder="0.00"
@@ -1097,6 +1182,7 @@ export default function ItemMaster() {
                                                             min="0"
                                                             step="0.01"
                                                             value={form.purchasePrice}
+                                                            style={errorBorder(fieldErrors.purchasePrice)}
                                                             onChange={(e) => updateField("purchasePrice", e.target.value)}
                                                             onKeyDown={handleEnterKey}
                                                             placeholder="0.00"
@@ -1133,6 +1219,7 @@ export default function ItemMaster() {
                                                             min="0"
                                                             step="0.001"
                                                             value={form.openingQty}
+                                                            style={errorBorder(fieldErrors.openingQty)}
                                                             onChange={(e) => updateField("openingQty", e.target.value)}
                                                             onKeyDown={handleEnterKey}
                                                             placeholder="0"
@@ -1148,6 +1235,7 @@ export default function ItemMaster() {
                                                             min="0"
                                                             step="0.01"
                                                             value={form.valuationRate}
+                                                            style={errorBorder(fieldErrors.valuationRate)}
                                                             onChange={(e) => updateField("valuationRate", e.target.value)}
                                                             onKeyDown={handleEnterKey}
                                                             placeholder="Cost Price"
@@ -1163,6 +1251,7 @@ export default function ItemMaster() {
                                                             min="0"
                                                             step="0.001"
                                                             value={form.reorderLevel}
+                                                            style={errorBorder(fieldErrors.reorderLevel)}
                                                             onChange={(e) => updateField("reorderLevel", e.target.value)}
                                                             onKeyDown={handleEnterKey}
                                                             placeholder="Alert at"

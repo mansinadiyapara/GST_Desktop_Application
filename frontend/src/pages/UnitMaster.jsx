@@ -25,6 +25,39 @@ const sample = (unit) => `${(12.5).toFixed(unit.decimal)} ${unit.code || "UQC"}`
 const toastError = (message) =>
     toast.error(message, { toastId: message });
 
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// Django field name -> form field name
+const API_FIELDS = {
+    code: "code",
+    name: "name",
+    decimal_places: "decimal",
+};
+
+// words in a Django message -> form field name (first match wins)
+const ERROR_WORDS = [
+    [/code|uqc/i, "code"],
+    [/decimal/i, "decimal"],
+    [/name|description/i, "name"],
+];
+
+// finds which inputs a Django error response is about
+const serverFieldErrors = (data) => {
+    const found = {};
+
+    Object.keys(data || {}).forEach((key) => {
+        if (API_FIELDS[key]) found[API_FIELDS[key]] = true;
+    });
+
+    const message = String(data?.error || data?.message || "");
+    const match = ERROR_WORDS.find(([pattern]) => pattern.test(message));
+    if (match) found[match[1]] = true;
+
+    return found;
+};
+
 function UnitMaster() {
     const [units, setUnits] = useState([]);
     const [search, setSearch] = useState("");
@@ -34,6 +67,7 @@ function UnitMaster() {
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(emptyForm);
     const [error, setError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState({});
     const [pageError, setPageError] = useState("");
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -48,7 +82,11 @@ function UnitMaster() {
     const request = async (path, options) => {
         const res = await authFetch(`${API}${path}`, options);
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Server error.");
+        if (!res.ok) {
+            const err = new Error(data.error || data.message || "Server error.");
+            err.data = data; // used to mark the wrong inputs
+            throw err;
+        }
         return data;
     };
 
@@ -84,11 +122,13 @@ function UnitMaster() {
         setEditingId(unit?.id ?? null);
         setForm(unit ? { ...unit } : emptyForm);
         setError("");
+        setFieldErrors({});
     };
 
     const change = (field, value) => {
         setForm((f) => ({ ...f, [field]: value }));
         setError("");
+        setFieldErrors((f) => ({ ...f, [field]: false }));
     };
 
     const handleEnterKey = (e) => {
@@ -117,8 +157,15 @@ function UnitMaster() {
     const handleSubmit = async (e) => {
         e.preventDefault();
 
-        if (!form.code.trim() || !form.name.trim()) {
-            showError("Please enter UQC code and unit name.");
+        // check every field, so all wrong inputs turn red together
+        const invalid = {};
+        if (!form.code.trim()) invalid.code = "Please enter UQC code.";
+        if (!form.name.trim()) invalid.name = "Please enter unit name.";
+
+        setFieldErrors(invalid);
+
+        if (Object.keys(invalid).length) {
+            showError(Object.values(invalid).join(" "));
             return;
         }
 
@@ -136,6 +183,7 @@ function UnitMaster() {
             await loadUnits();
             setPanel(null);
         } catch (err) {
+            setFieldErrors(serverFieldErrors(err.data));
             showError(err.message);
         } finally {
             setSaving(false);
@@ -313,6 +361,7 @@ function UnitMaster() {
                                     placeholder="e.g. KGS"
                                     disabled={readOnly}
                                     autoFocus
+                                    style={errorBorder(fieldErrors.code)}
                                     onChange={(e) => change("code", e.target.value.toUpperCase())}
                                     onKeyDown={handleEnterKey}
                                 />
@@ -325,6 +374,7 @@ function UnitMaster() {
                                     maxLength={100}
                                     placeholder="e.g. Kilograms"
                                     disabled={readOnly}
+                                    style={errorBorder(fieldErrors.name)}
                                     onChange={(e) => change("name", e.target.value)}
                                     onKeyDown={handleEnterKey}
                                 />
@@ -332,7 +382,7 @@ function UnitMaster() {
 
                             <div className="um-field">
                                 Decimal Places
-                                <div className="um-segment">
+                                <div className="um-segment" style={errorBorder(fieldErrors.decimal)}>
                                     {[0, 1, 2, 3, 4, 5, 6].map((n) => (
                                         <button
                                             type="button"

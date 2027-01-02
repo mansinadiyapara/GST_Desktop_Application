@@ -320,6 +320,60 @@ const sortableColumns = {
     status: (l) => l.status
 };
 
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// Django field name -> form field name
+const API_FIELDS = {
+    group_name: "group",
+    short_code: "shortCode",
+    name: "name",
+    opening_balance: "openingBalance",
+    account_no: "accountNo",
+    ifsc_code: "ifscCode",
+    upi_id: "upiId",
+    bank_mobile: "bankMobile",
+    gstin: "gstin",
+    pan_no: "panNo",
+    udyam_reg_no: "udyamRegNo",
+    party_mobile: "partyMobile",
+    email: "email",
+    credit_limit: "creditLimit",
+    credit_days: "creditDays",
+};
+
+// words in a Django message -> form field name (first match wins)
+const ERROR_WORDS = [
+    [/short.?code/i, "shortCode"],
+    [/ifsc/i, "ifscCode"],
+    [/account/i, "accountNo"],
+    [/gstin/i, "gstin"],
+    [/\bpan\b/i, "panNo"],
+    [/udyam/i, "udyamRegNo"],
+    [/email/i, "email"],
+    [/credit.?limit/i, "creditLimit"],
+    [/credit.?days/i, "creditDays"],
+    [/opening/i, "openingBalance"],
+    [/group/i, "group"],
+    [/name/i, "name"],
+];
+
+// finds which inputs a Django error response is about
+const serverFieldErrors = (data) => {
+    const found = {};
+
+    Object.keys(data || {}).forEach((key) => {
+        if (API_FIELDS[key]) found[API_FIELDS[key]] = true;
+    });
+
+    const message = String(data?.error || data?.message || "");
+    const match = ERROR_WORDS.find(([pattern]) => pattern.test(message));
+    if (match) found[match[1]] = true;
+
+    return found;
+};
+
 export default function LedgerMaster() {
 
     const handleEnterKey = (e) => {
@@ -358,6 +412,7 @@ export default function LedgerMaster() {
 
     const [search, setSearch] = useState("");
     const [error, setError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState({});
 
     const [form, setForm] = useState(emptyForm);
 
@@ -526,6 +581,10 @@ export default function LedgerMaster() {
     };
 
     const updateField = (field, value) => {
+        // a new group shows different fields, so clear all borders
+        setFieldErrors((current) =>
+            field === "group" ? {} : { ...current, [field]: false }
+        );
         setForm((current) => ({
             ...current,
             [field]: value,
@@ -545,6 +604,7 @@ export default function LedgerMaster() {
         setEditingId(null);
         setForm({ ...emptyForm });
         setError("");
+        setFieldErrors({});
         setViewingLedger(null);
         setPanelOpen(true);
     };
@@ -591,6 +651,7 @@ export default function LedgerMaster() {
         });
 
         setError("");
+        setFieldErrors({});
         setViewingLedger(null);
         setPanelOpen(true);
     };
@@ -603,14 +664,18 @@ export default function LedgerMaster() {
         const name = form.name.trim();
         const shortCode = form.shortCode.trim();
 
+        // check every field, so all wrong inputs turn red together
+        const invalid = {};
+        const fail = (field, message) => {
+            if (!invalid[field]) invalid[field] = message;
+        };
+
         if (!form.group || !ledgerGroups.includes(form.group)) {
-            showError("Please select a valid Under Group.");
-            return;
+            fail("group", "Please select a valid Under Group.");
         }
 
         if (!name) {
-            showError("Please enter Ledger Name.");
-            return;
+            fail("name", "Please enter Ledger Name.");
         }
 
         if (
@@ -618,31 +683,26 @@ export default function LedgerMaster() {
             !Number.isFinite(Number(form.openingBalance)) ||
             Number(form.openingBalance) < 0
         ) {
-            showError("Please enter a valid opening balance.");
-            return;
+            fail("openingBalance", "Please enter a valid opening balance.");
         }
 
         // Bank validation
         if (isBank) {
             if (!form.accountNo.trim()) {
-                showError("Please enter Account No.");
-                return;
+                fail("accountNo", "Please enter Account No.");
             }
 
             if (!/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(form.ifscCode.trim())) {
-                showError("Please enter a valid IFSC Code (e.g., HDFC0001234).");
-                return;
+                fail("ifscCode", "Please enter a valid IFSC Code (e.g., HDFC0001234).");
             }
 
             if (form.bankMobile && form.bankMobile.length !== 10) {
-                showError("Mobile No. must be 10 digits.");
-                return;
+                fail("bankMobile", "Mobile No. must be 10 digits.");
             }
         }
 
         if (isCard && !(Number(form.creditLimit) > 0)) {
-            showError("Please enter the Credit Card limit.");
-            return;
+            fail("creditLimit", "Please enter the Credit Card limit.");
         }
 
         // Credit Limit / Credit Days validation
@@ -652,8 +712,7 @@ export default function LedgerMaster() {
                 (!Number.isFinite(Number(form.creditLimit)) ||
                     Number(form.creditLimit) < 0)
             ) {
-                showError("Please enter a valid Credit Limit.");
-                return;
+                fail("creditLimit", "Please enter a valid Credit Limit.");
             }
 
             if (
@@ -661,8 +720,7 @@ export default function LedgerMaster() {
                 (!Number.isInteger(Number(form.creditDays)) ||
                     Number(form.creditDays) < 0)
             ) {
-                showError("Credit Days must be a whole number.");
-                return;
+                fail("creditDays", "Credit Days must be a whole number.");
             }
         }
 
@@ -673,39 +731,33 @@ export default function LedgerMaster() {
             const udyam = form.udyamRegNo.trim().toUpperCase();
 
             if (form.regType === "Regular" && !gstin) {
-                showError("GSTIN is required for Regular registration.");
-                return;
+                fail("gstin", "GSTIN is required for Regular registration.");
             }
 
             if (
                 gstin &&
                 !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)
             ) {
-                showError("Please enter a valid 15 character GSTIN.");
-                return;
+                fail("gstin", "Please enter a valid 15 character GSTIN.");
             }
 
             if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
-                showError("Please enter a valid PAN (e.g., ABCDE1234F).");
-                return;
+                fail("panNo", "Please enter a valid PAN (e.g., ABCDE1234F).");
             }
 
             if (udyam && !/^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/.test(udyam)) {
-                showError("Udyam Reg. No. format: UDYAM-XX-00-0000000");
-                return;
+                fail("udyamRegNo", "Udyam Reg. No. format: UDYAM-XX-00-0000000");
             }
 
             if (form.partyMobile && form.partyMobile.length !== 10) {
-                showError("Mobile No. must be 10 digits.");
-                return;
+                fail("partyMobile", "Mobile No. must be 10 digits.");
             }
 
             if (
                 form.email.trim() &&
                 !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())
             ) {
-                showError("Please enter a valid Email Address.");
-                return;
+                fail("email", "Please enter a valid Email Address.");
             }
         }
 
@@ -716,8 +768,7 @@ export default function LedgerMaster() {
         );
 
         if (duplicateName) {
-            showError("This Ledger Name already exists.");
-            return;
+            fail("name", "This Ledger Name already exists.");
         }
 
         const duplicateCode = shortCode && ledgers.some(
@@ -728,7 +779,21 @@ export default function LedgerMaster() {
         );
 
         if (duplicateCode) {
-            showError("This Short Code already exists.");
+            fail("shortCode", "This Short Code already exists.");
+        }
+
+        // at most 2 decimal places (the browser no longer checks this)
+        ["openingBalance", "creditLimit"].forEach((field) => {
+            const decimals = String(form[field] ?? "").split(".")[1] || "";
+            if (decimals.replace(/0+$/, "").length > 2) {
+                fail(field, "Only 2 decimal places are allowed.");
+            }
+        });
+
+        setFieldErrors(invalid);
+
+        if (Object.keys(invalid).length) {
+            showError(Object.values(invalid)[0]);
             return;
         }
 
@@ -782,10 +847,10 @@ export default function LedgerMaster() {
             const res = await sendJson(url, payload);
 
             if (!res.ok) {
-                const message = await getResponseMessage(
-                    res,
-                    "Something went wrong."
-                );
+                const data = await res.json().catch(() => ({}));
+                const message =
+                    data.error || data.message || "Something went wrong.";
+                setFieldErrors(serverFieldErrors(data));
                 showError(message);
                 return;
             }
@@ -1309,6 +1374,7 @@ export default function LedgerMaster() {
                     <form
                         className="lm-form"
                         onSubmit={saveLedger}
+                        noValidate
                     >
 
                         {/* BASIC DETAILS */}
@@ -1324,6 +1390,7 @@ export default function LedgerMaster() {
 
                                     <select
                                         value={form.group}
+                                        style={errorBorder(fieldErrors.group)}
                                         onChange={(e) =>
                                             updateField(
                                                 "group",
@@ -1354,6 +1421,7 @@ export default function LedgerMaster() {
                                         type="text"
                                         placeholder="Optional"
                                         value={form.shortCode}
+                                        style={errorBorder(fieldErrors.shortCode)}
                                         onChange={(e) =>
                                             updateField(
                                                 "shortCode",
@@ -1383,6 +1451,7 @@ export default function LedgerMaster() {
                                                     : "e.g., General Ledger"
                                     }
                                     value={form.name}
+                                    style={errorBorder(fieldErrors.name)}
                                     onChange={(e) =>
                                         updateField(
                                             "name",
@@ -1410,6 +1479,7 @@ export default function LedgerMaster() {
 
                                             <select
                                                 value={form.regType}
+                                                style={errorBorder(fieldErrors.regType)}
                                                 onChange={(e) =>
                                                     updateField(
                                                         "regType",
@@ -1439,6 +1509,7 @@ export default function LedgerMaster() {
                                                 placeholder="15 ALPHANUMERIC"
                                                 maxLength={15}
                                                 value={form.gstin}
+                                                style={errorBorder(fieldErrors.gstin)}
                                                 onChange={(e) =>
                                                     updateField(
                                                         "gstin",
@@ -1457,6 +1528,7 @@ export default function LedgerMaster() {
                                                 placeholder="10 ALPHANUMERIC"
                                                 maxLength={10}
                                                 value={form.panNo}
+                                                style={errorBorder(fieldErrors.panNo)}
                                                 onChange={(e) =>
                                                     updateField(
                                                         "panNo",
@@ -1480,6 +1552,7 @@ export default function LedgerMaster() {
 
                                             <select
                                                 value={form.enterpriseType}
+                                                style={errorBorder(fieldErrors.enterpriseType)}
                                                 onChange={(e) =>
                                                     updateField(
                                                         "enterpriseType",
@@ -1506,6 +1579,7 @@ export default function LedgerMaster() {
                                                 placeholder="UDYAM-XX-00-0000000"
                                                 maxLength={19}
                                                 value={form.udyamRegNo}
+                                                style={errorBorder(fieldErrors.udyamRegNo)}
                                                 onChange={(e) =>
                                                     updateField(
                                                         "udyamRegNo",
@@ -1523,6 +1597,7 @@ export default function LedgerMaster() {
                                                 type="text"
                                                 placeholder="Mfg / Services / Trading"
                                                 value={form.majorActivity}
+                                                style={errorBorder(fieldErrors.majorActivity)}
                                                 onChange={(e) =>
                                                     updateField(
                                                         "majorActivity",
@@ -1544,6 +1619,7 @@ export default function LedgerMaster() {
                                             rows={3}
                                             placeholder="Street Address"
                                             value={form.address}
+                                            style={errorBorder(fieldErrors.address)}
                                             onChange={(e) =>
                                                 updateField(
                                                     "address",
@@ -1561,6 +1637,7 @@ export default function LedgerMaster() {
                                                 type="text"
                                                 placeholder="City"
                                                 value={form.city}
+                                                style={errorBorder(fieldErrors.city)}
                                                 onChange={(e) =>
                                                     updateField(
                                                         "city",
@@ -1574,6 +1651,7 @@ export default function LedgerMaster() {
                                         <div className="lm-field">
                                             <select
                                                 value={form.state}
+                                                style={errorBorder(fieldErrors.state)}
                                                 onChange={(e) =>
                                                     updateField(
                                                         "state",
@@ -1600,6 +1678,7 @@ export default function LedgerMaster() {
                                                 placeholder="Mobile No."
                                                 maxLength={10}
                                                 value={form.partyMobile}
+                                                style={errorBorder(fieldErrors.partyMobile)}
                                                 onChange={(e) =>
                                                     updateField(
                                                         "partyMobile",
@@ -1618,6 +1697,7 @@ export default function LedgerMaster() {
                                                 type="text"
                                                 placeholder="Contact Person"
                                                 value={form.partyContactPerson}
+                                                style={errorBorder(fieldErrors.partyContactPerson)}
                                                 onChange={(e) =>
                                                     updateField(
                                                         "partyContactPerson",
@@ -1633,6 +1713,7 @@ export default function LedgerMaster() {
                                                 type="email"
                                                 placeholder="Email Address"
                                                 value={form.email}
+                                                style={errorBorder(fieldErrors.email)}
                                                 onChange={(e) =>
                                                     updateField(
                                                         "email",
@@ -1663,6 +1744,7 @@ export default function LedgerMaster() {
                                             type="text"
                                             placeholder="A/c Number"
                                             value={form.accountNo}
+                                            style={errorBorder(fieldErrors.accountNo)}
                                             onChange={(e) =>
                                                 updateField(
                                                     "accountNo",
@@ -1683,6 +1765,7 @@ export default function LedgerMaster() {
                                             placeholder="IFSC"
                                             maxLength={11}
                                             value={form.ifscCode}
+                                            style={errorBorder(fieldErrors.ifscCode)}
                                             onChange={(e) =>
                                                 updateField(
                                                     "ifscCode",
@@ -1700,6 +1783,7 @@ export default function LedgerMaster() {
                                             type="text"
                                             placeholder="Optional"
                                             value={form.upiId}
+                                            style={errorBorder(fieldErrors.upiId)}
                                             onChange={(e) =>
                                                 updateField(
                                                     "upiId",
@@ -1718,6 +1802,7 @@ export default function LedgerMaster() {
                                         rows={3}
                                         placeholder="Branch Address"
                                         value={form.branchAddress}
+                                        style={errorBorder(fieldErrors.branchAddress)}
                                         onChange={(e) =>
                                             updateField(
                                                 "branchAddress",
@@ -1737,6 +1822,7 @@ export default function LedgerMaster() {
                                             type="text"
                                             placeholder="Contact Person"
                                             value={form.bankContactPerson}
+                                            style={errorBorder(fieldErrors.bankContactPerson)}
                                             onChange={(e) =>
                                                 updateField(
                                                     "bankContactPerson",
@@ -1755,6 +1841,7 @@ export default function LedgerMaster() {
                                             placeholder="Mobile No."
                                             maxLength={10}
                                             value={form.bankMobile}
+                                            style={errorBorder(fieldErrors.bankMobile)}
                                             onChange={(e) =>
                                                 updateField(
                                                     "bankMobile",
@@ -1784,6 +1871,7 @@ export default function LedgerMaster() {
                                             step="0.01"
                                             placeholder="0.00"
                                             value={form.openingBalance}
+                                            style={errorBorder(fieldErrors.openingBalance)}
                                             onChange={(e) =>
                                                 updateField(
                                                     "openingBalance",
@@ -1836,6 +1924,7 @@ export default function LedgerMaster() {
                                                     step="0.01"
                                                     placeholder={isCard ? "Card limit" : "0.00 (No Limit)"}
                                                     value={form.creditLimit}
+                                                    style={errorBorder(fieldErrors.creditLimit)}
                                                     onChange={(e) =>
                                                         updateField(
                                                             "creditLimit",
@@ -1857,6 +1946,7 @@ export default function LedgerMaster() {
                                                     step="1"
                                                     placeholder="Days"
                                                     value={form.creditDays}
+                                                    style={errorBorder(fieldErrors.creditDays)}
                                                     onChange={(e) =>
                                                         updateField(
                                                             "creditDays",
@@ -1886,6 +1976,7 @@ export default function LedgerMaster() {
                                             step="0.01"
                                             placeholder="0.00"
                                             value={form.openingBalance}
+                                            style={errorBorder(fieldErrors.openingBalance)}
                                             onChange={(e) =>
                                                 updateField(
                                                     "openingBalance",
@@ -1914,6 +2005,7 @@ export default function LedgerMaster() {
                                             step="0.01"
                                             placeholder="0.00"
                                             value={form.openingBalance}
+                                            style={errorBorder(fieldErrors.openingBalance)}
                                             onChange={(e) =>
                                                 updateField(
                                                     "openingBalance",
