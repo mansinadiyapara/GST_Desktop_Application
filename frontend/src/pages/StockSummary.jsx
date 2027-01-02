@@ -63,6 +63,55 @@ const getJson = async (path) => {
     return res.json();
 };
 
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// Django field name -> form field name
+const API_FIELDS = {
+    name: "itemName",
+    sku: "sku",
+    group: "group",
+    hsn: "hsn",
+    gst_rate: "gstRate",
+    uom: "unit",
+    sales_price: "salesPrice",
+    purchase_price: "purchasePrice",
+    opening_qty: "opening",
+    valuation_rate: "valuationRate",
+    reorder_level: "reorderLevel",
+};
+
+// words in a Django message -> form field name (first match wins)
+const ERROR_WORDS = [
+    [/sku/i, "sku"],
+    [/hsn/i, "hsn"],
+    [/gst/i, "gstRate"],
+    [/uom|unit/i, "unit"],
+    [/sales.?price/i, "salesPrice"],
+    [/purchase.?price/i, "purchasePrice"],
+    [/opening/i, "opening"],
+    [/valuation/i, "valuationRate"],
+    [/reorder/i, "reorderLevel"],
+    [/group/i, "group"],
+    [/name/i, "itemName"],
+];
+
+// finds which inputs a Django error response is about
+const serverFieldErrors = (data) => {
+    const found = {};
+
+    Object.keys(data || {}).forEach((key) => {
+        if (API_FIELDS[key]) found[API_FIELDS[key]] = true;
+    });
+
+    const message = String(data?.error || data?.message || "");
+    const match = ERROR_WORDS.find(([pattern]) => pattern.test(message));
+    if (match) found[match[1]] = true;
+
+    return found;
+};
+
 function StockSummary() {
 
     const handleEnterKey = (e) => {
@@ -106,6 +155,7 @@ function StockSummary() {
     const [form, setForm] = useState(emptyForm);
     const [loadError, setLoadError] = useState("");
     const [formError, setFormError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState({});
     const [saving, setSaving] = useState(false);
     const [selectedItem, setSelectedItem] = useState(null);
 
@@ -197,6 +247,7 @@ function StockSummary() {
         setEditingId(null);
         setForm({ ...emptyForm, gstRate: isComposition ? "1" : "18" });
         setFormError("");
+        setFieldErrors({});
         loadLookups();
         setShowModal(true);
     };
@@ -211,6 +262,7 @@ function StockSummary() {
             group: item.groupId ?? ""
         });
         setFormError("");
+        setFieldErrors({});
         loadLookups();
         setShowModal(true);
     };
@@ -225,29 +277,38 @@ function StockSummary() {
             toastError(message);
         };
 
-        if (!name) return fail("Please enter item description.");
-        if (show("group") && !form.group) return fail("Please select Item Group.");
-        if (show("uom") && !form.unit) return fail("Please select Unit.");
+        // check every field, so all wrong inputs turn red together
+        const invalid = {};
+
+        if (!name) invalid.itemName = "Please enter item description.";
+        if (show("group") && !form.group) invalid.group = "Please select Item Group.";
+        if (show("uom") && !form.unit) invalid.unit = "Please select Unit.";
         if (!isUnregistered && show("hsn") && !/^\d{4,8}$/.test(form.hsn)) {
-            return fail("Enter a valid HSN code (4 to 8 digits).");
+            invalid.hsn = "Enter a valid HSN code (4 to 8 digits).";
         }
         if (!isUnregistered && show("gst_rate") && !gstRates.includes(form.gstRate)) {
-            return fail("Please select a valid GST Rate.");
+            invalid.gstRate = "Please select a valid GST Rate.";
         }
         if (show("sales_price") && (form.salesPrice === "" || Number(form.salesPrice) < 0)) {
-            return fail("Please enter a valid sales price.");
+            invalid.salesPrice = "Please enter a valid sales price.";
         }
         if (show("purchase_price") && (form.purchasePrice === "" || Number(form.purchasePrice) < 0)) {
-            return fail("Please enter a valid purchase price.");
+            invalid.purchasePrice = "Please enter a valid purchase price.";
         }
-        if ([form.opening, form.valuationRate, form.reorderLevel].some((v) => Number(v) < 0)) {
-            return fail("Stock and rate values cannot be negative.");
-        }
+        ["opening", "valuationRate", "reorderLevel"].forEach((field) => {
+            if (Number(form[field]) < 0) {
+                invalid[field] = "Stock and rate values cannot be negative.";
+            }
+        });
+
+        setFieldErrors(invalid);
+
+        if (Object.keys(invalid).length) return fail(Object.values(invalid)[0]);
 
         const payload = {
             name,
             sku: form.sku.trim(),
-            group: Number(form.group),
+            group: form.group, // MongoDB id is text
             uom: form.unit,
             hsn: form.hsn,
             gst_rate: form.gstRate,
@@ -287,6 +348,7 @@ function StockSummary() {
 
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
+                setFieldErrors(serverFieldErrors(data));
                 return fail(data.error || data.message || "Unable to save item.");
             }
 
@@ -337,6 +399,7 @@ function StockSummary() {
             ...prev,
             [field]: value
         }));
+        setFieldErrors((prev) => ({ ...prev, [field]: false }));
     };
 
     const formatCurrency = (value) =>
@@ -593,7 +656,7 @@ function StockSummary() {
                             </button>
                         </div>
 
-                        <form onSubmit={handleSubmit}>
+                        <form onSubmit={handleSubmit} noValidate>
 
                             <div className="stock-form-grid">
 
@@ -601,12 +664,12 @@ function StockSummary() {
                                     <label>Item Description *</label>
                                     <input
                                         value={form.itemName}
+                                        style={errorBorder(fieldErrors.itemName)}
                                         onChange={(e) =>
                                             updateField("itemName", e.target.value)
                                         }
                                         onKeyDown={handleEnterKey}
                                         placeholder="Enter item name"
-                                        required
                                     />
                                 </div>
 
@@ -614,6 +677,7 @@ function StockSummary() {
                                     <label>SKU / Item Code</label>
                                     <input
                                         value={form.sku}
+                                        style={errorBorder(fieldErrors.sku)}
                                         onChange={(e) =>
                                             updateField("sku", e.target.value)
                                         }
@@ -626,6 +690,7 @@ function StockSummary() {
                                     <label>Item Group *</label>
                                     <select
                                         value={form.group}
+                                        style={errorBorder(fieldErrors.group)}
                                         onChange={(e) =>
                                             updateField("group", e.target.value)
                                         }
@@ -646,6 +711,7 @@ function StockSummary() {
                                         maxLength="8"
                                         value={isUnregistered ? "" : form.hsn}
                                         disabled={isUnregistered}
+                                        style={errorBorder(fieldErrors.hsn)}
                                         onChange={(e) =>
                                             updateField("hsn", e.target.value.replace(/\D/g, ""))
                                         }
@@ -659,6 +725,7 @@ function StockSummary() {
                                     <select
                                         value={isUnregistered ? "" : form.gstRate}
                                         disabled={isUnregistered}
+                                        style={errorBorder(fieldErrors.gstRate)}
                                         onChange={(e) =>
                                             updateField("gstRate", e.target.value)
                                         }
@@ -682,6 +749,7 @@ function StockSummary() {
                                     <label>Unit *</label>
                                     <select
                                         value={form.unit}
+                                        style={errorBorder(fieldErrors.unit)}
                                         onChange={(e) =>
                                             updateField("unit", e.target.value)
                                         }
@@ -706,6 +774,7 @@ function StockSummary() {
                                         min="0"
                                         step="any"
                                         value={form.salesPrice}
+                                        style={errorBorder(fieldErrors.salesPrice)}
                                         onChange={(e) =>
                                             updateField("salesPrice", e.target.value)
                                         }
@@ -720,6 +789,7 @@ function StockSummary() {
                                         min="0"
                                         step="any"
                                         value={form.purchasePrice}
+                                        style={errorBorder(fieldErrors.purchasePrice)}
                                         onChange={(e) =>
                                             updateField("purchasePrice", e.target.value)
                                         }
@@ -733,6 +803,7 @@ function StockSummary() {
                                         type="number"
                                         step="any"
                                         value={form.opening}
+                                        style={errorBorder(fieldErrors.opening)}
                                         onChange={(e) =>
                                             updateField("opening", e.target.value)
                                         }
@@ -746,6 +817,7 @@ function StockSummary() {
                                         type="number"
                                         step="any"
                                         value={form.valuationRate}
+                                        style={errorBorder(fieldErrors.valuationRate)}
                                         onChange={(e) =>
                                             updateField("valuationRate", e.target.value)
                                         }
@@ -759,6 +831,7 @@ function StockSummary() {
                                         type="number"
                                         step="any"
                                         value={form.reorderLevel}
+                                        style={errorBorder(fieldErrors.reorderLevel)}
                                         onChange={(e) =>
                                             updateField("reorderLevel", e.target.value)
                                         }

@@ -26,6 +26,10 @@ const BuildingIcon = () => (
     onLogin(form)     -> called when the form is valid
     onSwitchToSignup  -> called when the "Sign Up" tab is clicked
 */
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
 export default function Login({ onLogin, onSwitchToSignup }) {
 
     const [form, setForm] = useState({
@@ -34,11 +38,13 @@ export default function Login({ onLogin, onSwitchToSignup }) {
     });
 
     const [error, setError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState({});
     const [loading, setLoading] = useState(false);
 
     const updateField = (field, value) => {
         setForm((current) => ({ ...current, [field]: value }));
         setError("");
+        setFieldErrors((current) => ({ ...current, [field]: false }));
     };
 
     const handleSubmit = async (event) => {
@@ -47,18 +53,23 @@ export default function Login({ onLogin, onSwitchToSignup }) {
 
         const email = form.email.trim();
 
-        if (!email) {
-            setError("Please enter your email.");
-            return;
-        }
+        // check both fields, so all wrong inputs turn red together
+        const invalid = {};
 
-        if (!/^\S+@\S+\.\S+$/.test(email)) {
-            setError("Please enter a valid email address.");
-            return;
+        if (!email) {
+            invalid.email = "Please enter your email.";
+        } else if (!/^\S+@\S+\.\S+$/.test(email)) {
+            invalid.email = "Please enter a valid email address.";
         }
 
         if (!form.password) {
-            setError("Please enter your password.");
+            invalid.password = "Please enter your password.";
+        }
+
+        setFieldErrors(invalid);
+
+        if (Object.keys(invalid).length) {
+            setError(Object.values(invalid)[0]);
             return;
         }
 
@@ -69,7 +80,15 @@ export default function Login({ onLogin, onSwitchToSignup }) {
                 await onLogin({ email, password: form.password });
             }
         } catch (err) {
-            setError(err?.message || "Sign in failed. Please try again.");
+            const message = err?.message || "Sign in failed. Please try again.";
+            setError(message);
+
+            // wrong login details: mark both inputs
+            const wrongDetails = /credential|no active account|invalid/i.test(message);
+            setFieldErrors({
+                email: wrongDetails || /email/i.test(message),
+                password: wrongDetails || /password/i.test(message)
+            });
         } finally {
             setLoading(false);
         }
@@ -148,6 +167,7 @@ export default function Login({ onLogin, onSwitchToSignup }) {
 
                         <input
                             id="loginEmail"
+                            style={errorBorder(fieldErrors.email)}
                             type="email"
                             placeholder="you@example.com"
                             autoComplete="email"
@@ -165,6 +185,7 @@ export default function Login({ onLogin, onSwitchToSignup }) {
 
                         <input
                             id="loginPassword"
+                            style={errorBorder(fieldErrors.password)}
                             type="password"
                             placeholder="••••••••"
                             autoComplete="current-password"

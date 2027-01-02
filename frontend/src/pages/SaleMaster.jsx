@@ -325,6 +325,46 @@ const saleToApi = (form, totals, roundOff, grandTotal, taxType) => ({
     .map((item) => itemToApi(item, taxType)),
 });
 
+// server field name -> form field
+const API_FIELDS = {
+  customer_name: "customer",
+  place_of_supply: "placeOfSupply",
+  invoice_date: "invoiceDate",
+  invoice_no: "invoiceNo",
+  invoice_ref: "invoiceRef",
+  credit_days: "creditDays",
+  due_date: "dueDate",
+  customer_ref: "customerRef",
+  round_off: "roundOff",
+};
+
+const ERROR_WORDS = [
+  [/invoice no.*(exist|unique)/i, "invoiceNo"],
+  [/invoice ref.*(exist|unique)/i, "invoiceRef"],
+];
+
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// finds which inputs a server error message is about
+const serverFieldErrors = (message) => {
+    const found = {};
+
+    String(message)
+        .split(" | ")
+        .forEach((part) => {
+            const name = /^(\w+):/.exec(part)?.[1];
+            if (API_FIELDS[name]) found[API_FIELDS[name]] = true;
+
+            ERROR_WORDS.forEach(([pattern, field]) => {
+                if (pattern.test(part)) found[field] = true;
+            });
+        });
+
+    return found;
+};
+
 /* =====================================================
    PRINT INVOICE
 ===================================================== */
@@ -682,7 +722,7 @@ const IconRestore = () => (
    DATE BOX (dd/mm/yy)
 ===================================================== */
 
-function DateInput({ value, onChange, disabled }) {
+function DateInput({ value, onChange, disabled, hasError }) {
   const [text, setText] = useState(showDate(value));
   const picker = useRef(null);
 
@@ -706,6 +746,7 @@ function DateInput({ value, onChange, disabled }) {
           ...(text.length === 8 && !toISODate(text)
             ? { borderColor: "#dc2626" }
             : {}),
+          ...errorBorder(hasError),
         }}
         onChange={(e) => {
           const next = maskDate(e.target.value);
@@ -847,6 +888,7 @@ function ItemsTable({
   sales,
   customer,
   invoiceNo,
+  errors,
 }) {
   const [hover, setHover] = useState(null); // history popup: { name, rect }
   const [search, setSearch] = useState(null); // open item list: { index, rect, active }
@@ -969,7 +1011,10 @@ function ItemsTable({
                     autoComplete="off"
                     value={item.itemName}
                     disabled={readOnly}
-                    style={readOnly ? { pointerEvents: "none" } : undefined}
+                    style={{
+                      ...(readOnly && { pointerEvents: "none" }),
+                      ...errorBorder(errors[`itemName-${item.id}`]),
+                    }}
                     onFocus={(e) => !item.itemName.trim() && openSearch(e, index)}
                     onClick={(e) => openSearch(e, index)}
                     onBlur={closeSearch}
@@ -989,6 +1034,7 @@ function ItemsTable({
                     min="0"
                     step="0.001"
                     value={item.qty}
+                    style={errorBorder(errors[`qty-${item.id}`])}
                     disabled={readOnly}
                     onChange={(e) => onChange(index, "qty", e.target.value)}
                   />
@@ -1010,6 +1056,7 @@ function ItemsTable({
                     min="0"
                     step="0.01"
                     value={item.price}
+                    style={errorBorder(errors[`price-${item.id}`])}
                     disabled={readOnly}
                     onChange={(e) => onChange(index, "price", e.target.value)}
                   />
@@ -1019,6 +1066,7 @@ function ItemsTable({
                   <select
                     className="sr-cell-input"
                     value={item.taxRate}
+                    style={errorBorder(errors[`taxRate-${item.id}`])}
                     disabled={readOnly}
                     onChange={(e) => onChange(index, "taxRate", Number(e.target.value))}
                   >
@@ -1141,6 +1189,7 @@ function BottomPanel({
   readOnly,
   onChange,
   taxType,
+  errors,
 }) {
   return (
     <div className="sr-bottom-panel">
@@ -1153,6 +1202,7 @@ function BottomPanel({
               type="number"
               min="0"
               value={form.creditDays}
+              style={errorBorder(errors.creditDays)}
               disabled={readOnly}
               onChange={(e) => onChange("creditDays", e.target.value)}
             />
@@ -1163,6 +1213,7 @@ function BottomPanel({
 
             <DateInput
               value={form.dueDate}
+              hasError={errors.dueDate}
               disabled={readOnly}
               onChange={(value) => onChange("dueDate", value)}
             />
@@ -1236,6 +1287,7 @@ function BottomPanel({
                 ? roundOff.toFixed(2)
                 : form.roundOff
             }
+            style={errorBorder(errors.roundOff)}
             disabled={readOnly || form.autoRoundOff}
             onChange={(e) => onChange("roundOff", e.target.value)}
           />
@@ -1296,6 +1348,15 @@ export default function SaleMaster() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(null);
   const [ewaySale, setEwaySale] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  function clearErrors(...names) {
+    setFieldErrors((current) => {
+      const next = { ...current };
+      names.forEach((name) => delete next[name]);
+      return next;
+    });
+  }
 
   const taxType = useMemo(
     () => getTaxType(form?.placeOfSupply),
@@ -1434,6 +1495,7 @@ export default function SaleMaster() {
     setForm(null);
     setEditingId(null);
     setFormError("");
+    setFieldErrors({});
   }
 
   function toggleDeleted() {
@@ -1442,6 +1504,13 @@ export default function SaleMaster() {
   }
 
   function updateForm(field, value) {
+    // these three change each other
+    if (["invoiceDate", "creditDays", "dueDate"].includes(field)) {
+      clearErrors(field, "creditDays", "dueDate");
+    } else {
+      clearErrors(field);
+    }
+
     setForm((current) => {
       const next = { ...current, [field]: value };
 
@@ -1464,6 +1533,8 @@ export default function SaleMaster() {
   }
 
   function updateItem(index, field, value) {
+    clearErrors(`${field}-${form.items[index]?.id}`);
+
     setForm((current) => ({
       ...current,
       items: current.items.map((item, i) =>
@@ -1496,6 +1567,9 @@ export default function SaleMaster() {
   /* ---------- ITEM SELECTION ---------- */
 
   function changeItemName(index, value) {
+    const rowId = form.items[index]?.id;
+    clearErrors(`itemName-${rowId}`, `price-${rowId}`, `taxRate-${rowId}`);
+
     const match = lookupItems.find(
       (item) =>
         item.name.toLowerCase() === value.trim().toLowerCase()
@@ -1531,6 +1605,8 @@ export default function SaleMaster() {
   /* ---------- CUSTOMER SELECTION ---------- */
 
   function changeCustomer(value) {
+    clearErrors("customer");
+
     const ledger = lookupLedgers.find(
       (l) =>
         l.name.toLowerCase() === value.trim().toLowerCase()
@@ -1555,6 +1631,7 @@ export default function SaleMaster() {
 
     setEditingId(null);
     setFormError("");
+    setFieldErrors({});
 
     const all = [...sales, ...deletedSales];
 
@@ -1601,6 +1678,7 @@ export default function SaleMaster() {
     );
 
     setFormError("");
+    setFieldErrors({});
 
     setForm({
       ...row.form,
@@ -1620,59 +1698,58 @@ export default function SaleMaster() {
   async function saveSale() {
     if (saving) return;
 
+    const invalid = {};
+    let firstError = "";
+    const fail = (field, message) => {
+        if (field) invalid[field] = true;
+        firstError ||= message;
+    };
+
     if (!form.customer.trim()) {
-      showFormError("Please select or enter Customer Ledger.");
-      return;
+      fail("customer", "Please select or enter Customer Ledger.");
     }
-
-    if (
-      Number(form.creditDays) < 0 ||
-      (form.dueDate && form.dueDate < form.invoiceDate)
-    ) {
-      showFormError("Due Date cannot be before the invoice date.");
-      return;
+    if (Number(form.creditDays) < 0) {
+      fail("creditDays", "Credit Days cannot be negative.");
     }
-
+    if (form.dueDate && form.dueDate < form.invoiceDate) {
+      fail("dueDate", "Due Date cannot be before the invoice date.");
+    }
     if (!form.placeOfSupply) {
-      showFormError("Please select Place of Supply.");
-      return;
+      fail("placeOfSupply", "Please select Place of Supply.");
     }
+    if (!form.invoiceDate) fail("invoiceDate", "Please enter Date as dd/mm/yy.");
+    if (!form.invoiceNo.trim()) fail("invoiceNo", "Please enter Invoice No.");
+    if (!form.invoiceRef.trim()) fail("invoiceRef", "Please enter Invoice Ref.");
 
     if (
-      !form.invoiceDate ||
-      !form.invoiceNo.trim() ||
-      !form.invoiceRef.trim()
+      !form.items.some((item) => item.itemName.trim() && Number(item.qty) > 0)
     ) {
-      showFormError("Please enter Date, Invoice No. and Invoice Ref.");
-      return;
-    }
+      const row = form.items.find((item) => item.itemName.trim()) || form.items[0];
 
-    if (
-      !form.items.some(
-        (item) =>
-          item.itemName.trim() &&
-          Number(item.qty) > 0
-      )
-    ) {
-      showFormError("Add at least one item with quantity greater than zero.");
-      return;
-    }
-
-    if (
-      form.items.some(
-        (item) =>
-          item.itemName.trim() &&
-          (
-            Number(item.qty) <= 0 ||
-            Number(item.price) < 0 ||
-            Number(item.taxRate) < 0 ||
-            !gstRateOptions.includes(Number(item.taxRate))
-          )
-      )
-    ) {
-      showFormError(
-        "Please enter valid item quantity, price and GST rate for the selected company."
+      fail(
+        row && `${row.itemName.trim() ? "qty" : "itemName"}-${row.id}`,
+        "Add at least one item with quantity greater than zero."
       );
+    }
+
+    form.items.forEach((item) => {
+      const name = item.itemName.trim();
+      if (!name) return;
+
+      if (!(Number(item.qty) > 0)) {
+        fail(`qty-${item.id}`, `Enter a quantity greater than zero for ${name}.`);
+      }
+      if (Number(item.price) < 0) {
+        fail(`price-${item.id}`, `Price of ${name} cannot be negative.`);
+      }
+      if (!gstRateOptions.includes(Number(item.taxRate))) {
+        fail(`taxRate-${item.id}`, `Select a valid GST rate for ${name}.`);
+      }
+    });
+
+    setFieldErrors(invalid);
+    if (firstError) {
+      showFormError(firstError);
       return;
     }
 
@@ -1711,6 +1788,7 @@ export default function SaleMaster() {
         "Unable to save sale. Please check the server and try again."
       );
 
+      setFieldErrors(serverFieldErrors(message));
       setFormError(message);
       toast.error(message);
     } finally {
@@ -1891,6 +1969,7 @@ export default function SaleMaster() {
             <input
               value={form.invoiceNo}
               disabled={readOnly}
+              style={errorBorder(fieldErrors.invoiceNo)}
               onChange={(e) =>
                 updateForm("invoiceNo", e.target.value)
               }
@@ -1907,6 +1986,7 @@ export default function SaleMaster() {
             <select
               value={form.customer}
               disabled={readOnly}
+              style={errorBorder(fieldErrors.customer)}
               onChange={(e) => changeCustomer(e.target.value)}
             >
               <option value="">Select customer ledger</option>
@@ -1953,6 +2033,7 @@ export default function SaleMaster() {
             <select
               value={form.placeOfSupply}
               disabled={readOnly}
+              style={errorBorder(fieldErrors.placeOfSupply)}
               onChange={(e) =>
                 updateForm("placeOfSupply", e.target.value)
               }
@@ -1985,6 +2066,7 @@ export default function SaleMaster() {
 
             <DateInput
               value={form.invoiceDate}
+              hasError={fieldErrors.invoiceDate}
               disabled={readOnly}
               onChange={(value) => updateForm("invoiceDate", value)}
             />
@@ -1996,6 +2078,7 @@ export default function SaleMaster() {
             <input
               value={form.customerRef}
               disabled={readOnly}
+              style={errorBorder(fieldErrors.customerRef)}
               onChange={(e) =>
                 updateForm("customerRef", e.target.value)
               }
@@ -2009,6 +2092,7 @@ export default function SaleMaster() {
             <input
               value={form.invoiceRef}
               disabled={readOnly}
+              style={errorBorder(fieldErrors.invoiceRef)}
               onChange={(e) =>
                 updateForm("invoiceRef", e.target.value)
               }
@@ -2030,6 +2114,7 @@ export default function SaleMaster() {
           sales={sales}
           customer={form.customer}
           invoiceNo={form.invoiceNo}
+          errors={fieldErrors}
         />
 
         {!readOnly && (
@@ -2052,6 +2137,7 @@ export default function SaleMaster() {
           readOnly={readOnly}
           onChange={updateForm}
           taxType={taxType}
+          errors={fieldErrors}
         />
 
         {formError && (

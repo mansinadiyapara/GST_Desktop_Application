@@ -298,6 +298,7 @@ def purchase_total_amount(purchase):
     totals = purchase.totals or {}
 
     possible_keys = [
+        "net",
         "grandTotal",
         "grand_total",
         "grand_total_amount",

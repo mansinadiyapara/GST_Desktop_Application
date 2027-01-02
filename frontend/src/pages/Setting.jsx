@@ -515,6 +515,30 @@ const IconCheck = () => (
 );
 
 // =====================================================
+// INPUT ERRORS
+// =====================================================
+
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// one { prefix, start } error entry per number series row
+const getSeriesErrors = (rows = []) => {
+    const prefixes = rows.map((row) =>
+        String(row.prefix || "").trim().toUpperCase()
+    );
+
+    return rows.map((row, i) => ({
+        prefix:
+            !prefixes[i] ||
+            prefixes.indexOf(prefixes[i]) !== prefixes.lastIndexOf(prefixes[i]),
+        start:
+            !Number.isInteger(Number(row.start)) ||
+            Number(row.start) < 1
+    }));
+};
+
+// =====================================================
 // SETTINGS COMPONENT
 // =====================================================
 
@@ -526,6 +550,7 @@ export default function Setting({ companyName }) {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
+    const [showErrors, setShowErrors] = useState(false);
 
     // =================================================
     // GET SETTINGS
@@ -654,6 +679,11 @@ export default function Setting({ companyName }) {
 
         if (!current) return null;
 
+        // errors show only after Save is clicked, and clear once fixed
+        const errors = showErrors ? getSeriesErrors(series) : [];
+        const rowError = errors[activeSeries] || {};
+        const anyError = errors.some((e) => e.prefix || e.start);
+
         const update = (field, value) => {
             changeSeries(
                 section.id,
@@ -677,6 +707,8 @@ export default function Setting({ companyName }) {
                 <div className="st-series-controls">
                     <select
                         className="st-input"
+                        style={errorBorder(anyError)}
+                        aria-invalid={anyError}
                         aria-label={item.label}
                         value={activeSeries}
                         onChange={(e) =>
@@ -700,6 +732,8 @@ export default function Setting({ companyName }) {
                     <input
                         className="st-input"
                         type="text"
+                        style={errorBorder(rowError.prefix)}
+                        aria-invalid={!!rowError.prefix}
                         aria-label="Prefix"
                         placeholder="Prefix"
                         value={current.prefix}
@@ -712,6 +746,8 @@ export default function Setting({ companyName }) {
                         className="st-input"
                         type="number"
                         min={1}
+                        style={errorBorder(rowError.start)}
+                        aria-invalid={!!rowError.start}
                         aria-label="Start number"
                         placeholder="Start No."
                         value={current.start}
@@ -771,34 +807,27 @@ export default function Setting({ companyName }) {
         if (saving || loading) return;
 
         // Number series validation
-        for (const section of SECTIONS) {
-            const rows = values[section.id].series;
+        const badSection = SECTIONS.find((section) =>
+            getSeriesErrors(values[section.id].series).some(
+                (e) => e.prefix || e.start
+            )
+        );
 
-            if (!rows) continue;
+        if (badSection) {
+            const message =
+                `${badSection.title}: each series needs a unique prefix and a start number of 1 or more.`;
 
-            const prefixes = rows.map((row) =>
-                String(row.prefix || "").trim().toUpperCase()
+            setShowErrors(true);
+            setError(message);
+            toastError(message);
+            setTimeout(
+                () => document.querySelector('[aria-invalid="true"]')?.focus(),
+                0
             );
-
-            const invalid =
-                prefixes.some((prefix) => !prefix) ||
-                new Set(prefixes).size !== prefixes.length ||
-                rows.some(
-                    (row) =>
-                        !Number.isInteger(Number(row.start)) ||
-                        Number(row.start) < 1
-                );
-
-            if (invalid) {
-                const message =
-                    `${section.title}: each series needs a unique prefix and a start number of 1 or more.`;
-
-                setError(message);
-                toastError(message);
-                return;
-            }
+            return;
         }
 
+        setShowErrors(false);
         setSaving(true);
         setSaved(false);
         setError("");

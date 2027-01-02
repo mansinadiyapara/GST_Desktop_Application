@@ -483,7 +483,44 @@ const IconCalendar = () => (
     </svg>
 );
 
-function DateInput({ value, onChange, disabled }) {
+// server field name -> form field
+const API_FIELDS = {
+    customer_name: "party",
+    place_of_supply: "stateOfSupply",
+    return_date: "date",
+    credit_days: "creditDays",
+    due_date: "dueDate",
+    original_invoice_no: "origInwardNo",
+    credit_note_no: "creditNoteNo"
+};
+
+const ERROR_WORDS = [
+    [/credit note.*(exist|unique)/i, "creditNoteNo"]
+];
+
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// finds which inputs a server error message is about
+const serverFieldErrors = (message) => {
+    const found = {};
+
+    String(message)
+        .split(" | ")
+        .forEach((part) => {
+            const name = /^(\w+):/.exec(part)?.[1];
+            if (API_FIELDS[name]) found[API_FIELDS[name]] = true;
+
+            ERROR_WORDS.forEach(([pattern, field]) => {
+                if (pattern.test(part)) found[field] = true;
+            });
+        });
+
+    return found;
+};
+
+function DateInput({ value, onChange, disabled, hasError }) {
     const [text, setText] = useState(showDate(value));
     const picker = useRef(null);
 
@@ -515,7 +552,8 @@ function DateInput({ value, onChange, disabled }) {
                     minWidth: 0,
                     ...(text.length === 8 && !toISODate(text)
                         ? { borderColor: "#dc2626" }
-                        : {})
+                        : {}),
+                    ...errorBorder(hasError)
                 }}
                 onChange={(e) => {
                     const next = maskDate(e.target.value);
@@ -767,6 +805,7 @@ function ReturnEntry({
     const [dueDate, setDueDate] = useState(data?.dueDate ?? "");
 
     const handleDateChange = (value) => {
+        clearErrors("date", "creditDays", "dueDate");
         setDate(value);
 
         if (value && Number(creditDays) > 0) {
@@ -775,11 +814,13 @@ function ReturnEntry({
     };
 
     const handleCreditDays = (value) => {
+        clearErrors("creditDays", "dueDate");
         setCreditDays(value);
         setDueDate(value === "" ? "" : addDays(date, value));
     };
 
     const handleDueDate = (value) => {
+        clearErrors("creditDays", "dueDate");
         setDueDate(value);
 
         if (value && date) {
@@ -805,6 +846,15 @@ function ReturnEntry({
 
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
+
+    const [fieldErrors, setFieldErrors] = useState({});
+
+    const clearErrors = (...names) =>
+        setFieldErrors((current) => {
+            const next = { ...current };
+            names.forEach((name) => delete next[name]);
+            return next;
+        });
 
     // Display validation errors both inline and as toast
     const showError = (message) => {
@@ -848,6 +898,7 @@ function ReturnEntry({
     const customerOptions = ledgers.filter(isSalesLedger);
 
     const handlePartyChange = (value) => {
+        clearErrors("party");
         setPartyId(value);
 
         const ledger = ledgers.find(
@@ -862,6 +913,7 @@ function ReturnEntry({
     };
 
     const handleCashToggle = () => {
+        clearErrors("party");
         setIsCash((current) => {
             const next = !current;
 
@@ -877,6 +929,7 @@ function ReturnEntry({
     const handleOriginalChange = (value) => {
         setOrigInwardNo(value);
         setError("");
+        setFieldErrors({});
 
         const sale = sales.find(
             (p) => p.inwardNo === value
@@ -898,6 +951,7 @@ function ReturnEntry({
     // Row helpers
     const updateRow = (key, changes) => {
         setError("");
+        clearErrors(...Object.keys(changes).map((field) => `${field}-${key}`));
 
         setRows((current) =>
             current.map((row) =>
@@ -920,6 +974,7 @@ function ReturnEntry({
     };
 
     const pickItem = (rowKey, item) => {
+        clearErrors(`name-${rowKey}`, `price-${rowKey}`);
         setRows((current) => {
             const existing = settings.merge_similar
                 ? current.find(
@@ -1048,6 +1103,7 @@ function ReturnEntry({
         setRemark("");
         setAutoRound(true);
         setError("");
+        setFieldErrors({});
     };
 
     const handleCancel = () => {
@@ -1064,47 +1120,40 @@ function ReturnEntry({
 
         setError("");
 
-        if (!isCash && !partyId) {
-            showError("Please select Customer Ledger.");
-            return;
-        }
+        const invalid = {};
+        let firstError = "";
+        const fail = (field, message) => {
+            if (field) invalid[field] = true;
+            firstError ||= message;
+        };
 
-        if (!stateOfSupply) {
-            showError("Please select Place of Supply.");
-            return;
+        if (!isCash && !partyId) fail("party", "Please select Customer Ledger.");
+        if (!stateOfSupply) fail("stateOfSupply", "Please select Place of Supply.");
+        if (!date) fail("date", "Please enter Date as dd/mm/yy.");
+        if (Number(creditDays) < 0) {
+            fail("creditDays", "Credit Days cannot be negative.");
         }
-
-        if (!date) {
-            showError("Please enter Date as dd/mm/yy.");
-            return;
+        if (dueDate && date && dueDate < date) {
+            fail("dueDate", "Due Date cannot be before the return date.");
         }
-
-        if (
-            Number(creditDays) < 0 ||
-            (dueDate && dueDate < date)
-        ) {
-            showError("Due Date cannot be before the return date.");
-            return;
-        }
-
         if (!origInwardNo) {
-            showError("Please select Original Invoice No.");
-            return;
+            fail("origInwardNo", "Please select Original Invoice No.");
         }
-
         if (!creditNoteNo.trim()) {
-            showError("Please enter Credit Note No.");
-            return;
+            fail("creditNoteNo", "Please enter Credit Note No.");
         }
 
-        const badRow = qtyErrors.findIndex(Boolean);
-
-        if (badRow !== -1) {
-            showError(
-                `Row ${badRow + 1} (${rows[badRow].name}): ${qtyErrors[badRow]}.`
-            );
-            return;
-        }
+        rows.forEach((row, index) => {
+            if (!row.itemId && row.name.trim()) {
+                fail(`name-${row.key}`, `Select "${row.name}" from the item list.`);
+            }
+            if (qtyErrors[index]) {
+                fail(
+                    `qty-${row.key}`,
+                    `Row ${index + 1} (${row.name}): ${qtyErrors[index]}.`
+                );
+            }
+        });
 
         const filled = rows.filter(
             (row) =>
@@ -1116,18 +1165,21 @@ function ReturnEntry({
         );
 
         if (filled.length === 0) {
-            showError("Please add at least one item.");
-            return;
+            fail(`name-${rows[0].key}`, "Please add at least one item.");
         }
 
-        const invalidQty = filled.find(
-            (row) => !(Number(row.qty) > 0)
-        );
+        filled.forEach((row) => {
+            if (!(Number(row.qty) > 0)) {
+                fail(`qty-${row.key}`, `Enter a valid return quantity for "${row.name}".`);
+            }
+            if (Number(row.price) < 0) {
+                fail(`price-${row.key}`, `Price of "${row.name}" cannot be negative.`);
+            }
+        });
 
-        if (invalidQty) {
-            showError(
-                `Enter a valid return quantity for "${invalidQty.name}".`
-            );
+        setFieldErrors(invalid);
+        if (firstError) {
+            showError(firstError);
             return;
         }
 
@@ -1179,6 +1231,7 @@ function ReturnEntry({
                 const message = await onSave(payload);
 
                 if (message) {
+                    setFieldErrors(serverFieldErrors(message));
                     showError(message);
                 }
             } catch (saveError) {
@@ -1187,6 +1240,7 @@ function ReturnEntry({
                     "Unable to save sales return."
                 );
 
+                setFieldErrors(serverFieldErrors(message));
                 showError(message);
             } finally {
                 setSaving(false);
@@ -1309,14 +1363,19 @@ function ReturnEntry({
                 <div className="sre-inward">
                     <span>CREDIT NOTE NO</span>
 
-                    <div className="sre-inward-box">
+                    <div
+                        className="sre-inward-box"
+                        style={errorBorder(fieldErrors.creditNoteNo)}
+                    >
                         {editingNo ? (
                             <input
                                 autoFocus
                                 value={creditNoteNo}
-                                onChange={(e) =>
-                                    setCreditNoteNo(e.target.value)
-                                }
+                                style={errorBorder(fieldErrors.creditNoteNo)}
+                                onChange={(e) => {
+                                    clearErrors("creditNoteNo");
+                                    setCreditNoteNo(e.target.value);
+                                }}
                                 onBlur={() => setEditingNo(false)}
                                 onKeyDown={(e) =>
                                     e.key === "Enter" &&
@@ -1354,6 +1413,7 @@ function ReturnEntry({
                             <select
                                 value={partyId}
                                 disabled={isCash}
+                                style={errorBorder(fieldErrors.party)}
                                 onChange={(e) =>
                                     handlePartyChange(e.target.value)
                                 }
@@ -1453,9 +1513,11 @@ function ReturnEntry({
 
                             <select
                                 value={stateOfSupply}
-                                onChange={(e) =>
-                                    setStateOfSupply(e.target.value)
-                                }
+                                style={errorBorder(fieldErrors.stateOfSupply)}
+                                onChange={(e) => {
+                                    clearErrors("stateOfSupply");
+                                    setStateOfSupply(e.target.value);
+                                }}
                             >
                                 <option value="">Select State...</option>
 
@@ -1473,6 +1535,7 @@ function ReturnEntry({
                             <DateInput
                                 value={date}
                                 disabled={readOnly}
+                                hasError={fieldErrors.date}
                                 onChange={handleDateChange}
                             />
                         </div>
@@ -1482,6 +1545,7 @@ function ReturnEntry({
 
                             <select
                                 value={origInwardNo}
+                                style={errorBorder(fieldErrors.origInwardNo)}
                                 onChange={(e) =>
                                     handleOriginalChange(e.target.value)
                                 }
@@ -1593,6 +1657,7 @@ function ReturnEntry({
                                                 }`}
                                                 placeholder="Search Item..."
                                                 value={row.name}
+                                                style={errorBorder(fieldErrors[`name-${row.key}`])}
                                                 onFocus={() =>
                                                     setActiveSearch(row.key)
                                                 }
@@ -1677,11 +1742,10 @@ function ReturnEntry({
                                                 max={limit?.left}
                                                 className="sre-num"
                                                 value={row.qty}
-                                                style={
-                                                    qtyErrors[index]
-                                                        ? { borderColor: "#dc2626" }
-                                                        : undefined
-                                                }
+                                                style={errorBorder(
+                                                    qtyErrors[index] ||
+                                                    fieldErrors[`qty-${row.key}`]
+                                                )}
                                                 onChange={(e) =>
                                                     updateRow(row.key, {
                                                         qty: e.target.value
@@ -1714,6 +1778,7 @@ function ReturnEntry({
                                                 step="0.01"
                                                 className="sre-num"
                                                 value={row.price}
+                                                style={errorBorder(fieldErrors[`price-${row.key}`])}
                                                 onChange={(e) =>
                                                     updateRow(row.key, {
                                                         price: e.target.value
@@ -1787,6 +1852,7 @@ function ReturnEntry({
                                     type="number"
                                     min="0"
                                     value={creditDays}
+                                    style={errorBorder(fieldErrors.creditDays)}
                                     onChange={(e) =>
                                         handleCreditDays(e.target.value)
                                     }
@@ -1798,6 +1864,7 @@ function ReturnEntry({
 
                                 <DateInput
                                     value={dueDate}
+                                    hasError={fieldErrors.dueDate}
                                     disabled={readOnly}
                                     onChange={handleDueDate}
                                 />

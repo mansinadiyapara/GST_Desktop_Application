@@ -93,7 +93,48 @@ const svgProps = {
     strokeLinejoin: "round"
 };
 
-function DateInput({ value, onChange, className, readOnly }) {
+// server field name -> form field
+const API_FIELDS = {
+    partyLedgerId: "party",
+    partyName: "party",
+    party_name: "party",
+    stateOfSupply: "stateOfSupply",
+    date: "date",
+    invoiceNo: "invoiceNo",
+    inwardNo: "inwardNo",
+    creditDays: "creditDays",
+    dueDate: "dueDate",
+    physicalTotal: "physicalTotal"
+};
+
+const ERROR_WORDS = [
+    [/Invoice No\. already/i, "invoiceNo"],
+    [/Inward No\. already/i, "inwardNo"]
+];
+
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// finds which inputs a server error message is about
+const serverFieldErrors = (message) => {
+    const found = {};
+
+    String(message)
+        .split(" | ")
+        .forEach((part) => {
+            const name = /^(\w+):/.exec(part)?.[1];
+            if (API_FIELDS[name]) found[API_FIELDS[name]] = true;
+
+            ERROR_WORDS.forEach(([pattern, field]) => {
+                if (pattern.test(part)) found[field] = true;
+            });
+        });
+
+    return found;
+};
+
+function DateInput({ value, onChange, className, readOnly, hasError }) {
     const [text, setText] = useState(showDate(value));
     const picker = useRef(null);
 
@@ -116,11 +157,9 @@ function DateInput({ value, onChange, className, readOnly }) {
                 placeholder="dd/mm/yy"
                 className={className}
                 value={text}
-                style={
-                    text.length === 8 && !toISODate(text)
-                        ? { borderColor: "#dc2626" }
-                        : undefined
-                }
+                style={errorBorder(
+                    hasError || (text.length === 8 && !toISODate(text))
+                )}
                 onChange={(e) => {
                     const next = maskDate(e.target.value);
                     setText(next);
@@ -260,7 +299,7 @@ const IconPencil = () => (
     </svg>
 );
 
-function ItemHistory({ item, rect, history, currentId }) {
+function ItemHistory({ item, rect, history, currentId, onSelect, onMouseEnter, onMouseLeave }) {
     const entries = history
         .filter((p) => p.id !== currentId)
         .map((p) => ({
@@ -295,8 +334,12 @@ function ItemHistory({ item, rect, history, currentId }) {
                 background: "#fcfcfc", color: "#1f1f1f", padding: 6,
                 border: "1px solid #e5e5e5", borderRadius: 8,
                 boxShadow: "0 8px 24px rgba(0,0,0,.14)",
-                pointerEvents: "none", textAlign: "left"
+                textAlign: "left"
             }}
+            onMouseEnter={onMouseEnter}
+            onMouseLeave={onMouseLeave}
+            // keeps the item search open while clicking here
+            onMouseDown={(e) => e.preventDefault()}
         >
             <div style={{ padding: "6px 10px", fontSize: 12, color: "#666", borderBottom: "1px solid #eee" }}>
                 Last purchases: <strong>{item.name}</strong>
@@ -307,7 +350,25 @@ function ItemHistory({ item, rect, history, currentId }) {
             )}
 
             {entries.map(({ purchase, line }) => (
-                <div key={purchase.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "8px 10px" }}>
+                <button
+                    key={purchase.id}
+                    type="button"
+                    disabled={!onSelect}
+                    title={onSelect ? "Click to use this price" : undefined}
+                    onClick={() => onSelect?.(line.price)}
+                    onMouseEnter={(e) => {
+                        if (onSelect) e.currentTarget.style.background = "#eef4ff";
+                    }}
+                    onMouseLeave={(e) => {
+                        e.currentTarget.style.background = "transparent";
+                    }}
+                    style={{
+                        display: "flex", justifyContent: "space-between", gap: 10,
+                        width: "100%", padding: "8px 10px", border: 0, borderRadius: 6,
+                        background: "transparent", color: "inherit", font: "inherit",
+                        textAlign: "left", cursor: onSelect ? "pointer" : "default"
+                    }}
+                >
                     <div>
                         <div style={{ fontSize: 14 }}>{purchase.partyName}</div>
                         <div style={{ fontSize: 12, color: "#666" }}>
@@ -320,7 +381,7 @@ function ItemHistory({ item, rect, history, currentId }) {
                             Qty {Number(line.qty)} · {Number(line.tax || 0)}% tax
                         </div>
                     </div>
-                </div>
+                </button>
             ))}
         </div>
     );
@@ -413,8 +474,19 @@ function PurchaseEntry({
         zIndex: 1500
     };
 
-    const showHistory = (event, item) =>
-        setHover({ item, rect: event.currentTarget.getBoundingClientRect() });
+    // small delay so the mouse can move from the item into the history box
+    const hideTimer = useRef(null);
+    const keepHistory = () => clearTimeout(hideTimer.current);
+    const hideHistory = () => {
+        keepHistory();
+        hideTimer.current = setTimeout(() => setHover(null), 250);
+    };
+    const showHistory = (event, item, rowKey) => {
+        keepHistory();
+        setHover({ item, rowKey, rect: event.currentTarget.getBoundingClientRect() });
+    };
+
+    useEffect(() => () => clearTimeout(hideTimer.current), []);
 
     const [creditDays, setCreditDays] = useState(String(data?.creditDays ?? "0"));
     const [dueDate, setDueDate] = useState(data?.dueDate ?? "");
@@ -427,6 +499,15 @@ function PurchaseEntry({
     const [autoRound, setAutoRound] = useState(data?.autoRound ?? true);
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
+
+    const [fieldErrors, setFieldErrors] = useState({});
+
+    const clearErrors = (...names) =>
+        setFieldErrors((current) => {
+            const next = { ...current };
+            names.forEach((name) => delete next[name]);
+            return next;
+        });
 
     const showError = (message) => {
         setError(message);
@@ -477,12 +558,14 @@ function PurchaseEntry({
     const partyOptions = ledgers.filter((l) => groupName(l).includes("purchase"));
 
     const handlePartyChange = (value) => {
+        clearErrors("party");
         setPartyId(value);
         const ledger = ledgers.find((l) => String(l.id) === value);
         setAddress(ledgerAddress(ledger));
     };
 
     const handleCashToggle = () => {
+        clearErrors("party");
         setIsCash((current) => {
             const next = !current;
             if (next) {
@@ -494,11 +577,13 @@ function PurchaseEntry({
     };
 
     const handleCreditDays = (value) => {
+        clearErrors("creditDays", "dueDate");
         setCreditDays(value);
         setDueDate(value === "" ? "" : addDays(date, value));
     };
 
     const handleDateChange = (value) => {
+        clearErrors("date", "dueDate");
         setDate(value);
         if (Number(creditDays) > 0 && value) {
             setDueDate(addDays(value, creditDays));
@@ -506,6 +591,7 @@ function PurchaseEntry({
     };
 
     const updateRow = (key, changes) => {
+        clearErrors(...Object.keys(changes).map((field) => `${field}-${key}`));
         setRows((current) =>
             current.map((row) =>
                 row.key === key ? { ...row, ...changes } : row
@@ -515,7 +601,8 @@ function PurchaseEntry({
 
     const rateForItem = (item) => Number(item.tax || 0);
 
-    const pickItem = (rowKey, item) => {
+    const pickItem = (rowKey, item, oldPrice) => {
+        clearErrors(`name-${rowKey}`, `price-${rowKey}`, `hsn-${rowKey}`);
         setRows((current) => {
             const updated = current.map((row) =>
                 row.key === rowKey
@@ -525,7 +612,7 @@ function PurchaseEntry({
                         name: item.name,
                         hsn: hsnOf(item),
                         unit: item.unit,
-                        price: item.price,
+                        price: oldPrice ?? item.price,
                         tax: rateForItem(item),
                         sku: item.sku || "",
                         batch: item.batch || "",
@@ -547,7 +634,8 @@ function PurchaseEntry({
                             row.key === duplicate.key
                                 ? {
                                     ...row,
-                                    qty: Number(row.qty || 0) + Number(selected.qty || 0)
+                                    qty: Number(row.qty || 0) + Number(selected.qty || 0),
+                                    price: oldPrice ?? row.price
                                 }
                                 : row
                         );
@@ -558,6 +646,22 @@ function PurchaseEntry({
             return last.itemId ? [...updated, newRow()] : updated;
         });
         setActiveSearch(null);
+    };
+
+    // click on a history line -> fill its price in that row
+    const applyHistoryPrice = (price) => {
+        const { rowKey, item } = hover;
+        const row = rows.find((r) => r.key === rowKey);
+
+        if (row?.itemId) {
+            updateRow(rowKey, { price });
+        } else if (row) {
+            // clicked from the search list: select the item with this price
+            pickItem(rowKey, item, price);
+        }
+
+        keepHistory();
+        setHover(null);
     };
 
     const removeRow = (key) => {
@@ -600,6 +704,7 @@ function PurchaseEntry({
         setPhysicalTotal("");
         setAutoRound(true);
         setError("");
+        setFieldErrors({});
     };
 
     const handleCancel = () => {
@@ -611,40 +716,57 @@ function PurchaseEntry({
         if (readOnly || saving) return;
         setError("");
 
-        if (!isCash && !partyId) {
-            showError("Please select Party Ledger.");
-            return;
+        const invalid = {};
+        let firstError = "";
+        const fail = (field, message) => {
+            if (field) invalid[field] = true;
+            firstError ||= message;
+        };
+
+        if (!isCash && !partyId) fail("party", "Please select Party Ledger.");
+        if (!stateOfSupply) fail("stateOfSupply", "Please select State of Supply.");
+        if (!date) fail("date", "Please enter Date as dd/mm/yy.");
+        if (!invoiceNo.trim()) fail("invoiceNo", "Please enter Invoice No.");
+        if (!inwardNo.trim()) fail("inwardNo", "Please enter Inward No.");
+
+        rows.forEach((row) => {
+            if (!row.itemId) {
+                if (row.name.trim()) {
+                    fail(`name-${row.key}`, `Select "${row.name}" from the item list.`);
+                }
+                return;
+            }
+            if (row.hsn && !/^(\d{4}|\d{6}|\d{8})$/.test(row.hsn)) {
+                fail(`hsn-${row.key}`, `HSN Code of ${row.name} must be 4, 6 or 8 digits.`);
+            }
+            if (!(Number(row.qty) > 0)) {
+                fail(`qty-${row.key}`, `Enter a quantity greater than zero for ${row.name}.`);
+            }
+            if (Number(row.price) < 0) {
+                fail(`price-${row.key}`, `Price of ${row.name} cannot be negative.`);
+            }
+        });
+
+        if (totals.items === 0) {
+            fail(`name-${rows[0].key}`, "Please add at least one item.");
         }
-        if (!stateOfSupply) {
-            showError("Please select State of Supply.");
-            return;
+        if (Number(creditDays) < 0) {
+            fail("creditDays", "Credit Days cannot be negative.");
         }
-        if (!date) {
-            showError("Please enter Date as dd/mm/yy.");
-            return;
+        if (dueDate && date && dueDate < date) {
+            fail("dueDate", "Due Date cannot be before the bill date.");
         }
-        if (!invoiceNo.trim()) {
-            showError("Please enter Invoice No.");
-            return;
-        }
-        if (!inwardNo.trim()) {
-            showError("Please enter Inward No.");
-            return;
+        if (
+            totals.items > 0 &&
+            physicalTotal !== "" &&
+            Math.abs(Number(physicalTotal) - totals.net) > 0.5
+        ) {
+            fail("physicalTotal", "Physical Bill Total does not match Net Amount.");
         }
 
-        const badHsn = rows.find(
-            (row) => row.itemId && row.hsn && !/^(\d{4}|\d{6}|\d{8})$/.test(row.hsn)
-        );
-        if (badHsn) {
-            showError(`HSN Code of ${badHsn.name} must be 4, 6 or 8 digits.`);
-            return;
-        }
-        if (totals.items === 0) {
-            showError("Please add at least one item.");
-            return;
-        }
-        if (physicalTotal !== "" && Math.abs(Number(physicalTotal) - totals.net) > 0.5) {
-            showError("Physical Bill Total does not match Net Amount.");
+        setFieldErrors(invalid);
+        if (firstError) {
+            showError(firstError);
             return;
         }
 
@@ -682,6 +804,7 @@ function PurchaseEntry({
             try {
                 const message = await onSave(payload);
                 if (message) {
+                    setFieldErrors(serverFieldErrors(message));
                     showError(message);
                 } else {
                     toast.success(
@@ -769,12 +892,19 @@ function PurchaseEntry({
                 </div>
                 <div className="pe-inward">
                     <span>INWARD NO</span>
-                    <div className="pe-inward-box">
+                    <div
+                        className="pe-inward-box"
+                        style={errorBorder(fieldErrors.inwardNo)}
+                    >
                         {editingInward ? (
                             <input
                                 autoFocus
                                 value={inwardNo}
-                                onChange={(e) => setInwardNo(e.target.value)}
+                                style={errorBorder(fieldErrors.inwardNo)}
+                                onChange={(e) => {
+                                    clearErrors("inwardNo");
+                                    setInwardNo(e.target.value);
+                                }}
                                 onBlur={() => setEditingInward(false)}
                                 onKeyDown={(e) =>
                                     e.key === "Enter" && setEditingInward(false)
@@ -804,6 +934,7 @@ function PurchaseEntry({
                             <select
                                 value={partyId}
                                 disabled={isCash}
+                                style={errorBorder(fieldErrors.party)}
                                 onChange={(e) => handlePartyChange(e.target.value)}
                             >
                                 <option value="">
@@ -873,7 +1004,11 @@ function PurchaseEntry({
                             <label>State of Supply *</label>
                             <select
                                 value={stateOfSupply}
-                                onChange={(e) => setStateOfSupply(e.target.value)}
+                                style={errorBorder(fieldErrors.stateOfSupply)}
+                                onChange={(e) => {
+                                    clearErrors("stateOfSupply");
+                                    setStateOfSupply(e.target.value);
+                                }}
                             >
                                 <option value="">Select State...</option>
                                 {states.map((name) => (
@@ -886,6 +1021,7 @@ function PurchaseEntry({
                             <DateInput
                                 value={date}
                                 readOnly={readOnly}
+                                hasError={fieldErrors.date}
                                 onChange={handleDateChange}
                             />
                         </div>
@@ -894,7 +1030,11 @@ function PurchaseEntry({
                             <input
                                 type="text"
                                 value={invoiceNo}
-                                onChange={(e) => setInvoiceNo(e.target.value)}
+                                style={errorBorder(fieldErrors.invoiceNo)}
+                                onChange={(e) => {
+                                    clearErrors("invoiceNo");
+                                    setInvoiceNo(e.target.value);
+                                }}
                             />
                         </div>
                     </div>
@@ -949,15 +1089,16 @@ function PurchaseEntry({
                                             className="pe-item-cell"
                                             onMouseEnter={(e) =>
                                                 row.itemId &&
-                                                showHistory(e, { id: row.itemId, name: row.name })
+                                                showHistory(e, { id: row.itemId, name: row.name }, row.key)
                                             }
-                                            onMouseLeave={() => setHover(null)}
+                                            onMouseLeave={hideHistory}
                                         >
                                             <input
                                                 type="text"
                                                 className="pe-item-input"
                                                 placeholder="Search Item..."
                                                 value={row.name}
+                                                style={errorBorder(fieldErrors[`name-${row.key}`])}
                                                 onFocus={(e) => openSearch(e, row.key)}
                                                 onClick={(e) => openSearch(e, row.key)}
                                                 onChange={(e) => {
@@ -1000,9 +1141,9 @@ function PurchaseEntry({
                                                             <li
                                                                 key={item.id}
                                                                 onMouseEnter={(e) =>
-                                                                    showHistory(e, item)
+                                                                    showHistory(e, item, row.key)
                                                                 }
-                                                                onMouseLeave={() => setHover(null)}
+                                                                onMouseLeave={hideHistory}
                                                                 onMouseDown={() => {
                                                                     setHover(null);
                                                                     pickItem(row.key, item);
@@ -1071,7 +1212,7 @@ function PurchaseEntry({
                                                 maxLength="8"
                                                 placeholder="HSN"
                                                 className="pe-num"
-                                                style={{ width: 100 }}
+                                                style={{ width: 100, ...errorBorder(fieldErrors[`hsn-${row.key}`]) }}
                                                 value={row.hsn || ""}
                                                 onChange={(e) =>
                                                     updateRow(row.key, {
@@ -1087,6 +1228,7 @@ function PurchaseEntry({
                                                 step="0.001"
                                                 className="pe-num pe-blue"
                                                 value={row.qty}
+                                                style={errorBorder(fieldErrors[`qty-${row.key}`])}
                                                 onChange={(e) =>
                                                     updateRow(row.key, { qty: e.target.value })
                                                 }
@@ -1102,6 +1244,7 @@ function PurchaseEntry({
                                                 step="0.01"
                                                 className="pe-num"
                                                 value={row.price}
+                                                style={errorBorder(fieldErrors[`price-${row.key}`])}
                                                 onChange={(e) =>
                                                     updateRow(row.key, { price: e.target.value })
                                                 }
@@ -1155,6 +1298,7 @@ function PurchaseEntry({
                                     type="number"
                                     min="0"
                                     value={creditDays}
+                                    style={errorBorder(fieldErrors.creditDays)}
                                     onChange={(e) => handleCreditDays(e.target.value)}
                                 />
                             </div>
@@ -1163,7 +1307,11 @@ function PurchaseEntry({
                                 <DateInput
                                     value={dueDate}
                                     readOnly={readOnly}
-                                    onChange={setDueDate}
+                                    hasError={fieldErrors.dueDate}
+                                    onChange={(value) => {
+                                        clearErrors("dueDate");
+                                        setDueDate(value);
+                                    }}
                                 />
                             </div>
                         </div>
@@ -1201,7 +1349,11 @@ function PurchaseEntry({
                                 step="0.01"
                                 placeholder="0.00"
                                 value={physicalTotal}
-                                onChange={(e) => setPhysicalTotal(e.target.value)}
+                                style={errorBorder(fieldErrors.physicalTotal)}
+                                onChange={(e) => {
+                                    clearErrors("physicalTotal");
+                                    setPhysicalTotal(e.target.value);
+                                }}
                             />
                             <span className="pe-spacer" />
                             <label className="pe-check">
@@ -1268,6 +1420,9 @@ function PurchaseEntry({
                     rect={hover.rect}
                     history={history}
                     currentId={data?.id}
+                    onSelect={readOnly ? undefined : applyHistoryPrice}
+                    onMouseEnter={keepHistory}
+                    onMouseLeave={hideHistory}
                 />
             )}
 

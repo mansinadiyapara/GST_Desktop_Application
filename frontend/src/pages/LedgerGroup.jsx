@@ -142,6 +142,37 @@ const sortableColumns = {
 // MAIN COMPONENT
 // =====================================================
 
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// Django field name -> form field name
+const API_FIELDS = {
+    name: "name",
+    parent: "parent",
+};
+
+// words in a Django message -> form field name (first match wins)
+const ERROR_WORDS = [
+    [/parent/i, "parent"],
+    [/name|already exists/i, "name"],
+];
+
+// finds which inputs a Django error response is about
+const serverFieldErrors = (data) => {
+    const found = {};
+
+    Object.keys(data || {}).forEach((key) => {
+        if (API_FIELDS[key]) found[API_FIELDS[key]] = true;
+    });
+
+    const message = String(data?.error || data?.message || "");
+    const match = ERROR_WORDS.find(([pattern]) => pattern.test(message));
+    if (match) found[match[1]] = true;
+
+    return found;
+};
+
 export default function LedgerGroups() {
 
     const handleEnterKey = (e) => {
@@ -184,6 +215,16 @@ export default function LedgerGroups() {
     });
 
     const [error, setError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState({});
+
+    // remove the red border when that field is edited
+    useEffect(() => {
+        setFieldErrors((current) => ({ ...current, name: false }));
+    }, [form.name]);
+
+    useEffect(() => {
+        setFieldErrors((current) => ({ ...current, parent: false }));
+    }, [form.parent]);
 
     const [sort, setSort] = useState({
         key: null,
@@ -351,6 +392,7 @@ export default function LedgerGroups() {
 
         setEditingId(null);
         setError("");
+        setFieldErrors({});
 
     };
 
@@ -383,6 +425,7 @@ export default function LedgerGroups() {
         });
 
         setError("");
+        setFieldErrors({});
         setViewingGroup(null);
         setPanelOpen(true);
 
@@ -458,7 +501,10 @@ export default function LedgerGroups() {
 
         const name = form.name.trim();
 
+        setFieldErrors({});
+
         if (!name) {
+            setFieldErrors({ name: true });
             setError("Please enter a group name.");
             toastError("Please enter a group name.");
             return;
@@ -471,6 +517,7 @@ export default function LedgerGroups() {
         );
 
         if (exists) {
+            setFieldErrors({ name: true });
             setError("This Ledger Group already exists.");
             toastError("This Ledger Group already exists.");
             return;
@@ -499,6 +546,7 @@ export default function LedgerGroups() {
                     data.message ||
                     "Something went wrong.";
 
+                setFieldErrors(serverFieldErrors(data));
                 setError(message);
                 toastError(message);
                 return;
@@ -528,6 +576,7 @@ export default function LedgerGroups() {
                     ? "Cannot connect to server."
                     : err.message || "Something went wrong.";
 
+            setFieldErrors(serverFieldErrors({ error: message }));
             setError(message);
             toastError(message);
 
@@ -1104,6 +1153,7 @@ export default function LedgerGroups() {
 
                         <input
                             id="groupName"
+                            style={errorBorder(fieldErrors.name)}
                             type="text"
                             autoFocus
                             value={form.name}
@@ -1123,6 +1173,7 @@ export default function LedgerGroups() {
 
                         <select
                             id="parentGroup"
+                            style={errorBorder(fieldErrors.parent)}
                             value={form.parent}
                             onChange={(e) =>
                                 setForm({

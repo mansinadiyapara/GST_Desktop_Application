@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import api from "../api/axios";
 import { can, canSeeField } from "../api/permissions";
@@ -69,6 +68,17 @@ const empty = {
     field_permissions: {},
 };
 
+// red border for an input that has an error
+const errorBorder = (hasError) =>
+    hasError ? { border: "1px solid #dc2626" } : undefined;
+
+// focus the first input that has an error
+const focusFirstError = () =>
+    setTimeout(() => {
+        const el = document.querySelector('[aria-invalid="true"]');
+        (el?.matches("input") ? el : el?.querySelector("input"))?.focus();
+    }, 0);
+
 export default function SubAdmins() {
     const [list, setList] = useState([]);
     const [companies, setCompanies] = useState([]);
@@ -76,6 +86,7 @@ export default function SubAdmins() {
     const [form, setForm] = useState(empty);
     const [editId, setEditId] = useState(null);
     const [error, setError] = useState("");
+    const [fieldErrors, setFieldErrors] = useState({});
     const [saving, setSaving] = useState(false);
     const [loading, setLoading] = useState(false);
 
@@ -115,8 +126,11 @@ export default function SubAdmins() {
             });
     }, []);
 
-    const set = (k, v) =>
+    const set = (k, v) => {
         setForm((f) => ({ ...f, [k]: v }));
+        setError("");
+        setFieldErrors((er) => ({ ...er, [k]: "" }));
+    };
 
     // ---------- MODULE PERMISSIONS ----------
     const perms = form.module_permissions;
@@ -262,6 +276,7 @@ export default function SubAdmins() {
         setEditId(null);
         setForm(empty);
         setError("");
+        setFieldErrors({});
     };
 
     // ---------- API ERROR MESSAGE ----------
@@ -294,31 +309,36 @@ export default function SubAdmins() {
 
         setError("");
 
+        // check all fields, so all wrong inputs turn red together
+        const errs = {};
+        const email = form.email.trim();
+
         if (!form.username.trim()) {
-            const message = "Please enter Username.";
-            setError(message);
-            toast.error(message);
-            return;
+            errs.username = "Please enter Username.";
         }
 
-        if (!form.email.trim()) {
-            const message = "Please enter Email.";
-            setError(message);
-            toast.error(message);
-            return;
+        if (!email) {
+            errs.email = "Please enter Email.";
+        } else if (!/^\S+@\S+\.\S+$/.test(email)) {
+            errs.email = "Please enter a valid email address.";
         }
 
         if (!editId && !form.password.trim()) {
-            const message = "Please enter Password.";
-            setError(message);
-            toast.error(message);
-            return;
+            errs.password = "Please enter Password.";
         }
 
         if (!form.companies.length) {
-            const message = "Please select at least one Company.";
-            setError(message);
-            toast.error(message);
+            errs.companies = "Please select at least one Company.";
+        }
+
+        setFieldErrors(errs);
+
+        const firstError = Object.values(errs)[0];
+
+        if (firstError) {
+            setError(firstError);
+            toast.error(firstError);
+            focusFirstError();
             return;
         }
 
@@ -362,6 +382,20 @@ export default function SubAdmins() {
             const message = getApiError(e);
             setError(message);
             toast.error(message);
+
+            // mark inputs that the backend rejected
+            const data = e.response?.data?.errors || e.response?.data;
+
+            if (data && typeof data === "object") {
+                const next = {};
+
+                [...FIELDS.map(([k]) => k), "password", "companies"].forEach((k) => {
+                    if (data[k]) next[k] = [].concat(data[k]).join(" ");
+                });
+
+                setFieldErrors(next);
+                focusFirstError();
+            }
         } finally {
             setSaving(false);
         }
@@ -395,6 +429,7 @@ export default function SubAdmins() {
         });
 
         setError("");
+        setFieldErrors({});
         window.scrollTo?.(0, 0);
 
         toast.info(`Editing Sub Admin: ${u.username}`);
@@ -451,12 +486,6 @@ export default function SubAdmins() {
         <div className="sa-page" onKeyDown={handleEnterKey}>
             <h2 className="sa-title">Sub Admins</h2>
 
-            {error && (
-                <div className="sa-error">
-                    {error}
-                </div>
-            )}
-
             {/* ---------- FORM ---------- */}
             {can("users", editId ? "edit" : "add") && (
                 <section className="sa-card">
@@ -469,6 +498,8 @@ export default function SubAdmins() {
                             <div className="sa-field" key={key}>
                                 <label>{label}</label>
                                 <input
+                                    style={errorBorder(fieldErrors[key])}
+                                    aria-invalid={!!fieldErrors[key]}
                                     value={form[key] || ""}
                                     onChange={(e) => set(key, e.target.value)}
                                 />
@@ -484,6 +515,8 @@ export default function SubAdmins() {
 
                             <input
                                 type="password"
+                                style={errorBorder(fieldErrors.password)}
+                                aria-invalid={!!fieldErrors.password}
                                 value={form.password}
                                 onChange={(e) =>
                                     set("password", e.target.value)
@@ -496,7 +529,11 @@ export default function SubAdmins() {
                         Companies this user can open
                     </div>
 
-                    <div className="sa-company-list">
+                    <div
+                        className="sa-company-list"
+                        style={errorBorder(fieldErrors.companies)}
+                        aria-invalid={!!fieldErrors.companies}
+                    >
                         {companies.length === 0 && (
                             <span className="sa-empty">
                                 No companies yet.
@@ -589,6 +626,12 @@ export default function SubAdmins() {
                         * Required field. If you hide it, this user can still
                         view records but cannot add new ones.
                     </p>
+
+                    {error && (
+                        <div className="sa-error">
+                            {error}
+                        </div>
+                    )}
 
                     <div className="sa-actions">
                         <button
